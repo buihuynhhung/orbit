@@ -41,6 +41,10 @@ pub struct CompanionState {
     /// FK-10: no password box had focus in that window when the panel opened, so its picture may go with a question.
     /// False until checked, and while unknown.
     pub see_ok: Arc<AtomicBool>,
+    /// FK-10: the last question carried the window, so a `Point:` line in its answer is drawn.
+    pub seen: bool,
+    /// FK-10: where the last answer pointed (name, and percent of the window), for "Show me where".
+    pub point: Option<(String, Option<(f64, f64)>)>,
 }
 
 /// FK-10: the picture of the window the panel opened over, as base64 PNG for the model. Orbit's own windows (`hide`) are
@@ -310,6 +314,7 @@ impl App {
             }
             "companion-type" => self.companion_type(true),
             "companion-ask" => self.companion_ask(a),
+            "companion-show-me" => self.companion_show_point(),
             "companion-open-link" => {
                 if let Some(u) = a[0].as_str() {
                     self.companion_open_link(u);
@@ -541,6 +546,8 @@ impl App {
                     && self.companion.see_ok.load(Ordering::SeqCst))
                 .then(|| self.companion.target.as_ref().map(|t| t.hwnd))
                 .flatten();
+                self.companion.seen = see.is_some();
+                self.companion.point = None;
                 let hide: Vec<(i32, i32, i32, i32)> = self
                     .companion
                     .win
@@ -597,8 +604,16 @@ impl App {
         let mut payload = payload.clone();
         let mut run = None;
         let mut open = None;
+        let mut point = false;
         if ch == "companion-done" {
             let text = payload["text"].as_str().unwrap_or("").to_string();
+            if self.companion.seen {
+                self.companion.point = orbit_core::companion::point_of(&text);
+                if let Some((name, _)) = &self.companion.point {
+                    payload["point"] = json!(name);
+                    point = true;
+                }
+            }
             let auto = self.shared.store.load_settings().companion_auto_run;
             let cmd = self
                 .companion
@@ -638,6 +653,72 @@ impl App {
         if let Some(url) = open {
             self.companion_open_link(&url);
         }
+        if point {
+            self.companion_show_point();
+        }
+    }
+
+    /// FK-10: draws a frame around the spot the last answer pointed at, in the window the panel opened over: the item of
+    /// that name UI Automation finds there, else the percent point the model read from the picture. Never clicks.
+    fn companion_show_point(&mut self) {
+        let (Some((name, pct)), Some(t)) =
+            (self.companion.point.clone(), self.companion.target.clone())
+        else {
+            return;
+        };
+        let shared = self.shared.clone();
+        self.rt.spawn_blocking(move || {
+            let area = sys::keys::window_rect(t.hwnd).and_then(|rect| {
+                let items: Vec<orbit_core::companion::SeenItem> = shared
+                    .capture
+                    .uia
+                    .window_text(t.hwnd, std::time::Duration::from_millis(2000))
+                    .into_iter()
+                    .map(|c| (c.kind, c.name, c.rect))
+                    .collect();
+                orbit_core::companion::find_item(&items, &name)
+                    .or_else(|| pct.map(|p| orbit_core::companion::spot_at(rect, p, (36, 18))))
+            });
+            shared.send(Ev::CompanionSpot(area));
+        });
+    }
+
+    /// FK-10: the frame itself, a click-through window around `area` for 4.4 s; the panel hears whether it showed.
+    pub(crate) fn companion_spot(
+        &mut self,
+        target: &EventLoopWindowTarget<Ev>,
+        area: Option<(i32, i32, i32, i32)>,
+    ) {
+        if let Some(w) = self.companion.win.as_mut() {
+            w.emit("companion-spot", &json!({"ok": area.is_some()}));
+        }
+        let Some((l, t, r, b)) = area else { return };
+        const PAD: i32 = 12;
+        if self.spot.is_none() {
+            let html = include_str!("../../../ui/spotlight/spotlight.html");
+            let f = Overlay::new(
+                target,
+                self.proxy.clone(),
+                &mut self.web,
+                Win::Spot,
+                html,
+                (96.0, 96.0),
+            );
+            f.click_through();
+            self.spot = Some(f);
+        }
+        if let Some(f) = self.spot.as_mut() {
+            f.set_bounds(
+                l - PAD,
+                t - PAD,
+                (r - l + 2 * PAD) as u32,
+                (b - t + 2 * PAD) as u32,
+            );
+            f.show();
+            f.eval("play()"); // after show: a hidden page does not run animations
+        }
+        self.spot_hide = Some(std::time::Instant::now() + std::time::Duration::from_millis(4500));
+        self.update_ticking();
     }
 
     /// From Settings: stores the picture for the custom character. Returns the page's answer.
