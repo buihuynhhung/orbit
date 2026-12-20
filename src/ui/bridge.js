@@ -38,6 +38,7 @@
     companionTypeInto: (text) => send("companion-type-into", text),
     companionOpenLink: (url) => send("companion-open-link", url),
     companionShowMe: () => send("companion-show-me"),
+    companionInsert: () => send("companion-insert"),
     onCompanionSpot: on("companion-spot"),
     onCompanionTyped: on("companion-typed"),
     companionSay: (what) => send("companion-say", what),
@@ -379,6 +380,30 @@
       }
       after.after(row);
     };
+    // FK-10: a suggested chat reply goes into the chat's message box on a click, never sent: the user presses Enter.
+    const offerReply = (after) => {
+      if (!target) return;
+      const row = document.createElement("div");
+      row.className = "row typerow";
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "type";
+      b.dataset.kind = "reply";
+      b.textContent = "Insert into " + target.app;
+      if (target.blocked) {
+        b.disabled = true;
+        b.title = "This app runs as administrator, so Orbit cannot type into it.";
+      }
+      b.addEventListener("click", () => {
+        if (b.disabled) return;
+        typeBtn = b;
+        b.disabled = true;
+        b.textContent = "Typing…";
+        window.orbit.companionInsert();
+      });
+      row.appendChild(b);
+      after.after(row);
+    };
     // FK-10: the frame shows by itself when the answer ends; this button shows it again.
     let spotBtn = null;
     const offerPoint = (after) => {
@@ -509,10 +534,11 @@
       typeBtn = null;
       if (p && p.ran && b.dataset.kind === "link") b.textContent = "Opened in " + where() + ".";
       else if (p && p.ran) b.textContent = "Ran in " + (target ? target.app : "") + ".";
-      else if (p && p.ok) b.textContent = "Typed. Check it, then press Enter.";
+      else if (p && p.ok) b.textContent = b.dataset.kind === "reply" ? "Inserted. Check it, then press Enter." : "Typed. Check it, then press Enter.";
       else {
         b.disabled = false;
-        b.textContent = b.dataset.kind === "link" ? "Open in " + where() : "Type into " + (target ? target.app : "");
+        const app = target ? target.app : "";
+        b.textContent = b.dataset.kind === "link" ? "Open in " + where() : b.dataset.kind === "reply" ? "Insert into " + app : "Type into " + app;
         b.title = "Click the app first, then try again.";
       }
       measure();
@@ -534,6 +560,7 @@
       render(live.a, p.text);
       history.push({ role: "assistant", content: p.text });
       offerCommand(live.a, p);
+      if (p.reply) offerReply(live.a);
       if (p.point) offerPoint(live.a);
       finish();
     });

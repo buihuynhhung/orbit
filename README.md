@@ -66,7 +66,7 @@ There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 
 <img src="media/readme/companion-moods.png" width="100%" alt="The companion greeting with Good morning, as a robot and as a girl, and its happy, sad and asleep moods">
 
-**It can see the window you ask about.** Turn on *Let the companion see the window* and every question in the panel carries a picture of the window you are in, so "which one do I click to open user accounts?" in Control Panel or "how should I answer this?" in a group chat gets an answer about what is on your screen. A *Looking at* chip shows it; its × keeps the picture back. Nothing is sent while a password box has focus.
+**It can see the window you ask about.** Turn on *Let the companion see the window* and every question in the panel carries a picture of the window you are in, so "which one do I click to open user accounts?" in Control Panel or "how should I answer this?" in a group chat gets an answer about what is on your screen. It frames the button it tells you to click, and a suggested reply to a chat gets **Insert into Zalo**, which puts it in the message box for you to send. A *Looking at* chip shows it; its × keeps the picture back. Nothing is sent while a password box has focus.
 
 **It can type for you.** Ask the panel for a command while a terminal is open and it shows a **Type into Command Prompt** button. Orbit types the command into that window and never presses Enter unless you turn on *Run commands without asking*; risky commands (delete, format, registry, shutdown, pipes and the like) always wait for your click. A link in an answer gets **Open in your browser**.
 

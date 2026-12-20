@@ -45,6 +45,8 @@ pub struct CompanionState {
     pub seen: bool,
     /// FK-10: where the last answer pointed (name, and percent of the window), for "Show me where".
     pub point: Option<(String, Option<(f64, f64)>)>,
+    /// FK-10 step 4: the chat reply the last answer suggested, for "Insert into <app>".
+    pub reply: Option<String>,
 }
 
 /// FK-10: the picture of the window the panel opened over, as base64 PNG for the model. Orbit's own windows (`hide`) are
@@ -315,6 +317,7 @@ impl App {
             "companion-type" => self.companion_type(true),
             "companion-ask" => self.companion_ask(a),
             "companion-show-me" => self.companion_show_point(),
+            "companion-insert" => self.companion_insert(),
             "companion-open-link" => {
                 if let Some(u) = a[0].as_str() {
                     self.companion_open_link(u);
@@ -548,6 +551,7 @@ impl App {
                 .flatten();
                 self.companion.seen = see.is_some();
                 self.companion.point = None;
+                self.companion.reply = None;
                 let hide: Vec<(i32, i32, i32, i32)> = self
                     .companion
                     .win
@@ -613,6 +617,10 @@ impl App {
                     payload["point"] = json!(name);
                     point = true;
                 }
+                self.companion.reply = orbit_core::companion::reply_of(&text);
+                if self.companion.reply.is_some() && self.companion.target.is_some() {
+                    payload["reply"] = json!(true);
+                }
             }
             let auto = self.shared.store.load_settings().companion_auto_run;
             let cmd = self
@@ -656,6 +664,30 @@ impl App {
         if point {
             self.companion_show_point();
         }
+    }
+
+    /// FK-10 step 4: "Insert into <app>": the suggested reply goes into the box with the keyboard in the window the panel
+    /// opened over, through the clipboard (which is put back), never with Enter: the user reads it and sends it. Only if
+    /// that window is in front again, and never into an app run as administrator.
+    fn companion_insert(&mut self) {
+        let (Some(text), Some(t)) = (self.companion.reply.clone(), self.companion.target.clone())
+        else {
+            return;
+        };
+        if t.blocked {
+            return;
+        }
+        self.companion_type(false);
+        sys::keys::restore_foreground(t.hwnd);
+        let shared = self.shared.clone();
+        self.rt.spawn_blocking(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            let ok = sys::keys::grab_foreground() == t.hwnd;
+            if ok {
+                shared.capture.replace_selection(&text);
+            }
+            shared.send(Ev::Chat("companion-typed", json!({"ok": ok, "ran": false})));
+        });
     }
 
     /// FK-10: draws a frame around the spot the last answer pointed at, in the window the panel opened over: the item of
