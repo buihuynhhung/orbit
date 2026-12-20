@@ -79,6 +79,17 @@ Orbit stays what it is: a quiet glass instrument at the cursor. Select text anyw
 | Linux: a default shortcut the desktop already uses moves to its fallback at start and is saved (Ubuntu opens a terminal with `Ctrl+Alt+T`, so Translate and read aloud becomes `Ctrl+Alt+Shift+T`); a key the user chose is kept and Settings says it is taken, as on Windows | Issue #119. Without it Orbit opened Settings at every start on Ubuntu, for a key the user never picked |
 | The answer card moves by dragging its header and resizes from a corner grip; the size is remembered, a double-click on the grip fits it to the text again (#141, #142) | Asked for by users: a long answer needs a bigger box without scaling the whole menu |
 
+Differences in this fork (buihuynhhung/orbit), chosen by its owner on 2026-12-20:
+
+| Difference | Why it is fine |
+|---|---|
+| Update check, download and install are switched off (`UPDATES_ENABLED = false`); Settings shows updates as off | Upstream installers are unsigned and run silently with `/S`. The fork builds its own installer in GitHub Actions (`windows.yml`) and turns updates back on only with its own signed releases |
+| WebView2 keeps SmartScreen on (`msSmartScreenProtection` is no longer disabled) | Pages are Orbit's own; SmartScreen costs nothing there and protects any link the user opens |
+| Companion (on by default): a character in a screen corner (robot, girl, cat, or the user's own PNG, GIF, WebP or JPEG up to 4 MB). Click opens the menu on the selected text, double-click opens the chat, drag moves it (position saved), right-click hides it until the tray item shows it again; it shows a thinking animation while an answer loads. Size 72 to 240 px in Settings | A mouse entry that is always in reach. Its window is non-activating like every overlay, so the source app keeps its selection |
+| Share what I am working in (off by default): actions and chat tell the model the app name and window title in front. Turning it on in Settings first shows a notice and stays off on Cancel | Helps the model read the text (an error, a code file, a mail). Window titles can name files, mails or sites, so it is never on without the user agreeing |
+| Chat: Show my screen button hides the chat, captures the display it was on, shrinks it to 1600 px on the longest side and adds it as an image the user can remove; nothing is sent until Send | Lets the user ask about what is on screen without a screenshot round trip. Same consent rule as attachments |
+| Chat: Do it button runs the typed text as a task. "open X" or "mở X" (one app, up to 4 words) opens it from Start without the model, even with Computer control off; anything longer goes to the Computer control loop with its plan approval and safety checks, and needs the switch on | Only text the user typed and sent with Do it runs; no model output reaches the quick open |
+
 Anything else that differs is a bug.
 
 ## 1.6 Success criteria
