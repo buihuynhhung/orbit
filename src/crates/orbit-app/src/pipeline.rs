@@ -25,6 +25,8 @@ pub struct Shared {
     pub capture: Capture,
     current: Mutex<Option<CancellationToken>>,
     chat: Mutex<Option<CancellationToken>>,
+    /// Fork: the companion's own short chat, apart from the chat window's.
+    companion_chat: Mutex<Option<CancellationToken>>,
     last: Mutex<Option<LastRun>>,
     pull: Mutex<Pull>,
     /// The card asking before text first goes to a host (#125): Send answers true, any other close false.
@@ -59,6 +61,7 @@ impl Shared {
             capture,
             current: Mutex::new(None),
             chat: Mutex::new(None),
+            companion_chat: Mutex::new(None),
             last: Mutex::new(None),
             pull: Mutex::default(),
             confirm: Mutex::default(),
@@ -640,17 +643,28 @@ fn now_ms() -> i64 {
 }
 
 impl Shared {
-    /// Starts a new chat turn: the previous one is cancelled.
-    fn begin_chat(&self) -> CancellationToken {
+    fn chat_slot(&self, to: ChatTo) -> &Mutex<Option<CancellationToken>> {
+        match to {
+            ChatTo::Window => &self.chat,
+            ChatTo::Companion => &self.companion_chat,
+        }
+    }
+
+    /// Starts a new chat turn: the previous one (in the same place) is cancelled.
+    fn begin_chat(&self, to: ChatTo) -> CancellationToken {
         let t = CancellationToken::new();
-        if let Some(old) = self.chat.lock().unwrap().replace(t.clone()) {
+        if let Some(old) = self.chat_slot(to).lock().unwrap().replace(t.clone()) {
             old.cancel();
         }
         t
     }
 
     pub fn stop_chat(&self) {
-        if let Some(t) = self.chat.lock().unwrap().as_ref() {
+        self.stop_chat_in(ChatTo::Window);
+    }
+
+    pub fn stop_chat_in(&self, to: ChatTo) {
+        if let Some(t) = self.chat_slot(to).lock().unwrap().as_ref() {
             t.cancel();
         }
     }
@@ -667,20 +681,44 @@ pub fn chat_info(store: &Store) -> Value {
     json!({"provider": label_of(cfg.provider), "model": model})
 }
 
+/// Where a chat turn's reply goes: the chat window, or the companion's panel (fork).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ChatTo {
+    Window,
+    Companion,
+}
+
+impl ChatTo {
+    /// The page event for a turn's step (`delta`, `done`, `stopped`, `error`).
+    fn channel(self, step: &str) -> &'static str {
+        match (self, step) {
+            (ChatTo::Window, "delta") => "chat-delta",
+            (ChatTo::Window, "done") => "chat-done",
+            (ChatTo::Window, "stopped") => "chat-stopped",
+            (ChatTo::Window, _) => "chat-error",
+            (ChatTo::Companion, "delta") => "companion-delta",
+            (ChatTo::Companion, "done") => "companion-done",
+            (ChatTo::Companion, "stopped") => "companion-stopped",
+            (ChatTo::Companion, _) => "companion-error",
+        }
+    }
+}
+
 /// One chat turn: the whole conversation goes out and the reply streams back.
 pub async fn run_chat(
     shared: std::sync::Arc<Shared>,
     id: u64,
     messages: Vec<orbit_core::chat::ChatMessage>,
     context: Option<String>,
+    to: ChatTo,
 ) {
     let cfg = shared.store.load_settings();
     let model = cfg.model.clone();
     let provider = match build_provider(&shared.store, cfg.provider, &model) {
         Ok(p) => p,
-        Err(e) => return chat_failure(&shared, id, &e),
+        Err(e) => return chat_failure(&shared, id, &e, to),
     };
-    let ctrl = shared.begin_chat();
+    let ctrl = shared.begin_chat(to);
     let mut req = orbit_core::chat::build_chat_request(&messages);
     if let Some(n) = context {
         req.system = format!("{}\n\nContext: {n} The user may ask about it.", req.system);
@@ -688,25 +726,31 @@ pub async fn run_chat(
     let (s2, c2) = (shared.clone(), ctrl.clone());
     let mut on_partial = move |so_far: &str| {
         if !c2.is_cancelled() {
-            s2.send(Ev::Chat("chat-delta", json!({"id": id, "text": so_far})));
+            s2.send(Ev::Chat(
+                to.channel("delta"),
+                json!({"id": id, "text": so_far}),
+            ));
         }
     };
     match complete(provider.as_ref(), &req, &ctrl, Some(&mut on_partial)).await {
-        Ok(text) => shared.send(Ev::Chat("chat-done", json!({"id": id, "text": text}))),
+        Ok(text) => shared.send(Ev::Chat(
+            to.channel("done"),
+            json!({"id": id, "text": text}),
+        )),
         Err(e) if e.kind == ErrorKind::Cancelled => {
-            shared.send(Ev::Chat("chat-stopped", json!({"id": id})))
+            shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})))
         }
-        Err(e) => chat_failure(&shared, id, &e),
+        Err(e) => chat_failure(&shared, id, &e, to),
     }
 }
 
-fn chat_failure(shared: &Shared, id: u64, e: &ProviderError) {
+fn chat_failure(shared: &Shared, id: u64, e: &ProviderError, to: ChatTo) {
     println!("chat error kind={:?}", e.kind); // never the text
     let mut v = json!({"id": id, "message": e.message});
     if fixed_in_settings(shared, e) {
         v["fix"] = json!("settings");
     }
-    shared.send(Ev::Chat("chat-error", v));
+    shared.send(Ev::Chat(to.channel("error"), v));
 }
 
 /// Reads the selection for a read-aloud shortcut (a paste box if there is none), then hands the text to the main thread.

@@ -353,6 +353,20 @@
     input.focus();
   }
 
+  // Fork: a conversation from the companion's panel carries on here.
+  window.orbit.onChatLoad((list) => {
+    if (!Array.isArray(list) || !list.length) return;
+    reset();
+    for (const m of list) {
+      if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string") continue;
+      history.push({ role: m.role, content: m.content });
+      const el = addMsg(m.role, m.content);
+      if (m.role === "assistant") addTools(el.wrap, m.content);
+    }
+    syncEmpty();
+    toBottom();
+  });
+
   // ---- microphone: click to start, click to stop; the transcript lands in the box to be edited before sending ----
   const mic = $("mic");
   let dict = "idle"; // idle | starting | recording | transcribing

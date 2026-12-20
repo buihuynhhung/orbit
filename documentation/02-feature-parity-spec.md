@@ -270,8 +270,9 @@ Features of this fork only (buihuynhhung/orbit), not in Orbit 0.0.18; the differ
 | ID | Feature | Behavior | Windows | Linux |
 |---|---|---|---|---|
 | FK-01 | Updates off | No scheduled check, download or silent install while `UPDATES_ENABLED` is false. F-86 stays `done` upstream and is inactive here | done | done |
-| FK-02 | Companion | Corner character, four skins, click for the menu, double-click for the chat, drag to move, right-click to hide, tray item to show or hide, thinking state while an answer loads | done | done |
+| FK-02 | Companion | Corner character, four skins, click for its chat panel (FK-07), double-click for the chat, drag to move, right-click to hide, tray item to show or hide, thinking state while an answer loads | done | done |
 | FK-03 | Share what I am working in | App name and window title in front added to actions and chat. Off by default, notice before turning on | done | done |
 | FK-04 | Chat screen button | Display under the chat captured, shrunk to 1600 px, attached as a removable image | done | done |
 | FK-05 | Chat Do it | One-app open from Start without the model; longer tasks through F-70 to F-75 behind the Computer control switch | done | done |
 | FK-06 | Busy provider retry | 500, 502, 503, 504, 529 (and a 5xx in a Gemini stream) asked again after 2 s and 5 s, then "The model is busy right now" message | done | done |
+| FK-07 | Companion moods, bubble and chat panel | Hover, happy, sad and asleep moods; time-of-day greeting, Done and error bubbles; click opens a non-activating chat panel (box takes the keyboard on a click, Esc gives it back), streamed answers, Selected text, Open chat, Copy, Continue in chat, New | wip | wip |

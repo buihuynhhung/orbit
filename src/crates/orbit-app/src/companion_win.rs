@@ -1,7 +1,12 @@
-//! Fork: the companion window, a character in a corner of the screen (see `orbit_core::companion`).
+//! Fork: the companion window, a character in a corner of the screen (see `orbit_core::companion`). It shows moods, says a
+//! few words in a speech bubble, and a click opens a small chat panel over it.
 use crate::overlay::{Overlay, Win};
-use crate::{sys, App, Ev, RingSource};
-use orbit_core::companion::{place, valid_image, Rect, AUTO};
+use crate::pipeline::{self, ChatTo};
+use crate::{clipboard, context_now, platform, sys, App, Ev, RingSource};
+use orbit_core::companion::{
+    frame, panel_height, place, valid_image, valid_saying, Rect, AUTO, BUBBLE_H, BUBBLE_W,
+    PANEL_MAX_MESSAGES, PANEL_W,
+};
 use serde_json::{json, Value};
 use tao::event_loop::EventLoopWindowTarget;
 
@@ -14,6 +19,19 @@ pub struct CompanionState {
     /// Hidden with a right-click; the tray shows it again. Not saved: the next start shows it.
     pub hidden: bool,
     pub thinking: bool,
+    /// The character's top-left and size, physical pixels: the window is bigger while the speech bubble shows.
+    pub spot: (i32, i32, f64),
+    /// The work area and scale of the monitor it sits on.
+    pub work: Option<(Rect, f64)>,
+    /// What the bubble is saying now (one of `SAYINGS`).
+    pub saying: Option<&'static str>,
+    /// The chat panel is open, this tall (logical pixels). It hides the speech bubble.
+    pub panel: Option<f64>,
+    /// The panel's box has the keyboard; the app that had it gets it back when the panel lets go.
+    pub typing: bool,
+    pub fg: isize,
+    /// The app the user was in when the panel opened, for the model (only with Share context on).
+    pub ctx: Option<String>,
 }
 
 impl App {
@@ -29,6 +47,8 @@ impl App {
     pub(crate) fn companion_sync(&mut self, target: &EventLoopWindowTarget<Ev>) {
         let cfg = self.shared.store.load_settings();
         if !cfg.companion || self.companion.hidden {
+            self.companion_panel_close();
+            self.companion.saying = None;
             if let Some(w) = self.companion.win.as_mut() {
                 w.hide();
             }
@@ -46,6 +66,9 @@ impl App {
                 (side, side),
             );
             self.companion.win = Some(w);
+            if let Some(w) = self.companion.win.as_ref() {
+                platform::set_view_theme(&w.view, &w.window, self.theme);
+            }
         }
         let saved = (cfg.companion_x != AUTO || cfg.companion_y != AUTO)
             .then_some((cfg.companion_x, cfg.companion_y));
@@ -75,16 +98,83 @@ impl App {
         } else {
             "idle"
         };
+        self.companion.spot = (x, y, px);
+        self.companion.work = Some((work, m.scale));
         let payload =
             json!({"skin": cfg.companion_skin, "image": image, "state": state, "pop": true});
         if let Some(w) = self.companion.win.as_mut() {
-            w.set_bounds(x, y, px as u32, px as u32);
             w.emit("companion-set", &payload);
+        }
+        self.companion_layout();
+        if let Some(w) = self.companion.win.as_mut() {
             if !w.visible {
                 w.show();
             }
         }
         self.refresh_tray_companion_text(true);
+    }
+
+    /// Sizes the window for the character and, while it talks, its bubble, and tells the page where each goes.
+    fn companion_layout(&mut self) {
+        let Some((work, scale)) = self.companion.work else {
+            return;
+        };
+        let (x, y, side) = self.companion.spot;
+        let bubble = match (self.companion.panel, self.companion.saying) {
+            (Some(h), _) => Some((PANEL_W, h)),
+            (None, Some(_)) => Some((BUBBLE_W, BUBBLE_H)),
+            (None, None) => None,
+        };
+        let f = frame(work, scale, x, y, side, bubble);
+        let (bw, bh) = bubble.unwrap_or_default();
+        let layout = json!({
+            "size": side / scale, "cx": f.char_x, "cy": f.char_y,
+            "bx": f.bubble_x, "by": f.bubble_y, "bw": bw, "bh": bh, "tail": f.tail_x, "below": f.below,
+        });
+        if let Some(w) = self.companion.win.as_mut() {
+            // Grow before the page lays out (the bubble has room), shrink after it hid the bubble (nothing is cut off).
+            let (_, _, ow, oh) = w.bounds();
+            let grow = f.w >= ow && f.h >= oh;
+            if grow {
+                w.set_bounds(f.x, f.y, f.w, f.h);
+            }
+            let say = self
+                .companion
+                .panel
+                .is_none()
+                .then_some(self.companion.saying)
+                .flatten();
+            w.emit(
+                "companion-set",
+                &json!({"layout": layout, "say": say, "panel": self.companion.panel.is_some()}),
+            );
+            if !grow {
+                w.set_bounds(f.x, f.y, f.w, f.h);
+            }
+        }
+    }
+
+    /// Shows the speech bubble (`greet`, `done`, `error`, `hello`). The page hides it again after a few seconds.
+    pub(crate) fn companion_say(&mut self, what: &str) {
+        let Some(s) = orbit_core::companion::SAYINGS
+            .iter()
+            .copied()
+            .find(|s| *s == what)
+        else {
+            return;
+        };
+        if self.companion.panel.is_some() || self.companion.win.as_ref().is_none_or(|w| !w.visible)
+        {
+            return;
+        }
+        self.companion.saying = Some(s);
+        self.companion_layout();
+    }
+
+    fn companion_quiet(&mut self) {
+        if self.companion.saying.take().is_some() {
+            self.companion_layout();
+        }
     }
 
     pub(crate) fn refresh_tray_companion_text(&self, enabled: bool) {
@@ -115,6 +205,19 @@ impl App {
         self.companion_sync(target);
     }
 
+    /// The answer card changed: the companion thinks while it loads, then is pleased with a result or sorry about an error.
+    pub(crate) fn companion_card(&mut self, kind: &str) {
+        let was = self.companion.thinking;
+        self.companion_thinking(kind == "loading");
+        if was {
+            match kind {
+                "result" => self.companion_say("done"),
+                "error" => self.companion_say("error"),
+                _ => {}
+            }
+        }
+    }
+
     /// The answer card is working (`true`) or done: the companion shows it is thinking.
     pub(crate) fn companion_thinking(&mut self, on: bool) {
         if self.companion.thinking == on {
@@ -131,28 +234,85 @@ impl App {
         let a = &v["a"];
         match v["ch"].as_str().unwrap_or("") {
             "companion-open" => {
-                // The companion never takes focus, so the app the user is in keeps its selection for the capture.
+                // The companion never takes focus, so the app the user is in keeps its selection for the capture. From the
+                // panel, the panel lets go of the keyboard first, so the capture reads that app.
+                self.companion_panel_close();
                 self.badge_hide();
                 self.stop_speaking();
                 self.ring_show(target, RingSource::Capture);
             }
-            "companion-chat" => self.toggle_chat(target),
+            "companion-chat" => {
+                self.companion_panel_close();
+                self.toggle_chat(target);
+            }
+            "companion-panel" => {
+                if self.companion.panel.is_some() {
+                    self.companion_panel_close();
+                } else {
+                    self.companion_panel_open();
+                }
+            }
+            "companion-panel-close" => self.companion_panel_close(),
+            "companion-panel-size" => {
+                if self.companion.panel.is_some() {
+                    let h = panel_height(a[0].as_f64().unwrap_or(0.0));
+                    if self.companion.panel != Some(h) {
+                        self.companion.panel = Some(h);
+                        self.companion_layout();
+                    }
+                }
+            }
+            "companion-type" => self.companion_type(true),
+            "companion-ask" => self.companion_ask(a),
+            "companion-stop" => self.shared.stop_chat_in(ChatTo::Companion),
+            "companion-copy" => {
+                if let Some(t) = a[0].as_str().filter(|t| t.len() <= 200_000) {
+                    clipboard::set_text(t);
+                }
+            }
+            "companion-continue" => {
+                // Carries the panel's conversation over to the chat window, where it goes on.
+                if let Some(messages) = orbit_core::chat::parse_chat(&a[0]) {
+                    let list: Vec<Value> = messages
+                        .iter()
+                        .map(|m| json!({"role": m.role, "content": m.content}))
+                        .collect();
+                    self.companion_panel_close();
+                    if self.chat.as_ref().is_none_or(|c| !c.is_open()) {
+                        self.toggle_chat(target);
+                    }
+                    if let Some(c) = self.chat.as_mut() {
+                        c.emit("chat-load", &json!(list));
+                    }
+                }
+            }
             "companion-hide" => {
                 self.companion.hidden = true;
                 self.companion_sync(target);
             }
+            "companion-say" => {
+                if let Some(s) = a[0].as_str().filter(|s| valid_saying(s)) {
+                    self.companion_say(s);
+                }
+            }
+            "companion-quiet" => self.companion_quiet(),
             "companion-move" => {
                 let dx = a[0].as_i64().unwrap_or(0).clamp(-4000, 4000) as i32;
                 let dy = a[1].as_i64().unwrap_or(0).clamp(-4000, 4000) as i32;
+                self.companion_quiet();
+                self.companion_panel_close();
+                let (x, y, side) = self.companion.spot;
+                self.companion.spot = (x + dx, y + dy, side);
                 if let Some(w) = self.companion.win.as_ref() {
-                    let (x, y, ww, hh) = w.bounds();
+                    let (_, _, ww, hh) = w.bounds();
                     w.set_bounds(x + dx, y + dy, ww, hh);
                 }
             }
             "companion-drop" => {
-                let Some((x, y, _, _)) = self.companion.win.as_ref().map(|w| w.bounds()) else {
+                if self.companion.win.is_none() {
                     return;
-                };
+                }
+                let (x, y, _) = self.companion.spot;
                 let mut cfg = self.shared.store.load_settings();
                 cfg.companion_x = x;
                 cfg.companion_y = y;
@@ -160,6 +320,95 @@ impl App {
                 self.companion_sync(target); // pulls it back on screen if it was dropped past an edge
             }
             _ => {}
+        }
+    }
+
+    /// A click on the character: the chat panel opens over it, without taking the keyboard (a click in its box does).
+    fn companion_panel_open(&mut self) {
+        if self.companion.win.as_ref().is_none_or(|w| !w.visible) {
+            return;
+        }
+        let share = self.shared.store.load_settings().share_context;
+        // Read now: the companion never takes focus, so this is still the app the user is in.
+        self.companion.ctx = if share { context_now() } else { None };
+        self.companion.saying = None;
+        self.companion.panel = Some(orbit_core::companion::PANEL_MIN_H);
+        self.companion_layout();
+    }
+
+    pub(crate) fn companion_panel_close(&mut self) {
+        if self.companion.panel.is_none() {
+            return;
+        }
+        self.companion_type(false);
+        self.shared.stop_chat_in(ChatTo::Companion);
+        self.companion.panel = None;
+        self.companion_layout();
+    }
+
+    /// The panel's box takes the keyboard (`true`) or gives it back to the app the user was in.
+    fn companion_type(&mut self, on: bool) {
+        if self.companion.typing == on || (on && self.companion.panel.is_none()) {
+            return;
+        }
+        self.companion.typing = on;
+        if on {
+            self.companion.fg = sys::keys::grab_foreground();
+        }
+        let mut had_focus = false;
+        if let Some(w) = self.companion.win.as_mut() {
+            had_focus = !on && w.is_focused();
+            w.set_focusable(on);
+            w.emit("companion-typing", &json!(on));
+        }
+        if had_focus {
+            sys::keys::restore_foreground(self.companion.fg);
+        }
+    }
+
+    /// A question typed in the panel: the panel's short conversation goes to the model, the reply streams back into it.
+    fn companion_ask(&mut self, a: &Value) {
+        let Some(id) = a[0].as_u64() else { return };
+        let fits = a[1]
+            .as_array()
+            .is_some_and(|l| l.len() <= PANEL_MAX_MESSAGES);
+        match orbit_core::chat::parse_chat(&a[1]).filter(|_| fits) {
+            None => {
+                if let Some(w) = self.companion.win.as_mut() {
+                    w.emit(
+                        "companion-error",
+                        &json!({"id": id, "message": "That message cannot be sent."}),
+                    );
+                }
+            }
+            Some(messages) => {
+                let shared = self.shared.clone();
+                let ctx = self.companion.ctx.clone();
+                self.companion_thinking(true);
+                self.rt.spawn(pipeline::run_chat(
+                    shared,
+                    id,
+                    messages,
+                    ctx,
+                    ChatTo::Companion,
+                ));
+            }
+        }
+    }
+
+    /// A step of the panel's chat turn, from the pipeline.
+    pub(crate) fn companion_chat_event(&mut self, ch: &str, payload: &Value) {
+        if ch != "companion-delta" {
+            self.companion_thinking(false);
+        }
+        if let Some(w) = self.companion.win.as_mut() {
+            w.emit(ch, payload);
+            let mood = match ch {
+                "companion-done" => "happy",
+                "companion-error" => "sad",
+                _ => return,
+            };
+            w.emit("companion-set", &json!({"mood": mood}));
         }
     }
 
