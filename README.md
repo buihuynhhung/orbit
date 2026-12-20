@@ -66,6 +66,8 @@ There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 
 <img src="media/readme/companion-moods.png" width="100%" alt="The companion greeting with Good morning, as a robot and as a girl, and its happy, sad and asleep moods">
 
+**It can see the window you ask about.** Turn on *Let the companion see the window* and every question in the panel carries a picture of the window you are in, so "which one do I click to open user accounts?" in Control Panel or "how should I answer this?" in a group chat gets an answer about what is on your screen. A *Looking at* chip shows it; its × keeps the picture back. Nothing is sent while a password box has focus.
+
 **It can type for you.** Ask the panel for a command while a terminal is open and it shows a **Type into Command Prompt** button. Orbit types the command into that window and never presses Enter unless you turn on *Run commands without asking*; risky commands (delete, format, registry, shutdown, pipes and the like) always wait for your click. A link in an answer gets **Open in your browser**.
 
 <img src="media/readme/companion-type-into.png" width="100%" alt="The companion panel answering with the cleanmgr command and a Type into Command Prompt button, in light and dark themes">
@@ -78,7 +80,7 @@ There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 | **Busy model retry** | When the provider is overloaded (503 and similar), Orbit asks again after 2 s and 5 s and then tells you plainly that the model is busy. |
 | **No silent updates** | The upstream installers are unsigned and installed silently, so the update check is off here. You install each release yourself. |
 
-The full list, with the reasons, is in [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (section 1.5) and [the parity spec](documentation/02-feature-parity-spec.md) (FK-01 to FK-09).
+The full list, with the reasons, is in [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (section 1.5) and [the parity spec](documentation/02-feature-parity-spec.md) (FK-01 to FK-10).
 
 ## Install
 

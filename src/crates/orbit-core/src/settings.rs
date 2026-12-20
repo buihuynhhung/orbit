@@ -205,6 +205,9 @@ pub struct Settings {
     /// Fork: a command in a companion panel answer is typed and run (Enter pressed) without the user's click. Off by default;
     /// risky commands (`companion::risky_command`) always wait for the click and are never run with Enter.
     pub companion_auto_run: bool,
+    /// Fork (FK-10): each companion panel question carries a picture of the window the user is in. Off by default; turned
+    /// on after a notice. Never with a password box in focus.
+    pub companion_see_window: bool,
 }
 
 impl Default for Settings {
@@ -257,6 +260,7 @@ impl Default for Settings {
             companion_y: crate::companion::AUTO,
             share_context: false,
             companion_auto_run: false,
+            companion_see_window: false,
         }
     }
 }
@@ -952,6 +956,7 @@ pub fn validate_settings(input: &Value) -> Result<Settings, String> {
         companion_y: spot("companionY"),
         share_context: flag("shareContext", d.share_context),
         companion_auto_run: flag("companionAutoRun", d.companion_auto_run),
+        companion_see_window: flag("companionSeeWindow", d.companion_see_window),
     })
 }
 
@@ -1094,6 +1099,16 @@ mod tests {
         assert!(!validate_settings(&v).unwrap().companion_auto_run);
         v["companionAutoRun"] = json!(true);
         assert!(validate_settings(&v).unwrap().companion_auto_run);
+    }
+
+    #[test]
+    fn companion_see_window_is_off_until_turned_on() {
+        assert!(!Settings::default().companion_see_window);
+        let mut v = serde_json::to_value(Settings::default()).unwrap();
+        v.as_object_mut().unwrap().remove("companionSeeWindow");
+        assert!(!validate_settings(&v).unwrap().companion_see_window);
+        v["companionSeeWindow"] = json!(true);
+        assert!(validate_settings(&v).unwrap().companion_see_window);
     }
 
     #[test]

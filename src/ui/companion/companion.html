@@ -69,6 +69,9 @@
   #panel button:focus-visible, #panel input:focus-visible { outline: 2px solid #2a62d0; outline-offset: 1px; }
   #p-close { font-size: 16px; line-height: 1; padding: 2px 7px; color: #6a7285; }
   #p-hint { color: #4a5368; }
+  #p-see { align-self: flex-start; display: flex; align-items: center; gap: 2px; max-width: 100%; padding: 1px 2px 1px 9px; border-radius: 999px; background: rgba(42,98,208,0.1); color: #2a62d0; font-size: 12px; font-weight: 600; }
+  #p-see-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #p-see-x { font-size: 14px; line-height: 1; padding: 1px 6px !important; color: inherit !important; }
   #p-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; user-select: text; -webkit-user-select: text; }
   #p-log .pm { padding: 6px 9px; border-radius: 12px; white-space: pre-wrap; word-wrap: break-word; max-width: 92%; }
   #p-log .pm.user { align-self: flex-end; background: #2a62d0; color: #fff; border-bottom-right-radius: 4px; }
@@ -92,6 +95,7 @@
     #panel .pin::after { border-color: rgba(255,255,255,0.14); }
     #panel button:hover { background: rgba(255,255,255,0.08); }
     #p-hint, #p-close { color: #b7bdcc; }
+    #p-see { background: rgba(120,160,255,0.16); color: #a9c3ff; }
     #p-log .pm.assistant { background: #323846; }
     #p-log code.blk { background: rgba(0,0,0,0.28); }
     #p-log .held { color: #f3c46b; }
@@ -192,6 +196,7 @@
 <div id="panel" role="dialog" aria-label="Orbit">
   <div class="pin">
     <div class="head"><span class="t">Orbit</span><button id="p-close" type="button" title="Close" aria-label="Close">×</button></div>
+    <div id="p-see" hidden><span id="p-see-t"></span><button id="p-see-x" type="button" title="Do not send this window" aria-label="Do not send this window">×</button></div>
     <div id="p-hint">Hi! Ask me anything, or work on the text you selected.</div>
     <div id="p-log" hidden aria-live="polite"></div>
     <div id="p-more" class="row" hidden><button id="p-copy" type="button">Copy</button><button id="p-cont" type="button">Continue in chat</button><button id="p-new" type="button">New</button></div>

@@ -64,6 +64,8 @@ Ayrıca <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Özetle*
 
 <img src="media/readme/companion-moods.png" width="100%" alt="Arkadaş robot ve kız olarak Good morning diye selam veriyor; mutlu, üzgün ve uykulu halleri">
 
+**Sorduğunuz pencereyi görebilir.** *Let the companion see the window* açıkken paneldeki her soru bulunduğunuz pencerenin bir resmini taşır; Denetim Masası’nda "kullanıcı hesapları için neye tıklamalıyım?" ya da bir grup sohbetinde "buna nasıl yanıt vermeliyim?" sorusu ekranınızdakine göre yanıtlanır. *Looking at* çipi bunu gösterir; × resmi göndermez. Bir parola kutusu odaktayken hiçbir şey gönderilmez.
+
 **Sizin için yazabilir.** Bir terminal açıkken panelden bir komut isteyin; **Type into Command Prompt** düğmesi çıkar. Orbit komutu o pencereye yazar ve *Run commands without asking* açık değilse asla Enter’a basmaz; riskli komutlar (silme, biçimlendirme, kayıt defteri, kapatma, borular vb.) her zaman tıklamanızı bekler. Yanıttaki bir bağlantı için **Open in** tarayıcı düğmesi çıkar.
 
 <img src="media/readme/companion-type-into.png" width="100%" alt="Arkadaş paneli cleanmgr komutuyla ve Type into Command Prompt düğmesiyle yanıt veriyor, açık ve koyu temada">
@@ -76,7 +78,7 @@ Ayrıca <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Özetle*
 | **Meşgul modelde yeniden deneme** | Sağlayıcı aşırı yüklendiğinde (503 vb.) Orbit 2 ve 5 saniye sonra yeniden sorar, sonra modelin meşgul olduğunu açıkça söyler. |
 | **Sessiz güncelleme yok** | Asıl projenin yükleyicileri imzasız ve sessizce kurulduğu için güncelleme denetimi burada kapalıdır. Her sürümü kendiniz kurarsınız. |
 
-Gerekçeleriyle tam liste [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (bölüm 1.5) ve [parity spec](documentation/02-feature-parity-spec.md) (FK-01 – FK-09) içindedir.
+Gerekçeleriyle tam liste [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (bölüm 1.5) ve [parity spec](documentation/02-feature-parity-spec.md) (FK-01 – FK-10) içindedir.
 
 ## Kurulum
 

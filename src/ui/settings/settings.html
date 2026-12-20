@@ -306,6 +306,10 @@
           <label class="name" for="autorun">Run commands without asking<small>When a companion answer holds a command, type it into the app you were in and press Enter, without waiting for your click. Commands that delete, change the system or chain other commands still wait for you. Off by default</small></label>
           <div class="ctl"><input id="autorun" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
         </div>
+        <div class="row">
+          <label class="name" for="seewindow">Let the companion see the window<small>When you ask in the companion's panel, send a picture of the window you are in with the question, so it can answer about what is on screen. Never while a password box has focus. Off by default</small></label>
+          <div class="ctl"><input id="seewindow" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
+        </div>
         <div class="row" id="companionsizerow">
           <label class="name" for="companionsize">Character size<small>How big the character is on screen</small></label>
           <div class="ctl"><input id="companionsize" type="range" min="72" max="240" step="8" /><span id="companionsizelabel" class="val"></span></div>
@@ -848,6 +852,8 @@
     $("sharectx").setAttribute("aria-checked", String(d.settings.shareContext));
     $("autorun").checked = d.settings.companionAutoRun;
     $("autorun").setAttribute("aria-checked", String(d.settings.companionAutoRun));
+    $("seewindow").checked = d.settings.companionSeeWindow;
+    $("seewindow").setAttribute("aria-checked", String(d.settings.companionSeeWindow));
     $("companionsize").value = d.settings.companionSize;
     hasCompanionPic = !!d.hasCompanionImage;
     showCompanion();
@@ -1280,6 +1286,7 @@
       companionSkin: $("companionskin").value,
       shareContext: $("sharectx").checked,
       companionAutoRun: $("autorun").checked,
+      companionSeeWindow: $("seewindow").checked,
       companionSize: parseInt($("companionsize").value, 10),
       holdMs: parseInt($("holdms").value, 10),
       holdRelease: $("holdrel").checked,
@@ -1375,6 +1382,15 @@
       return;
     }
     $("autorun").setAttribute("aria-checked", String($("autorun").checked));
+    save();
+  };
+  $("seewindow").onchange = () => {
+    // A picture of the window can show mails, chats or documents: say what goes where, and leave it off unless the user agrees.
+    if ($("seewindow").checked && !confirm("Let the companion see the window?\n\nEach time you ask in the companion's panel, Orbit will send your AI provider a picture of the window you are in, with your question. It can show mails, chats or documents that are open there. Nothing is sent while a password box has focus, and the × on \"Looking at\" keeps it back for that panel.\n\nYou can turn this off again here at any time.")) {
+      $("seewindow").checked = false;
+      return;
+    }
+    $("seewindow").setAttribute("aria-checked", String($("seewindow").checked));
     save();
   };
   $("companionsize").oninput = () => { showCompanion(); later(); };

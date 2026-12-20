@@ -66,6 +66,8 @@ Ngoài ra còn <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 
 <img src="media/readme/companion-moods.png" width="100%" alt="Nhân vật chào Good morning dưới dạng robot và cô gái, cùng các trạng thái vui, buồn và ngủ">
 
+**Nhìn cửa sổ bạn đang hỏi.** Bật *Let the companion see the window*, mỗi câu hỏi trong khung chat sẽ kèm ảnh cửa sổ bạn đang mở, nên hỏi "bấm cái nào để ra quản lý user" ở Control Panel hay "bạn A hỏi vậy nên trả lời thế nào" trong nhóm chat đều được trả lời theo đúng màn hình. Chip *Looking at* báo điều đó, bấm × để không gửi ảnh. Không gửi gì khi ô mật khẩu đang được chọn.
+
 **Gõ lệnh giúp bạn.** Đang mở cửa sổ dòng lệnh mà hỏi khung chat một lệnh, nó sẽ hiện nút **Type into Command Prompt**. Orbit gõ lệnh vào cửa sổ đó và không bao giờ bấm Enter, trừ khi bạn bật *Run commands without asking*; lệnh nguy hiểm (xóa, format, registry, tắt máy, pipe…) luôn chờ bạn bấm. Câu trả lời có link sẽ có nút **Open in** trình duyệt.
 
 <img src="media/readme/companion-type-into.png" width="100%" alt="Khung chat của nhân vật trả lời bằng lệnh cleanmgr kèm nút Type into Command Prompt, giao diện sáng và tối">
@@ -78,7 +80,7 @@ Ngoài ra còn <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 | **Tự hỏi lại khi model bận** | Khi nhà cung cấp quá tải (503 và tương tự), Orbit hỏi lại sau 2 giây và 5 giây rồi báo rõ là model đang bận. |
 | **Không tự cập nhật ngầm** | Bộ cài bản gốc chưa ký số và cài im lặng, nên ở đây tắt kiểm tra cập nhật. Bạn tự cài từng bản phát hành. |
 
-Danh sách đầy đủ kèm lý do có trong [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (mục 1.5) và [parity spec](documentation/02-feature-parity-spec.md) (FK-01 đến FK-09).
+Danh sách đầy đủ kèm lý do có trong [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (mục 1.5) và [parity spec](documentation/02-feature-parity-spec.md) (FK-01 đến FK-10).
 
 ## Cài đặt
 

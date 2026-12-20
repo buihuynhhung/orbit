@@ -1,10 +1,11 @@
 //! Key sending and key state. Ported from the key helper script of Orbit 0.0.18.
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorInfo, GetForegroundWindow, GetWindowThreadProcessId, LoadCursorW, SetForegroundWindow,
-    CURSORINFO, CURSOR_SHOWING, IDC_IBEAM,
+    GetCursorInfo, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, LoadCursorW, SetForegroundWindow, CURSORINFO, CURSOR_SHOWING, IDC_IBEAM,
 };
 
 fn input(vk: u16, up: bool) -> INPUT {
@@ -80,6 +81,30 @@ pub fn restore_foreground(hwnd: isize) {
         // SAFETY: the handle came from GetForegroundWindow; a stale handle just makes the call fail.
         let _ = unsafe { SetForegroundWindow(HWND(hwnd as _)) };
     }
+}
+
+/// Fork (FK-10): where a window is on the virtual screen, physical pixels (left, top, right, bottom), without the invisible
+/// resize border. None when the window is gone, hidden or minimized.
+pub fn window_rect(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
+    if hwnd == 0 {
+        return None;
+    }
+    let h = HWND(hwnd as _);
+    let mut r = RECT::default();
+    // SAFETY: plain queries on a window handle (a stale one makes them fail); `r` is a RECT of the size passed.
+    let ok = unsafe {
+        IsWindowVisible(h).as_bool()
+            && !IsIconic(h).as_bool()
+            && (DwmGetWindowAttribute(
+                h,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                &mut r as *mut RECT as *mut std::ffi::c_void,
+                std::mem::size_of::<RECT>() as u32,
+            )
+            .is_ok()
+                || GetWindowRect(h, &mut r).is_ok())
+    };
+    (ok && r.right > r.left && r.bottom > r.top).then_some((r.left, r.top, r.right, r.bottom))
 }
 
 /// True when the active foreground window belongs to this Orbit process.
