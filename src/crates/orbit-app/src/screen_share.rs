@@ -1,0 +1,52 @@
+//! Fork: the chat's Screen button. The chat steps aside, the display it was on is captured, shrunk, and offered to the chat
+//! as an image the user can still remove before sending. Nothing is sent until the user sends the message.
+use crate::{App, Ev};
+use base64::Engine;
+use serde_json::json;
+use std::time::Duration;
+
+/// Longest side of the picture sent to the model: enough to read text, small enough for every provider's limit.
+const MAX_SIDE: u32 = 1600;
+
+impl App {
+    pub(crate) fn chat_screen(&mut self) {
+        let Some(c) = self.chat.as_ref() else { return };
+        let p = c.window.outer_position().unwrap_or_default();
+        let s = c.window.inner_size();
+        let (cx, cy) = (p.x + s.width as i32 / 2, p.y + s.height as i32 / 2);
+        c.hide();
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(350)); // the chat window must be gone from the picture
+            let shots = crate::sys::shots::capture_all();
+            let pick = shots
+                .iter()
+                .find(|s| {
+                    cx >= s.x
+                        && cy >= s.y
+                        && cx < s.x + s.width as i32
+                        && cy < s.y + s.height as i32
+                })
+                .or(shots.first());
+            let png = pick
+                .and_then(|s| s.shrink(MAX_SIDE).to_png())
+                .map(|b| base64::engine::general_purpose::STANDARD.encode(b));
+            let _ = proxy.send_event(Ev::ChatScreen(png));
+        });
+    }
+
+    pub(crate) fn chat_screen_done(&mut self, png: Option<String>) {
+        let Some(c) = self.chat.as_mut() else { return };
+        c.show();
+        match png {
+            Some(data) => c.emit(
+                "chat-attach",
+                &json!({"kind": "image", "name": "screen.png", "mime": "image/png", "data": data}),
+            ),
+            None => c.emit(
+                "chat-attach",
+                &json!({"error": "Could not capture the screen."}),
+            ),
+        }
+    }
+}

@@ -120,6 +120,7 @@
   <form id="form">
     <input id="pick" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,text/*,.md,.csv,.json,.xml,.yml,.yaml,.log,.js,.ts,.py,.java,.c,.cpp,.cs,.go,.rs,.php,.sql,.sh,.html,.css" />
     <button id="attach" class="round" type="button" title="Attach files" aria-label="Attach files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l9-9a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.7 1.7 0 0 1-2.4-2.4l8.3-8.3"/></svg></button>
+    <button id="screen" class="round" type="button" title="Show my screen" aria-label="Show my screen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
     <textarea id="input" rows="1" maxlength="20000" placeholder="Message Orbit" aria-label="Message"></textarea>
     <button id="mic" class="round" type="button" title="Speak" aria-label="Speak"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <button id="send" class="primary" type="submit">Send</button>
@@ -390,6 +391,17 @@
   document.addEventListener("visibilitychange", () => { if (document.hidden && dict !== "idle") showDict("idle"); }); // main cancels the recording when the window hides
 
   $("attach").onclick = () => $("pick").click();
+  // Fork: a picture of the screen the chat was on, added like an attached image (removable before sending).
+  $("screen").onclick = () => { note(""); window.orbit.chatScreen(); };
+  window.orbit.onChatAttach((f) => {
+    if (!f || f.error) return note((f && f.error) || "Could not capture the screen.");
+    if (pending.length >= LIMIT.files) return note("You can attach up to 5 files.");
+    const bytes = Math.floor((f.data.length * 3) / 4);
+    if (bytes > LIMIT.image) return note("That file is too large.");
+    pending.push({ kind: "image", name: f.name, mime: f.mime, data: f.data, bytes });
+    renderFiles();
+    input.focus();
+  });
   $("pick").addEventListener("change", (e) => { void addFiles(e.target.files); e.target.value = ""; });
   input.addEventListener("paste", (e) => {
     const files = Array.from((e.clipboardData && e.clipboardData.files) || []);

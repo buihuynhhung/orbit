@@ -199,6 +199,8 @@ pub struct Settings {
     /// Where the user dropped the companion (physical pixels); `companion::AUTO` until it is moved.
     pub companion_x: i32,
     pub companion_y: i32,
+    /// Fork: tell the model the app and window in front, and offer the screen to the chat.
+    pub share_context: bool,
 }
 
 impl Default for Settings {
@@ -249,6 +251,7 @@ impl Default for Settings {
             companion_size: crate::companion::DEFAULT_SIZE,
             companion_x: crate::companion::AUTO,
             companion_y: crate::companion::AUTO,
+            share_context: true,
         }
     }
 }
@@ -942,6 +945,7 @@ pub fn validate_settings(input: &Value) -> Result<Settings, String> {
         companion_size,
         companion_x: spot("companionX"),
         companion_y: spot("companionY"),
+        share_context: flag("shareContext", d.share_context),
     })
 }
 

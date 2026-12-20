@@ -477,6 +477,12 @@ pub async fn run_pick(
             )
         }
     };
+    let mut base = base;
+    if cfg.share_context {
+        // Fork: the app and window in front help the model read the text (an error message, a code file, a mail).
+        let note = crate::context_now();
+        base.prompt = orbit_core::context::with_note(&base.prompt, note.as_deref());
+    }
     let s2 = shared.clone();
     let c2 = ctrl.clone();
     let mut on_partial = move |so_far: &str| {
@@ -666,6 +672,7 @@ pub async fn run_chat(
     shared: std::sync::Arc<Shared>,
     id: u64,
     messages: Vec<orbit_core::chat::ChatMessage>,
+    context: Option<String>,
 ) {
     let cfg = shared.store.load_settings();
     let model = cfg.model.clone();
@@ -674,7 +681,10 @@ pub async fn run_chat(
         Err(e) => return chat_failure(&shared, id, &e),
     };
     let ctrl = shared.begin_chat();
-    let req = orbit_core::chat::build_chat_request(&messages);
+    let mut req = orbit_core::chat::build_chat_request(&messages);
+    if let Some(n) = context {
+        req.system = format!("{}\n\nContext: {n} The user may ask about it.", req.system);
+    }
     let (s2, c2) = (shared.clone(), ctrl.clone());
     let mut on_partial = move |so_far: &str| {
         if !c2.is_cancelled() {

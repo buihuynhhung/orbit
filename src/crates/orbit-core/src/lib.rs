@@ -4,6 +4,7 @@ pub mod actions;
 pub mod agent;
 pub mod chat;
 pub mod companion;
+pub mod context;
 pub mod crash;
 pub mod destination;
 pub mod first_run;

@@ -7,6 +7,7 @@ mod keymap;
 mod overlay;
 mod pipeline;
 mod platform;
+mod screen_share;
 mod screen_tool;
 mod settings_ipc;
 mod settings_win;
@@ -112,6 +113,8 @@ pub enum Ev {
     ShowTutorial,
     FirstRunDone,
     Chat(&'static str, Value),
+    /// Fork: a picture of the screen for the chat (PNG as base64), or None if it could not be taken.
+    ChatScreen(Option<String>),
     Resolve(u64, Value),
     Quit,
 }
@@ -319,12 +322,20 @@ struct App {
     tray_quit: tray_icon::menu::MenuItem,
     tray_companion: tray_icon::menu::MenuItem,
     companion: companion_win::CompanionState,
+    /// Fork: the app in front when the chat was opened, told to the model with each message.
+    chat_ctx: Option<String>,
     rs: RingState,
     cs: CardState,
     esc: Vec<EscOwner>,
     esc_id: Option<u32>,
     ticking: Arc<AtomicBool>,
     proxy: tao::event_loop::EventLoopProxy<Ev>,
+}
+
+/// Fork: one line on the app and window in front, or None (nothing in front, or Orbit itself).
+pub(crate) fn context_now() -> Option<String> {
+    let app = sys::input::foreground().map(|(a, _)| a).unwrap_or_default();
+    orbit_core::context::note(&app, &sys::input::foreground_title())
 }
 
 /// Linux (#119): a default shortcut the desktop already uses (Ubuntu opens a terminal with Ctrl+Alt+T) moves to its
@@ -1673,6 +1684,13 @@ impl App {
         if !c.is_visible() {
             c.place();
         }
+        // Read before the chat takes the foreground: this is the app the user was in.
+        let share = self.shared.store.load_settings().share_context;
+        let ctx = if share { context_now() } else { None };
+        if ctx.is_some() || !share {
+            self.chat_ctx = ctx;
+        }
+        let Some(c) = self.chat.as_mut() else { return };
         c.show();
         c.emit("chat-focus", &Value::Null);
     }
@@ -1681,6 +1699,7 @@ impl App {
         let ch = msg["ch"].as_str().unwrap_or("");
         let a = &msg["a"];
         match ch {
+            "chat-screen" => self.chat_screen(),
             "chat-info" => {
                 if let (Some(id), Some(c)) = (msg["id"].as_u64(), self.chat.as_ref()) {
                     c.resolve(id, &pipeline::chat_info(&self.shared.store));
@@ -1699,7 +1718,8 @@ impl App {
                     }
                     Some(messages) => {
                         let shared = self.shared.clone();
-                        self.rt.spawn(pipeline::run_chat(shared, id, messages));
+                        let ctx = self.chat_ctx.clone();
+                        self.rt.spawn(pipeline::run_chat(shared, id, messages, ctx));
                     }
                 }
             }
@@ -2162,6 +2182,7 @@ fn main() {
         tray_quit: quit,
         tray_companion: companion_item,
         companion: Default::default(),
+        chat_ctx: None,
         rs: RingState::default(),
         cs: CardState::default(),
         esc: vec![],
@@ -2295,6 +2316,7 @@ fn main() {
             Ev::OpenSettings => app.open_settings(target),
             Ev::ToggleChat => app.toggle_chat(target),
             Ev::CompanionSync => app.companion_sync(target),
+            Ev::ChatScreen(png) => app.chat_screen_done(png),
             Ev::CompanionToggle => app.companion_toggle(target),
             Ev::Loaded(Win::Companion) => {
                 if let Some(w) = app.companion.win.as_mut() {

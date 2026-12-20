@@ -305,6 +305,21 @@ pub fn foreground() -> Option<(String, bool)> {
     Some(pid_program(pid))
 }
 
+/// Fork: the title of the window in front (empty on Wayland or when there is none).
+pub fn foreground_title() -> String {
+    let Some(x) = x() else {
+        return String::new();
+    };
+    let win = x
+        .root_cardinals("_NET_ACTIVE_WINDOW")
+        .and_then(|v| v.first().copied())
+        .unwrap_or(0);
+    if win == 0 {
+        return String::new();
+    }
+    x.name(win).trim().to_string()
+}
+
 /// The program name of a process, and whether Orbit may not look into it (unknown, another user's or root's).
 fn pid_program(pid: Option<u32>) -> (String, bool) {
     match pid.map(|p| std::fs::read_link(format!("/proc/{p}/exe"))) {

@@ -69,6 +69,8 @@
     chatInfo: () => call("chat-info"),
     chatSend: (id, messages) => send("chat-send", id, messages),
     chatStop: () => send("chat-stop"),
+    chatScreen: () => send("chat-screen"),
+    onChatAttach: on("chat-attach"),
     chatDictate: () => send("chat-dictate"),
     chatDictateStop: () => send("chat-dictate-stop"),
     chatDictateCancel: () => send("chat-dictate-cancel"),

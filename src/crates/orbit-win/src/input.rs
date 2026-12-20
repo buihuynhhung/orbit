@@ -9,7 +9,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, SetCursorPos,
+    GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, SetCursorPos,
 };
 
 fn key_event(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
@@ -259,6 +259,20 @@ pub fn foreground() -> Option<(String, bool)> {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
         Some((name, unreadable))
+    }
+}
+
+/// Fork: the title of the window in front (empty when there is none).
+pub fn foreground_title() -> String {
+    // SAFETY: reads the foreground window's title into a local buffer.
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.0.is_null() {
+            return String::new();
+        }
+        let mut buf = [0u16; 512];
+        let n = GetWindowTextW(h, &mut buf);
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
     }
 }
 
