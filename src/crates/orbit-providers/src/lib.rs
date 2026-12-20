@@ -25,6 +25,8 @@ pub enum ErrorKind {
     NoKey,
     /// The chosen Ollama model is not on this PC yet.
     NoModel,
+    /// Fork: the provider is overloaded or briefly down (500, 502, 503, 504, 529). Worth waiting and asking again.
+    Busy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,7 +75,41 @@ pub trait Provider: Send + Sync {
 
 /// With `on_partial` the answer is streamed and `on_partial` gets the text so far. If streaming itself fails
 /// (not cancel, key, limit or size problems, which a retry cannot fix) it retries once without streaming.
+/// Fork: a busy provider (5xx) is asked again twice, after 2 s and 5 s, before the error reaches the user.
 pub async fn complete(
+    provider: &dyn Provider,
+    req: &CompletionRequest,
+    cancel: &CancellationToken,
+    mut on_partial: Option<&mut (dyn FnMut(&str) + Send)>,
+) -> Result<String, ProviderError> {
+    let mut waits = BUSY_WAITS_MS.iter();
+    loop {
+        match complete_once(
+            provider,
+            req,
+            cancel,
+            on_partial.as_mut().map(|f| &mut **f as _),
+        )
+        .await
+        {
+            Err(e) if e.kind == ErrorKind::Busy => {
+                let Some(ms) = waits.next() else {
+                    return Err(e);
+                };
+                tokio::select! {
+                    _ = cancel.cancelled() => return Err(ProviderError::new(ErrorKind::Cancelled, "Cancelled.")),
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(*ms)) => {}
+                }
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Fork: how long to wait before asking a busy provider again (Gemini answers 503 when a model is overloaded).
+const BUSY_WAITS_MS: [u64; 2] = if cfg!(test) { [10, 10] } else { [2_000, 5_000] };
+
+async fn complete_once(
     provider: &dyn Provider,
     req: &CompletionRequest,
     cancel: &CancellationToken,
@@ -121,6 +157,17 @@ pub(crate) fn http_error(status: u16) -> ProviderError {
             "Rate limit reached. Try again shortly.",
         ),
         413 => ProviderError::new(ErrorKind::TooLarge, "Text too large for the provider."),
+        s => status_error(s),
+    }
+}
+
+/// Fork: an overloaded provider (5xx) gets its own kind and a message that says what to do; anything else stays "Provider error".
+pub(crate) fn status_error(status: u16) -> ProviderError {
+    match status {
+        500 | 502 | 503 | 504 | 529 => ProviderError::new(
+            ErrorKind::Busy,
+            &format!("The model is busy right now ({status}). Try again in a moment or pick another model in Settings."),
+        ),
         s => ProviderError::new(ErrorKind::Provider, &format!("Provider error ({s}).")),
     }
 }

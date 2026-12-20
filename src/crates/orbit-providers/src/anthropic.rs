@@ -227,7 +227,8 @@ mod tests {
             ("401 Unauthorized", ErrorKind::Auth),
             ("429 Too Many Requests", ErrorKind::RateLimit),
             ("413 Payload Too Large", ErrorKind::TooLarge),
-            ("500 Internal Server Error", ErrorKind::Provider),
+            ("500 Internal Server Error", ErrorKind::Busy),
+            ("418 I'm a teapot", ErrorKind::Provider),
         ] {
             let base = serve(status, vec![], 0).await;
             let a = Anthropic::with_url(Some("k".into()), "m", &base);

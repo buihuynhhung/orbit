@@ -89,6 +89,7 @@ Differences in this fork (buihuynhhung/orbit), chosen by its owner on 2026-12-20
 | Share what I am working in (off by default): actions and chat tell the model the app name and window title in front. Turning it on in Settings first shows a notice and stays off on Cancel | Helps the model read the text (an error, a code file, a mail). Window titles can name files, mails or sites, so it is never on without the user agreeing |
 | Chat: Show my screen button hides the chat, captures the display it was on, shrinks it to 1600 px on the longest side and adds it as an image the user can remove; nothing is sent until Send | Lets the user ask about what is on screen without a screenshot round trip. Same consent rule as attachments |
 | Chat: Do it button runs the typed text as a task. "open X" or "mở X" (one app, up to 4 words) opens it from Start without the model, even with Computer control off; anything longer goes to the Computer control loop with its plan approval and safety checks, and needs the switch on | Only text the user typed and sent with Do it runs; no model output reaches the quick open |
+| A busy provider (HTTP 500, 502, 503, 504 or 529, also a 5xx error inside a Gemini stream) is asked again after 2 s and 5 s; if it is still busy the error says "The model is busy right now (503). Try again in a moment or pick another model in Settings." instead of "Provider error (503)." | Gemini answers 503 when a model is overloaded, often for seconds only; the bare code told the user nothing about what to do |
 
 Anything else that differs is a bug.
 

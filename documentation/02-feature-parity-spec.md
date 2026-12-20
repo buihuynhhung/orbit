@@ -274,3 +274,4 @@ Features of this fork only (buihuynhhung/orbit), not in Orbit 0.0.18; the differ
 | FK-03 | Share what I am working in | App name and window title in front added to actions and chat. Off by default, notice before turning on | done | done |
 | FK-04 | Chat screen button | Display under the chat captured, shrunk to 1600 px, attached as a removable image | done | done |
 | FK-05 | Chat Do it | One-app open from Start without the model; longer tasks through F-70 to F-75 behind the Computer control switch | done | done |
+| FK-06 | Busy provider retry | 500, 502, 503, 504, 529 (and a 5xx in a Gemini stream) asked again after 2 s and 5 s, then "The model is busy right now" message | done | done |
