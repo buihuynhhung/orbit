@@ -14,10 +14,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          components: clippy
-      - name: Tests (logic crates)
+          components: clippy, rustfmt
+      # Same gate as CLAUDE.md and scripts/linux-check.sh, on the Windows target, so orbit-win and its unsafe code are checked.
+      - name: Format
         working-directory: src
-        run: cargo test -p orbit-core -p orbit-providers
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        working-directory: src
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests
+        working-directory: src
+        run: cargo test --workspace
       - name: Build the app
         working-directory: src
         run: cargo build --release -p orbit-app
