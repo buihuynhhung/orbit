@@ -365,6 +365,12 @@ impl Uia {
     pub fn controls(&self, _timeout: Duration) -> Vec<Control> {
         vec![]
     }
+
+    /// FK-10: a window's controls and text for the companion panel. Not built on Linux yet (no AT-SPI walk): empty, so the
+    /// panel sends the picture alone.
+    pub fn window_text(&self, _window: isize, _timeout: Duration) -> Vec<Control> {
+        vec![]
+    }
 }
 
 /// Same shape as on Windows: what a control is, its name and its rectangle in physical pixels.

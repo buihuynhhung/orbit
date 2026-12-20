@@ -21,6 +21,7 @@ enum Req {
     PasswordAt(i32, i32, Sender<bool>),
     PasswordFocus(Sender<bool>),
     Controls(Sender<Vec<Control>>),
+    WindowText(isize, Sender<Vec<Control>>),
 }
 
 /// One control of the front window: what it is, its name, its rectangle in physical pixels. Never its value.
@@ -33,6 +34,9 @@ pub struct Control {
 
 const CONTROL_NODES: usize = 1500;
 const CONTROL_BUDGET: Duration = Duration::from_millis(700);
+/// FK-10: a whole window's text (a chat's messages too) is read within a larger node and time budget.
+const TEXT_NODES: usize = 4000;
+const TEXT_BUDGET: Duration = Duration::from_millis(1500);
 
 pub struct Uia {
     tx: Sender<Req>,
@@ -123,6 +127,13 @@ impl Uia {
                         Req::Controls(reply) => {
                             let _ = reply.send(auto.as_ref().map(controls).unwrap_or_default());
                         }
+                        Req::WindowText(hwnd, reply) => {
+                            let _ = reply.send(
+                                auto.as_ref()
+                                    .map(|a| window_text(a, hwnd))
+                                    .unwrap_or_default(),
+                            );
+                        }
                     }
                 }
             })
@@ -134,6 +145,16 @@ impl Uia {
     pub fn controls(&self, timeout: Duration) -> Vec<Control> {
         let (rtx, rrx) = channel();
         if self.tx.send(Req::Controls(rtx)).is_err() {
+            return vec![];
+        }
+        rrx.recv_timeout(timeout).unwrap_or_default()
+    }
+
+    /// FK-10: the controls and the text a window shows (labels, messages), for the companion panel. Never a value typed in a
+    /// box, never a password box. Empty when slower than `timeout`.
+    pub fn window_text(&self, hwnd: isize, timeout: Duration) -> Vec<Control> {
+        let (rtx, rrx) = channel();
+        if self.tx.send(Req::WindowText(hwnd, rtx)).is_err() {
             return vec![];
         }
         rrx.recv_timeout(timeout).unwrap_or_default()
@@ -329,9 +350,26 @@ fn kind_of(id: UIA_CONTROLTYPE_ID) -> Option<&'static str> {
 
 /// Breadth first through the front window, nearest controls first, within a node and time budget.
 fn controls(auto: &IUIAutomation) -> Vec<Control> {
-    // SAFETY: UIA calls on this thread's own objects; the foreground handle is only passed back to UIA.
+    // SAFETY: the foreground handle is only passed back to UIA.
+    let h = unsafe { GetForegroundWindow() };
+    walk(auto, h, false)
+}
+
+/// FK-10: the same walk through one window, with its plain text too.
+fn window_text(auto: &IUIAutomation, hwnd: isize) -> Vec<Control> {
+    walk(auto, HWND(hwnd as _), true)
+}
+
+/// Breadth first through a window within a node and time budget: the controls a person could click or type in, and with
+/// `text` also text, list items and groups that carry a name (a chat's messages). Password boxes are left out.
+fn walk(auto: &IUIAutomation, h: HWND, text: bool) -> Vec<Control> {
+    let (nodes, budget) = if text {
+        (TEXT_NODES, TEXT_BUDGET)
+    } else {
+        (CONTROL_NODES, CONTROL_BUDGET)
+    };
+    // SAFETY: UIA calls on this thread's own objects; the window handle is only passed to UIA.
     unsafe {
-        let h = GetForegroundWindow();
         let (Ok(walker), Ok(root)) = (auto.ControlViewWalker(), auto.ElementFromHandle(h)) else {
             return vec![];
         };
@@ -340,18 +378,19 @@ fn controls(auto: &IUIAutomation) -> Vec<Control> {
         let mut q = VecDeque::from([root]);
         let mut seen = 0;
         while let Some(x) = q.pop_front() {
-            if seen >= CONTROL_NODES || started.elapsed() >= CONTROL_BUDGET {
+            if seen >= nodes || started.elapsed() >= budget {
                 break;
             }
             seen += 1;
             let shown = !x.CurrentIsOffscreen().map(|b| b.as_bool()).unwrap_or(true);
-            if shown {
-                if let (Some(kind), Ok(r)) = (
-                    x.CurrentControlType().ok().and_then(kind_of),
-                    x.CurrentBoundingRectangle(),
-                ) {
+            let secret = x.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
+            if shown && !secret {
+                let kind = x.CurrentControlType().ok().and_then(|id| {
+                    kind_of(id).or_else(|| text.then(|| text_kind_of(id)).flatten())
+                });
+                if let (Some(kind), Ok(r)) = (kind, x.CurrentBoundingRectangle()) {
                     let name = x.CurrentName().map(|n| n.to_string()).unwrap_or_default();
-                    if r.right > r.left && r.bottom > r.top {
+                    if r.right > r.left && r.bottom > r.top && (!text || !name.trim().is_empty()) {
                         out.push(Control {
                             kind,
                             name,
@@ -368,6 +407,18 @@ fn controls(auto: &IUIAutomation) -> Vec<Control> {
         }
         out
     }
+}
+
+#[allow(non_upper_case_globals)] // the windows crate names these constants after the SDK
+fn text_kind_of(id: UIA_CONTROLTYPE_ID) -> Option<&'static str> {
+    Some(match id {
+        UIA_TextControlTypeId => "text",
+        UIA_GroupControlTypeId => "group",
+        UIA_HeaderItemControlTypeId => "header",
+        UIA_ImageControlTypeId => "image",
+        UIA_MenuBarControlTypeId | UIA_ToolBarControlTypeId => "bar",
+        _ => return None,
+    })
 }
 
 fn read_selection(auto: &IUIAutomation, pt: Option<(i32, i32)>) -> String {
