@@ -723,6 +723,9 @@ pub async fn run_chat(
     if let Some(n) = context {
         req.system = format!("{}\n\nContext: {n} The user may ask about it.", req.system);
     }
+    if to == ChatTo::Companion {
+        req.system = format!("{}\n\n{}", req.system, orbit_core::companion::TYPE_HINT);
+    }
     let (s2, c2) = (shared.clone(), ctrl.clone());
     let mut on_partial = move |so_far: &str| {
         if !c2.is_cancelled() {

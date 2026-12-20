@@ -202,6 +202,9 @@ pub struct Settings {
     /// Fork: tell the model the app and window in front, and offer the screen to the chat. Off by default: window titles
     /// can name files, mails or sites, so the user turns it on after a notice.
     pub share_context: bool,
+    /// Fork: a command in a companion panel answer is typed and run (Enter pressed) without the user's click. Off by default;
+    /// risky commands (`companion::risky_command`) always wait for the click and are never run with Enter.
+    pub companion_auto_run: bool,
 }
 
 impl Default for Settings {
@@ -253,6 +256,7 @@ impl Default for Settings {
             companion_x: crate::companion::AUTO,
             companion_y: crate::companion::AUTO,
             share_context: false,
+            companion_auto_run: false,
         }
     }
 }
@@ -947,6 +951,7 @@ pub fn validate_settings(input: &Value) -> Result<Settings, String> {
         companion_x: spot("companionX"),
         companion_y: spot("companionY"),
         share_context: flag("shareContext", d.share_context),
+        companion_auto_run: flag("companionAutoRun", d.companion_auto_run),
     })
 }
 
@@ -1079,6 +1084,16 @@ mod tests {
     fn defaults_validate_and_round_trip() {
         let s = validate_settings(&valid()).unwrap();
         assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn companion_auto_run_is_off_until_turned_on() {
+        assert!(!Settings::default().companion_auto_run);
+        let mut v = serde_json::to_value(Settings::default()).unwrap();
+        v.as_object_mut().unwrap().remove("companionAutoRun");
+        assert!(!validate_settings(&v).unwrap().companion_auto_run);
+        v["companionAutoRun"] = json!(true);
+        assert!(validate_settings(&v).unwrap().companion_auto_run);
     }
 
     #[test]
