@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest/download/Orbit-RS-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Download Orbit for Windows"></picture></a>
+  <a href="../../actions/workflows/windows.yml?query=branch%3Amain"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Download Orbit for Windows"></picture></a>
   &nbsp;
   <a href="https://orbit-sandy-two-36.vercel.app"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/website-dark.png"><img src="media/readme/website-light.png" height="68" alt="Visit the Orbit website"></picture></a>
 </p>
@@ -59,7 +59,7 @@ There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 
 ## Install
 
-1. **[Download Orbit](../../releases/latest/download/Orbit-RS-Setup.exe)** and open the file. It is under 5 MB.
+1. Open the latest green **windows** run under **[Actions](../../actions/workflows/windows.yml?query=branch%3Amain)**, download the **windows-x64** file, unzip it and open `Orbit-RS-Setup.exe`. It is under 5 MB, and `SHA256SUMS` beside it lets you check it. This fork has no releases page and does not update itself; install a newer build the same way.
 2. If Windows says it "protected your PC", click **More info**, then **Run anyway**. The installer is not signed yet.
 3. Double-click the Orbit icon next to the clock, open **AI provider**, and connect an AI:
 
@@ -73,7 +73,7 @@ Orbit itself is free, with no account.
 
 ### Linux
 
-Orbit also runs on Linux: Ubuntu 22.04 or newer, Debian 12, Linux Mint 21 and Fedora 40, and other distros through the AppImage. Download the `.deb`, `.rpm` or AppImage from the [latest release](../../releases/latest). Its notes show how to install it and what differs from Windows. Computer control works on X11 and GNOME Wayland.
+Orbit also runs on Linux: Ubuntu 22.04 or newer, Debian 12, Linux Mint 21 and Fedora 40, and other distros through the AppImage. This fork builds the `.deb`, `.rpm` and AppImage only when the **linux** workflow under [Actions](../../actions/workflows/linux.yml) is run by hand (Run workflow); download them from that run. Computer control works on X11 and GNOME Wayland.
 
 ## Shortcuts
 
@@ -99,7 +99,9 @@ You can change them in Settings.
 | **Screen text and screenshots** | The picture is never sent. Orbit reads the words on your PC. |
 | **Your voice** | Off by default. While you hold the shortcut, the audio goes to Google Gemini to become text. |
 | **Computer control** | Experimental and off by default. It sends pictures of your screen to Google Gemini while it works. |
-| **Tracking** | None. Orbit only checks GitHub once a day for a new version, and you can turn that off. |
+| **What you are working in** | Off by default. If you turn on Share what I am working in, the name of the app and the title of the window in front go to your AI with each request and chat message. |
+| **Your screen in the chat** | Only when you press Show my screen and then Send. The picture goes to the AI you chose. |
+| **Tracking** | None. This fork never checks for updates. |
 
 <details>
 <summary>Smaller details</summary>
@@ -134,7 +136,7 @@ It translates into 111 languages. Its own menus are in English, French, Spanish,
 <summary><b>Can I use it without installing?</b></summary>
 <br>
 
-Yes. Download `Orbit-Portable` from the [latest release](../../releases/latest), unzip it anywhere and run `orbit.exe`. Settings, history and keys stay in the `data` folder next to it.
+Yes, but this fork does not build the portable zip yet: make it with `python scripts/portable_zip.py` after a release build, unzip it anywhere and run `orbit.exe`. Settings, history and keys stay in the `data` folder next to it.
 
 </details>
 

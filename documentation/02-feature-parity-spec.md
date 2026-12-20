@@ -261,3 +261,16 @@ Notes on the Wayland column (Ubuntu 24.04, GNOME 46 on Wayland, live runs on 202
   system voice, push to talk, Screenshot (F-60). A password box in Chrome gives the paste box, as on Windows.
 - F-70 to F-75 (computer control) are `todo`: its mouse and keys use XTest, which reaches X11 apps only.
 - Not checked: KDE and other Wayland desktops, Screen text (F-61) OCR on Wayland, fractional scaling, more than one monitor.
+
+## 2.9 Fork features
+
+Features of this fork only (buihuynhhung/orbit), not in Orbit 0.0.18; the differences are listed in
+[01](01-vision-and-scope.md) section 1.5. Status values as above. Live checks on Linux are not done yet.
+
+| ID | Feature | Behavior | Windows | Linux |
+|---|---|---|---|---|
+| FK-01 | Updates off | No scheduled check, download or silent install while `UPDATES_ENABLED` is false. F-86 stays `done` upstream and is inactive here | done | done |
+| FK-02 | Companion | Corner character, four skins, click for the menu, double-click for the chat, drag to move, right-click to hide, tray item to show or hide, thinking state while an answer loads | done | done |
+| FK-03 | Share what I am working in | App name and window title in front added to actions and chat. Off by default, notice before turning on | done | done |
+| FK-04 | Chat screen button | Display under the chat captured, shrunk to 1600 px, attached as a removable image | done | done |
+| FK-05 | Chat Do it | One-app open from Start without the model; longer tasks through F-70 to F-75 behind the Computer control switch | done | done |
