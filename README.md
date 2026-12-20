@@ -194,7 +194,7 @@ Yes. Quit it, then run this fork's installer. Both use the same settings folder,
 
 ## Contributing
 
-Something broken, or an idea? [Open an issue](../../issues). Want to help? Read [CONTRIBUTING](CONTRIBUTING.md). Pull requests are checked on Windows and Linux by GitHub Actions.
+Something broken, or an idea? [Open an issue](../../issues). Want to help? Read [CONTRIBUTING](CONTRIBUTING.md). Pull requests are checked on Windows and Linux by GitHub Actions. Found a security problem? Report it privately as described in [SECURITY](.github/SECURITY.md). Everyone here follows the [code of conduct](.github/CODE_OF_CONDUCT.md).
 
 ## Credits and license
 

@@ -1,0 +1,73 @@
+name: Bug report
+description: Something in Orbit does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Remove API keys and private text from anything you paste or attach.
+  - type: input
+    id: version
+    attributes:
+      label: Orbit version
+      description: Settings, About, or the name of the file you installed.
+      placeholder: 1.0.13
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux (X11)
+        - Linux (Wayland)
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Linux distro
+      description: Only on Linux, for example Ubuntu 24.04.
+  - type: dropdown
+    id: provider
+    attributes:
+      label: AI provider
+      options:
+        - Gemini
+        - OpenAI
+        - Anthropic
+        - Ollama
+        - Custom (OpenAI-compatible)
+        - Not related to the AI
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App you were using
+      description: The app where you selected text or where the companion was open, for example Chrome or Word.
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+      placeholder: |
+        1. Selected a sentence in Chrome
+        2. Pressed Ctrl+Alt+Space
+        3. Picked Translate
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The message Orbit showed, and a screenshot if it helps.
+    validations:
+      required: true

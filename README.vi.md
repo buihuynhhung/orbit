@@ -194,7 +194,7 @@ Model đang quá tải phía Google. Đợi một lát, hoặc chọn model khá
 
 ## Đóng góp
 
-Gặp lỗi hay có ý tưởng? [Mở issue](../../issues). Muốn giúp? Đọc [CONTRIBUTING](CONTRIBUTING.md). Mọi pull request đều được GitHub Actions kiểm tra trên Windows và Linux.
+Gặp lỗi hay có ý tưởng? [Mở issue](../../issues). Muốn giúp? Đọc [CONTRIBUTING](CONTRIBUTING.md). Mọi pull request đều được GitHub Actions kiểm tra trên Windows và Linux. Phát hiện lỗ hổng bảo mật? Báo riêng theo hướng dẫn trong [SECURITY](.github/SECURITY.md). Mọi người tham gia đều theo [quy tắc ứng xử](.github/CODE_OF_CONDUCT.md).
 
 ## Ghi công và giấy phép
 

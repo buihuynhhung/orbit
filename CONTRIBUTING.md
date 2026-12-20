@@ -10,7 +10,7 @@ Thanks for helping. Bug reports, translations, docs and code are all welcome, an
 - the app you were using and the AI provider you chose
 - what you did, what you expected and what happened
 
-Remove API keys and private text from screenshots first.
+Remove API keys and private text from screenshots first. A security problem goes through a private report instead, as described in [SECURITY](.github/SECURITY.md). Please follow the [code of conduct](.github/CODE_OF_CONDUCT.md).
 
 ## Pick something to work on
 
