@@ -1,6 +1,9 @@
 name: linux
-# shortcut: manual only while the account's Actions are locked for billing; add pull_request once runs start again.
+# Fork: the check runs on every push to main and every pull request; packaging stays manual.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 jobs:
   check:
@@ -18,6 +21,7 @@ jobs:
         run: bash scripts/linux-check.sh "$GITHUB_WORKSPACE"
   # Release files for both arches (#82). ubuntu-22.04 keeps the glibc 2.35 baseline of scripts/linux-release-build.sh.
   package:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       matrix:
         runner: [ubuntu-22.04, ubuntu-22.04-arm]
