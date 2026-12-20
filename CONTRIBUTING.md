@@ -76,7 +76,9 @@ The [architecture page](documentation/03-architecture.md) explains how they fit 
    cargo test --workspace
    ```
 
-   Checks don't run automatically on pull requests yet, so say in the description that you ran them, and on which system.
+   GitHub Actions runs the same checks on Windows and Linux for every pull request.
 4. Say what changed and how you tested it. Add a screenshot if it is visible, and link the issue.
+
+Once a pull request with code is merged, a release with the next version is built and published by itself.
 
 By contributing, you agree that your work is released under the [MIT license](LICENSE).

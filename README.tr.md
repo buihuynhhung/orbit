@@ -19,7 +19,7 @@
   <a href="../../stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/stars/Yasine8710/orbit?label=Y%C4%B1ld%C4%B1z&labelColor=262b33&color=ffffff&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMTIgMyAyLjggNS43IDYuMi45LTQuNSA0LjQgMS4xIDYuMkwxMiAxNy4zMDBsLTUuNjAwIDIuOTAwIDEuMTAwLTYuMjAwTDMgOS42MDBsNi4yMDAtLjl6Ii8%2BPC9zdmc%2B&style=flat-square"><img height="34" src="https://img.shields.io/github/stars/Yasine8710/orbit?label=Y%C4%B1ld%C4%B1z&labelColor=e8eaee&color=0a0a0a&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMTIgMyAyLjggNS43IDYuMi45LTQuNSA0LjQgMS4xIDYuMkwxMiAxNy4zMDBsLTUuNjAwIDIuOTAwIDEuMTAwLTYuMjAwTDMgOS42MDBsNi4yMDAtLjl6Ii8%2BPC9zdmc%2B&style=flat-square" alt="Yıldız"></picture></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.vi.md">Tiếng Việt</a> · <b>Türkçe</b></p>
 
 ### Metni bir sohbet robotuna kopyalamaya gerek yok.
 
