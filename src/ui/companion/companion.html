@@ -103,7 +103,9 @@
   @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.02, 0.97); } }
   @keyframes zzz { 0% { opacity: 0; transform: translate(0, 0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -12px); } }
   @keyframes bubble-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
-  @media (prefers-reduced-motion: reduce) { .body, .eye, #skin-custom, .think circle, .zzz text, #bubble, #panel { animation: none !important; } #orbit-companion .skin { transition: none; } }
+  /* Windows "Animation effects" off: no bobbing, hopping, swaying or popping. Blinking, the thinking dots and the Zzz stay: they
+     are small and do not move the character, and without them it looks frozen. */
+  @media (prefers-reduced-motion: reduce) { .body, #skin-custom, #bubble, #panel { animation: none !important; } #orbit-companion .skin { transition: none; } }
 </style>
 </head>
 <body>
