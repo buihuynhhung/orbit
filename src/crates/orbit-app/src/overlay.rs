@@ -43,7 +43,7 @@ const VAZIRMATN_WOFF2: &[u8] = include_bytes!("../../../ui/assets/fonts/Vazirmat
 /// Sound may play without a click (the read-aloud chip starts on a shortcut). No `--use-fake-ui-for-media-stream`: it grants the
 /// microphone and the camera to every page before any permission handler runs.
 #[cfg(windows)]
-pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding";
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding";
 
 static UI_PRELUDE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 

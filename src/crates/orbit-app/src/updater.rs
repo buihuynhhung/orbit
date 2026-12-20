@@ -18,6 +18,9 @@ const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// An installer is a few megabytes; anything near this is not one.
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
+/// Fork: updates from the upstream releases are switched off. The upstream installers are unsigned and run silently (`/S`),
+/// so this fork never downloads or runs one. Turn back on only once this fork publishes its own signed releases.
+pub const UPDATES_ENABLED: bool = false;
 
 pub struct UpdState {
     pub state: UpdateState,
@@ -40,7 +43,7 @@ impl Default for UpdState {
 
 /// Starts the schedule: a first check shortly after launch, then daily.
 pub fn schedule(proxy: tao::event_loop::EventLoopProxy<Ev>) {
-    if crate::sys::paths::packaged() {
+    if !UPDATES_ENABLED || crate::sys::paths::packaged() {
         return; // the Store updates its own packages; an app that replaces itself breaks Store policy
     }
     std::thread::spawn(move || {
@@ -125,7 +128,7 @@ impl App {
 
     /// A check, scheduled or asked for. `resolve` is a Settings page waiting for the answer.
     pub(crate) fn update_check(&mut self, resolve: Option<u64>) {
-        if crate::sys::paths::packaged() || !self.shared.store.load_settings().check_updates {
+        if !UPDATES_ENABLED || crate::sys::paths::packaged() || !self.shared.store.load_settings().check_updates {
             self.step(UpdateEvent::Disabled);
             self.upd.available = None;
             self.upd.installer = None;
@@ -264,6 +267,9 @@ impl App {
 
     /// The installer runs silently once Orbit has exited, then starts the new version.
     pub(crate) fn apply_update(&mut self) {
+        if !UPDATES_ENABLED {
+            return;
+        }
         let Some(path) = self.upd.installer.clone() else {
             return;
         };

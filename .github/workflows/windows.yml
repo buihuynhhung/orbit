@@ -1,0 +1,37 @@
+name: windows
+# Fork: builds the Windows app and installer from this repository's source on GitHub's runners, so the installer you run is
+# provably made from the code here. Runs on every push and pull request, and by hand.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+      - name: Tests (logic crates)
+        working-directory: src
+        run: cargo test -p orbit-core -p orbit-providers
+      - name: Build the app
+        working-directory: src
+        run: cargo build --release -p orbit-app
+      - name: Build the installer
+        working-directory: src
+        run: cargo build --release -p orbit-setup
+      - name: Checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item src/target/release/orbit.exe out/
+          Copy-Item src/target/release/Orbit-RS-Setup.exe out/
+          Get-FileHash out/*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content out/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-x64
+          path: out/
