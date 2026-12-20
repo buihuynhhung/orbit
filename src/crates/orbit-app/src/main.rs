@@ -149,6 +149,8 @@ enum Target {
     Translate,
     Voice,
     Agent,
+    /// FK-10 step 5: opens or closes the companion's panel.
+    Companion,
     Nav(Nav),
     Popup(PopupKey),
     Esc,
@@ -166,6 +168,7 @@ impl Target {
                 | Target::Translate
                 | Target::Voice
                 | Target::Agent
+                | Target::Companion
         )
     }
 }
@@ -359,6 +362,7 @@ fn take_fallback(app: &mut App, role: &'static str, target: Target) -> bool {
         "voice" => (&mut cfg.voice_shortcut, d.voice_shortcut),
         "agent" => (&mut cfg.agent_shortcut, d.agent_shortcut),
         "chat" => (&mut cfg.chat_shortcut, d.chat_shortcut),
+        "companion" => (&mut cfg.companion_shortcut, d.companion_shortcut),
         _ => return false,
     };
     if *field != default {
@@ -2235,6 +2239,13 @@ fn main() {
         ),
         ("chat", cfg.chat_shortcut.clone(), Target::Chat),
     ];
+    if cfg.companion {
+        keys.push((
+            "companion",
+            cfg.companion_shortcut.clone(),
+            Target::Companion,
+        ));
+    }
     if cfg.voice_commands {
         keys.push(("voice", cfg.voice_shortcut.clone(), Target::Voice));
         if cfg.agent_control {
@@ -2525,6 +2536,7 @@ fn main() {
             Ev::Hotkey(id) => match app.hk.get(&id).copied() {
                 Some(Target::Ring) => app.toggle_ring(target),
                 Some(Target::Chat) => app.toggle_chat(target),
+                Some(Target::Companion) => app.companion_panel_key(target),
                 Some(Target::AgentEnter) => app.agent_resolve(true),
                 Some(Target::Speak) => app.speak_key(target, false),
                 Some(Target::Translate) => app.speak_key(target, true),

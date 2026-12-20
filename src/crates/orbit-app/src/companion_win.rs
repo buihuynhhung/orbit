@@ -257,6 +257,22 @@ impl App {
         self.companion_sync(target);
     }
 
+    /// FK-10 step 5: the companion shortcut. Opens the panel over the app in front (showing the character first if it was
+    /// hidden with a right-click), or closes it when it is open. Nothing when the companion is off in Settings.
+    pub(crate) fn companion_panel_key(&mut self, target: &EventLoopWindowTarget<Ev>) {
+        if !self.shared.store.load_settings().companion {
+            return;
+        }
+        if self.companion.panel.is_some() {
+            return self.companion_panel_close();
+        }
+        if self.companion.hidden {
+            self.companion.hidden = false;
+            self.companion_sync(target);
+        }
+        self.companion_panel_open_then(true);
+    }
+
     /// The answer card changed: the companion thinks while it loads, then is pleased with a result or sorry about an error.
     pub(crate) fn companion_card(&mut self, kind: &str) {
         let was = self.companion.thinking;
@@ -389,6 +405,12 @@ impl App {
 
     /// A click on the character: the chat panel opens over it, without taking the keyboard (a click in its box does).
     fn companion_panel_open(&mut self) {
+        self.companion_panel_open_then(false);
+    }
+
+    /// Opens the panel; with `typing` (the shortcut) its box then takes the keyboard, but only after the password check
+    /// below has read the app the user was in, so that check never sees the panel's own box.
+    fn companion_panel_open_then(&mut self, typing: bool) {
         if self.companion.win.as_ref().is_none_or(|w| !w.visible) {
             return;
         }
@@ -414,11 +436,21 @@ impl App {
             && self.companion.target.is_some();
         let ok = Arc::new(AtomicBool::new(false));
         self.companion.see_ok = ok.clone();
+        let proxy = self.proxy.clone();
+        let take_keys = move || {
+            let body = json!({"ch": "companion-type", "a": []}).to_string();
+            let _ = proxy.send_event(Ev::Ipc(Win::Companion, body));
+        };
         if see {
             let shared = self.shared.clone();
             self.rt.spawn_blocking(move || {
                 ok.store(!shared.capture.uia.password_focused(), Ordering::SeqCst);
+                if typing {
+                    take_keys();
+                }
             });
+        } else if typing {
+            take_keys();
         }
         let target =
             self.companion.target.as_ref().map(
