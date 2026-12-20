@@ -2238,7 +2238,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-app"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2305,7 +2305,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-setup"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "windows",
  "winresource",
