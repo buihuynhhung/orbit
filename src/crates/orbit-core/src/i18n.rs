@@ -267,8 +267,8 @@ mod tests {
             let t = table(l);
             // The update sentence has no translation in these four; only Linux words it (linux.json).
             let linux = cfg!(target_os = "linux") as usize;
-            assert_eq!(t.exact.len(), 427 + linux, "{:?}", l);
-            assert_eq!(t.patterns.len(), 38, "{:?}", l);
+            assert_eq!(t.exact.len(), 428 + linux, "{:?}", l);
+            assert_eq!(t.patterns.len(), 39, "{:?}", l);
         }
     }
 
@@ -276,8 +276,8 @@ mod tests {
     fn persian_table_covers_all_base_keys_and_extras() {
         let ar = table(UiLang::Ar);
         let fa = table(UiLang::Fa);
-        assert_eq!(fa.exact.len(), 447);
-        assert_eq!(fa.patterns.len(), 38);
+        assert_eq!(fa.exact.len(), 448);
+        assert_eq!(fa.patterns.len(), 39);
         for key in ar.exact.keys() {
             assert!(fa.exact.contains_key(key), "missing base key in fa: {key}");
         }
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(resolve_ui_lang("zh", "en-US"), lang);
         assert!(!lang.is_rtl());
         assert!(UI_LANGS.contains(&(lang.code(), "简体中文")));
-        assert_eq!(table(lang).exact.len(), 447);
+        assert_eq!(table(lang).exact.len(), 448);
         for key in table(UiLang::Fa).exact.keys() {
             assert!(table(lang).exact.contains_key(key), "missing zh key: {key}");
         }
@@ -347,12 +347,18 @@ mod tests {
                 "Do not send this window",
                 "Show me where",
                 "Could not find it on screen.",
+                "Inserted. Check it, then press Enter.",
             ] {
                 assert_ne!(tr(l, key, &[]), key, "{l:?}: {key}");
             }
             let typed = tr(l, "Type into Command Prompt", &[]);
             assert!(
                 typed.contains("Command Prompt") && typed != "Type into Command Prompt",
+                "{l:?}"
+            );
+            let insert = tr(l, "Insert into Zalo", &[]);
+            assert!(
+                insert.contains("Zalo") && insert != "Insert into Zalo",
                 "{l:?}"
             );
             let looking = tr(l, "Looking at Zalo", &[]);
