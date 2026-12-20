@@ -7,27 +7,30 @@
 
 <p align="center">
   <a href="../../releases/latest/download/Orbit-RS-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Download Orbit for Windows"></picture></a>
-  &nbsp;
-  <a href="https://orbit-sandy-two-36.vercel.app"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/website-dark.png"><img src="media/readme/website-light.png" height="68" alt="Visit the Orbit website"></picture></a>
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fgithub.com%2FYasine8710%2Forbit%2Freleases%2Flatest&search=Release%20Orbit%20(%5B0-9.%5D%2B)&replace=%241&label=Version&labelColor=262b33&color=ffffff&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMyAxMlY0YTEgMSAwIDAgMSAxLTFoOGw5IDktOSA5eiIvPjxwYXRoIGQ9Ik04IDhoLjAxIi8%2BPC9zdmc%2B&style=flat-square"><img height="34" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fgithub.com%2FYasine8710%2Forbit%2Freleases%2Flatest&search=Release%20Orbit%20(%5B0-9.%5D%2B)&replace=%241&label=Version&labelColor=e8eaee&color=0a0a0a&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMyAxMlY0YTEgMSAwIDAgMSAxLTFoOGw5IDktOSA5eiIvPjxwYXRoIGQ9Ik04IDhoLjAxIi8%2BPC9zdmc%2B&style=flat-square" alt="Version"></picture></a>
-  &nbsp;
-  <a href="../../releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://orbit-sandy-two-36.vercel.app/api/downloads?label=Downloads&labelColor=262b33&color=ffffff&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTIgNHYxMW0tNS01IDUgNSA1LTVNNSAyMGgxNCIvPjwvc3ZnPg%3D%3D&style=flat-square"><img height="34" src="https://orbit-sandy-two-36.vercel.app/api/downloads?label=Downloads&labelColor=e8eaee&color=0a0a0a&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTIgNHYxMW0tNS01IDUgNSA1LTVNNSAyMGgxNCIvPjwvc3ZnPg%3D%3D&style=flat-square" alt="Downloads"></picture></a>
-  &nbsp;
-  <a href="../../stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/stars/Yasine8710/orbit?label=Stars&labelColor=262b33&color=ffffff&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMTIgMyAyLjggNS43IDYuMi45LTQuNSA0LjQgMS4xIDYuMkwxMiAxNy4zMDBsLTUuNjAwIDIuOTAwIDEuMTAwLTYuMjAwTDMgOS42MDBsNi4yMDAtLjl6Ii8%2BPC9zdmc%2B&style=flat-square"><img height="34" src="https://img.shields.io/github/stars/Yasine8710/orbit?label=Stars&labelColor=e8eaee&color=0a0a0a&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMTIgMyAyLjggNS43IDYuMi45LTQuNSA0LjQgMS4xIDYuMkwxMiAxNy4zMDBsLTUuNjAwIDIuOTAwIDEuMTAwLTYuMjAwTDMgOS42MDBsNi4yMDAtLjl6Ii8%2BPC9zdmc%2B&style=flat-square" alt="Stars"></picture></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/buihuynhhung/orbit?style=flat-square&label=release" alt="Latest release"></a>
+  <a href="../../actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/buihuynhhung/orbit/windows.yml?branch=main&style=flat-square&label=windows" alt="Windows build"></a>
+  <a href="../../actions/workflows/linux.yml"><img src="https://img.shields.io/github/actions/workflow/status/buihuynhhung/orbit/linux.yml?branch=main&style=flat-square&label=linux" alt="Linux build"></a>
+  <a href="../../releases"><img src="https://img.shields.io/github/downloads/buihuynhhung/orbit/total?style=flat-square&label=downloads" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2B%20%7C%20Linux-informational?style=flat-square" alt="Windows 10 or newer, Linux">
+  <img src="https://img.shields.io/badge/built%20with-Rust-b7410e?style=flat-square" alt="Built with Rust">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/buihuynhhung/orbit?style=flat-square" alt="MIT license"></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><b>English</b> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a></p>
 
 ### Stop copying text into a chatbot.
 
-Select it where it is, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> and pick what you want. The answer opens next to your pointer. Orbit works in your browser, your email, your documents, almost anywhere you can select text.
+Select it where it is, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> and pick what you want. The answer opens next to your pointer. Orbit works in your browser, your email, your documents, almost anywhere you can select text. It is a small native app written in Rust, free, with no account, and it talks to the AI you choose: Gemini, OpenAI, Anthropic, Ollama on your own PC, or any OpenAI-compatible server.
 
 <a href="https://orbit-sandy-two-36.vercel.app/#tour"><img src="media/orbit-demo.gif" width="100%" alt="Orbit in use: text is selected, the ring opens and the answer appears beside it"></a>
 
-<p align="center"><a href="https://orbit-sandy-two-36.vercel.app/#tour"><b>Watch the 2-minute video with sound</b></a></p>
+> [!NOTE]
+> This repository is a fork of [Yasine8710/orbit](https://github.com/Yasine8710/orbit). It keeps every upstream feature and adds a desktop companion, screen sharing in the chat and a few safety changes, listed under [What this fork adds](#what-this-fork-adds). Installers here are built by GitHub Actions from this code.
+
+**Contents:** [Features](#one-sentence-five-results) · [What this fork adds](#what-this-fork-adds) · [Install](#install) · [Shortcuts](#shortcuts) · [Privacy](#what-leaves-your-pc) · [Releases](#releases-and-versions) · [Build](#build-from-source) · [Questions](#questions)
 
 ## One sentence, five results
 
@@ -57,9 +60,31 @@ There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/chat-dark.png"><img src="media/readme/chat-light.png" width="100%" alt="Orbit's chat window answering a question"></picture>
 
+## What this fork adds
+
+**A companion on your desktop.** A small character (robot, cat, girl or a picture of your own) sits in a corner of the screen. Click it and a chat panel opens right above it, without taking focus from the app you are in. It smiles when an answer is done, droops on an error, falls asleep after 5 minutes and greets you by the time of day. Double-click opens the full chat, drag moves it, right-click hides it.
+
+<img src="media/readme/companion-moods.png" width="100%" alt="The companion greeting with Good morning, as a robot and as a girl, and its happy, sad and asleep moods">
+
+**It can type for you.** Ask the panel for a command while a terminal is open and it shows a **Type into Command Prompt** button. Orbit types the command into that window and never presses Enter unless you turn on *Run commands without asking*; risky commands (delete, format, registry, shutdown, pipes and the like) always wait for your click. A link in an answer gets **Open in your browser**.
+
+<img src="media/readme/companion-type-into.png" width="100%" alt="The companion panel answering with the cleanmgr command and a Type into Command Prompt button, in light and dark themes">
+
+| Also new | What it does |
+|---|---|
+| **Show my screen** | A button in the chat attaches a picture of your screen to the next message, and you can remove it before sending. |
+| **Share what I am working in** | Off by default. When on, the name of the app and the title of the window in front go with each request, so answers fit what you are doing. |
+| **Do it** | Ask the chat to open an app and it opens it from Start. |
+| **Busy model retry** | When the provider is overloaded (503 and similar), Orbit asks again after 2 s and 5 s and then tells you plainly that the model is busy. |
+| **No silent updates** | The upstream installers are unsigned and installed silently, so the update check is off here. You install each release yourself. |
+
+The full list, with the reasons, is in [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (section 1.5) and [the parity spec](documentation/02-feature-parity-spec.md) (FK-01 to FK-09).
+
 ## Install
 
-1. **[Download Orbit](../../releases/latest/download/Orbit-RS-Setup.exe)** and open the file. It is under 5 MB, built by GitHub Actions from this repository, and `SHA256SUMS` on the [release page](../../releases/latest) lets you check it. This fork does not update itself: install a newer release the same way.
+### Windows 10 or 11
+
+1. **[Download Orbit](../../releases/latest/download/Orbit-RS-Setup.exe)** and open the file. It is under 5 MB.
 2. If Windows says it "protected your PC", click **More info**, then **Run anyway**. The installer is not signed yet.
 3. Double-click the Orbit icon next to the clock, open **AI provider**, and connect an AI:
 
@@ -69,11 +94,11 @@ There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 | **Ollama** | Ollama installed on your PC, no key | Free, works offline |
 | **Custom** | The address of any OpenAI-compatible server, such as LM Studio or OpenRouter | Depends on the server |
 
-Orbit itself is free, with no account.
+Prefer not to install? Download `Orbit-Portable-<version>.zip` from the [latest release](../../releases/latest), unzip it anywhere and run `orbit.exe`. Settings, history and keys stay in the `data` folder next to it.
 
 ### Linux
 
-Orbit also runs on Linux: Ubuntu 22.04 or newer, Debian 12, Linux Mint 21 and Fedora 40, and other distros through the AppImage. Download the `.deb`, `.rpm`, AppImage or `.tar.gz` from the [latest release](../../releases/latest), for x86_64 or aarch64. Computer control works on X11 and GNOME Wayland.
+Ubuntu 22.04 or newer, Debian 12, Linux Mint 21 and Fedora 40, and other distros through the AppImage. Download the `.deb`, `.rpm`, AppImage or `.tar.gz` from the [latest release](../../releases/latest), for x86_64 or aarch64. Computer control works on X11 and GNOME Wayland.
 
 ## Shortcuts
 
@@ -114,6 +139,25 @@ You can change them in Settings.
 
 </details>
 
+## Releases and versions
+
+Every change to the code that lands on `main` is released by itself: GitHub Actions runs the tests, builds the Windows installer and portable zip and the Linux packages, raises the version (1.0.12, then 1.0.13, and so on), commits it to `main` and publishes a release tagged `v<version>` with a list of the merged pull requests and a `SHA256SUMS` file. Changes to documentation alone do not make a release. To raise the minor or major number instead, run the **release** workflow by hand in the [Actions tab](../../actions/workflows/release.yml) and pick the part to raise.
+
+This fork does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
+
+## Build from source
+
+You need Rust (stable). On Windows use the MSVC toolchain; on Ubuntu or Debian install the libraries listed in [CONTRIBUTING](CONTRIBUTING.md#set-up).
+
+```
+cd src
+cargo test --workspace
+cargo build --release -p orbit-app
+cargo build --release -p orbit-setup   # Windows installer
+```
+
+The installer lands in `src/target/release/Orbit-RS-Setup.exe`. For the portable zip, run `python scripts/portable_zip.py` from the repository root after building `orbit-app`. The [documentation](documentation/) explains how Orbit works inside, starting with the [architecture](documentation/03-architecture.md).
+
 ## Questions
 
 <details>
@@ -133,36 +177,25 @@ It translates into 111 languages. Its own menus are in English, French, Spanish,
 </details>
 
 <details>
-<summary><b>Can I use it without installing?</b></summary>
+<summary><b>Gemini says "The model is busy right now".</b></summary>
 <br>
 
-Yes. Download `Orbit-Portable` from the [latest release](../../releases/latest), unzip it anywhere and run `orbit.exe`. Settings, history and keys stay in the `data` folder next to it.
+The model is overloaded on Google's side. Wait a moment, or pick another model in **AI provider**.
 
 </details>
 
 <details>
-<summary><b>I have version 0.0.18. How do I update?</b></summary>
+<summary><b>I have the original Orbit installed. Can I switch?</b></summary>
 <br>
 
-Uninstall it in Windows' **Apps & features**, then install the new one. Newer versions tell you when there is an update.
+Yes. Quit it, then run this fork's installer. Both use the same settings folder, so your keys and settings stay.
 
 </details>
 
-<details>
-<summary><b>How do I build it myself?</b></summary>
-<br>
+## Contributing
 
-You need Windows 10 or 11 and Rust (MSVC).
+Something broken, or an idea? [Open an issue](../../issues). Want to help? Read [CONTRIBUTING](CONTRIBUTING.md). Pull requests are checked on Windows and Linux by GitHub Actions.
 
-```
-cd src
-cargo test --workspace
-cargo build --release -p orbit-app
-cargo build --release -p orbit-setup
-```
+## Credits and license
 
-The installer lands in `src/target/release/Orbit-RS-Setup.exe`. For the portable zip, run `python scripts/portable_zip.py` from the repository root after building `orbit-app`. The [documentation](documentation/) explains how Orbit works inside.
-
-</details>
-
-Something broken, or an idea? [Open an issue](../../issues). Want to help? Read [CONTRIBUTING](CONTRIBUTING.md). Orbit is open source under the [MIT license](LICENSE).
+Orbit was created by [Yasine8710](https://github.com/Yasine8710/orbit); this fork is maintained by [buihuynhhung](https://github.com/buihuynhhung). Open source under the [MIT license](LICENSE).

@@ -1,0 +1,201 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="media/readme/banner-still.png">
+    <img src="media/readme/banner.webp" width="100%" alt="Orbit: AI at your cursor. The headline is selected, Orbit's ring opens at the pointer, and the text is translated, then a typo is fixed.">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="../../releases/latest/download/Orbit-RS-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Tải Orbit cho Windows"></picture></a>
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/buihuynhhung/orbit?style=flat-square&label=release" alt="Latest release"></a>
+  <a href="../../actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/buihuynhhung/orbit/windows.yml?branch=main&style=flat-square&label=windows" alt="Windows build"></a>
+  <a href="../../actions/workflows/linux.yml"><img src="https://img.shields.io/github/actions/workflow/status/buihuynhhung/orbit/linux.yml?branch=main&style=flat-square&label=linux" alt="Linux build"></a>
+  <a href="../../releases"><img src="https://img.shields.io/github/downloads/buihuynhhung/orbit/total?style=flat-square&label=downloads" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2B%20%7C%20Linux-informational?style=flat-square" alt="Windows 10 or newer, Linux">
+  <img src="https://img.shields.io/badge/built%20with-Rust-b7410e?style=flat-square" alt="Built with Rust">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/buihuynhhung/orbit?style=flat-square" alt="MIT license"></a>
+</p>
+
+<p align="center"><a href="README.md">English</a> · <b>Tiếng Việt</b> · <a href="README.tr.md">Türkçe</a></p>
+
+### Thôi copy chữ vào chatbot.
+
+Bôi đen đoạn chữ ngay tại chỗ, bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> rồi chọn việc cần làm. Câu trả lời hiện ngay cạnh con trỏ. Orbit chạy trong trình duyệt, email, tài liệu, gần như mọi nơi bạn bôi đen được chữ. Đây là ứng dụng gốc nhỏ gọn viết bằng Rust, miễn phí, không cần tài khoản, và dùng AI bạn chọn: Gemini, OpenAI, Anthropic, Ollama chạy ngay trên máy, hoặc bất kỳ máy chủ nào tương thích OpenAI.
+
+<a href="https://orbit-sandy-two-36.vercel.app/#tour"><img src="media/orbit-demo.gif" width="100%" alt="Orbit khi dùng: bôi đen chữ, vòng menu mở ra và câu trả lời hiện bên cạnh"></a>
+
+> [!NOTE]
+> Repo này là bản fork của [Yasine8710/orbit](https://github.com/Yasine8710/orbit). Bản fork giữ đủ mọi tính năng gốc và thêm nhân vật đồng hành trên màn hình, gửi ảnh màn hình trong chat và vài thay đổi an toàn, xem ở [Bản fork thêm gì](#bản-fork-thêm-gì). Bộ cài ở đây do GitHub Actions build từ chính mã nguồn này.
+
+**Mục lục:** [Tính năng](#một-câu-năm-kết-quả) · [Bản fork thêm gì](#bản-fork-thêm-gì) · [Cài đặt](#cài-đặt) · [Phím tắt](#phím-tắt) · [Quyền riêng tư](#dữ-liệu-nào-rời-khỏi-máy) · [Phát hành](#phát-hành-và-phiên-bản) · [Tự build](#tự-build-từ-mã-nguồn) · [Hỏi đáp](#hỏi-đáp)
+
+## Một câu, năm kết quả
+
+Giả sử bạn bôi đen câu này, có cả lỗi chính tả:
+
+> The first models will be avialable in stores befor the end of the year.
+
+| | Chọn | Và nhận được kiểu như |
+|:-:|---|---|
+| <img src="media/readme/icon-fix.svg" width="22" alt=""> | **Fix** (sửa lỗi) | The first models will be available in stores before the end of the year. |
+| <img src="media/readme/icon-translate.svg" width="22" alt=""> | **Translate** (dịch) | Những mẫu đầu tiên sẽ có mặt tại cửa hàng trước cuối năm nay. |
+| <img src="media/readme/icon-rewrite.svg" width="22" alt=""> | **Rewrite** (viết lại) | The first models will reach stores before year-end. |
+| <img src="media/readme/icon-simplify.svg" width="22" alt=""> | **Simplify** (đơn giản hóa) | You can buy the first models this year. |
+| <img src="media/readme/icon-explain.svg" width="22" alt=""> | **Explain** (giải thích) | Câu này báo ngày ra mắt: cửa hàng sẽ bắt đầu bán những mẫu đầu tiên trước tháng Giêng. |
+
+Ưng kết quả? <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> sẽ thay đoạn chữ của bạn bằng nó. Orbit không bao giờ tự sửa gì khi bạn chưa bấm phím này.
+
+Ngoài ra còn <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Summarize** (tóm tắt), <img src="media/readme/icon-synonyms.svg" width="18" alt=""> **Synonyms** (từ đồng nghĩa) và <img src="media/readme/icon-examples.svg" width="18" alt=""> **Examples** (ví dụ), và bạn tự thêm được bốn hành động riêng.
+
+## Khi không có gì để bôi đen
+
+**Chữ trong ảnh hoặc video.** Chọn <img src="media/readme/icon-ocr.svg" width="18" alt=""> **Screen text** trong vòng menu rồi kéo khung quanh dòng chữ, Orbit sẽ đọc giúp bạn. <img src="media/readme/icon-screenshot.svg" width="18" alt=""> **Screenshot** thì copy vùng đó dưới dạng ảnh.
+
+<img src="media/screenshots/ocr-drag.webp" width="100%" alt="Kéo khung quanh một tiêu đề trên màn hình">
+
+**Chỉ muốn hỏi.** Bấm <kbd>Alt</kbd> <kbd>Q</kbd> để mở chat.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/chat-dark.png"><img src="media/readme/chat-light.png" width="100%" alt="Cửa sổ chat của Orbit đang trả lời một câu hỏi"></picture>
+
+## Bản fork thêm gì
+
+**Nhân vật đồng hành trên màn hình.** Một nhân vật nhỏ (robot, mèo, cô gái hoặc ảnh của riêng bạn) ngồi ở góc màn hình. Bấm vào nó, khung chat mở ngay phía trên mà không giành focus của ứng dụng bạn đang dùng. Nó cười khi trả lời xong, buồn khi gặp lỗi, ngủ gật sau 5 phút và chào theo giờ trong ngày. Bấm đúp mở cửa sổ chat đầy đủ, kéo để di chuyển, chuột phải để ẩn.
+
+<img src="media/readme/companion-moods.png" width="100%" alt="Nhân vật chào Good morning dưới dạng robot và cô gái, cùng các trạng thái vui, buồn và ngủ">
+
+**Gõ lệnh giúp bạn.** Đang mở cửa sổ dòng lệnh mà hỏi khung chat một lệnh, nó sẽ hiện nút **Type into Command Prompt**. Orbit gõ lệnh vào cửa sổ đó và không bao giờ bấm Enter, trừ khi bạn bật *Run commands without asking*; lệnh nguy hiểm (xóa, format, registry, tắt máy, pipe…) luôn chờ bạn bấm. Câu trả lời có link sẽ có nút **Open in** trình duyệt.
+
+<img src="media/readme/companion-type-into.png" width="100%" alt="Khung chat của nhân vật trả lời bằng lệnh cleanmgr kèm nút Type into Command Prompt, giao diện sáng và tối">
+
+| Cũng mới | Làm gì |
+|---|---|
+| **Show my screen** | Nút trong chat đính ảnh màn hình vào tin nhắn kế tiếp, gỡ được trước khi gửi. |
+| **Share what I am working in** | Tắt sẵn. Khi bật, tên ứng dụng và tiêu đề cửa sổ phía trước được gửi kèm mỗi yêu cầu để câu trả lời sát việc bạn đang làm. |
+| **Do it** | Nhờ chat mở một ứng dụng, nó mở từ Start. |
+| **Tự hỏi lại khi model bận** | Khi nhà cung cấp quá tải (503 và tương tự), Orbit hỏi lại sau 2 giây và 5 giây rồi báo rõ là model đang bận. |
+| **Không tự cập nhật ngầm** | Bộ cài bản gốc chưa ký số và cài im lặng, nên ở đây tắt kiểm tra cập nhật. Bạn tự cài từng bản phát hành. |
+
+Danh sách đầy đủ kèm lý do có trong [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (mục 1.5) và [parity spec](documentation/02-feature-parity-spec.md) (FK-01 đến FK-09).
+
+## Cài đặt
+
+### Windows 10 hoặc 11
+
+1. **[Tải Orbit](../../releases/latest/download/Orbit-RS-Setup.exe)** rồi mở file. Dưới 5 MB.
+2. Nếu Windows báo "Windows protected your PC", bấm **More info**, rồi **Run anyway**. Bộ cài chưa được ký số.
+3. Bấm đúp biểu tượng Orbit cạnh đồng hồ, mở **AI provider** và kết nối một AI:
+
+| | Cần gì | Chi phí |
+|---|---|---|
+| **Gemini**, **OpenAI** hoặc **Anthropic** | API key lấy từ trang của họ | Có thể tính phí theo mức dùng |
+| **Ollama** | Cài Ollama trên máy, không cần key | Miễn phí, chạy offline |
+| **Custom** | Địa chỉ máy chủ tương thích OpenAI bất kỳ, như LM Studio hay OpenRouter | Tùy máy chủ |
+
+Không muốn cài? Tải `Orbit-Portable-<phiên bản>.zip` ở [bản phát hành mới nhất](../../releases/latest), giải nén ở đâu cũng được rồi chạy `orbit.exe`. Cài đặt, lịch sử và key nằm trong thư mục `data` ngay cạnh đó.
+
+### Linux
+
+Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản khác qua AppImage. Tải `.deb`, `.rpm`, AppImage hoặc `.tar.gz` ở [bản phát hành mới nhất](../../releases/latest), cho x86_64 hoặc aarch64. Điều khiển máy tính chạy trên X11 và GNOME Wayland.
+
+## Phím tắt
+
+| Phím | Tác dụng |
+|---|---|
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> | Mở vòng menu trên đoạn chữ đã bôi đen |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Thay đoạn chữ bằng câu trả lời |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> | Copy câu trả lời |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd> | Hỏi tiếp |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> | Dịch và đọc to |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd> | Đọc to đoạn đã chọn |
+| <kbd>Alt</kbd> <kbd>Q</kbd> | Mở chat |
+| <kbd>Esc</kbd> | Đóng |
+
+Đổi được trong Settings.
+
+## Dữ liệu nào rời khỏi máy
+
+| Gì | Đi đâu |
+|---|---|
+| **Đoạn chữ của bạn** | Gửi tới AI bạn chọn, và chỉ khi bạn chọn một hành động. Dùng Ollama thì ở lại trên máy. |
+| **API key** | Ở trên máy, được mã hóa. Chỉ gửi tới đúng AI của nó. |
+| **Screen text và ảnh chụp** | Ảnh không bao giờ bị gửi đi. Orbit đọc chữ ngay trên máy. |
+| **Giọng nói** | Tắt sẵn. Khi bạn giữ phím tắt, âm thanh được gửi tới Google Gemini để chuyển thành chữ. |
+| **Điều khiển máy tính** | Thử nghiệm, tắt sẵn. Trong lúc chạy, nó gửi ảnh màn hình tới Google Gemini. |
+| **Bạn đang làm gì** | Tắt sẵn. Nếu bật Share what I am working in, tên ứng dụng và tiêu đề cửa sổ phía trước được gửi tới AI kèm mỗi yêu cầu và tin nhắn. |
+| **Màn hình trong chat** | Chỉ khi bạn bấm Show my screen rồi Send. Ảnh gửi tới AI bạn chọn. |
+| **Theo dõi** | Không có. Bản fork này không bao giờ kiểm tra cập nhật. |
+
+<details>
+<summary>Chi tiết nhỏ hơn</summary>
+<br>
+
+- Orbit copy tạm đoạn chữ đã chọn để đọc rồi trả lại clipboard như cũ. Trình quản lý clipboard có thể ghi lại lần copy đó.
+- Giọng đọc online gửi đoạn cần đọc tới Google hoặc OpenAI. Giọng của Windows chạy offline.
+- Lịch sử tắt sẵn. Nếu bật, kết quả được giữ trên máy 7 ngày.
+- Điều khiển máy tính từ chối gõ vào ô mật khẩu.
+
+</details>
+
+## Phát hành và phiên bản
+
+Mỗi thay đổi về mã được đưa vào `main` sẽ tự phát hành: GitHub Actions chạy test, build bộ cài Windows, bản portable và các gói Linux, tăng phiên bản (1.0.12, rồi 1.0.13, cứ thế), commit phiên bản mới vào `main` và đăng bản phát hành gắn tag `v<phiên bản>` kèm danh sách pull request đã gộp và file `SHA256SUMS`. Chỉ sửa tài liệu thì không phát hành. Muốn tăng số minor hoặc major, chạy tay workflow **release** trong [tab Actions](../../actions/workflows/release.yml) và chọn phần cần tăng.
+
+Bản fork không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
+
+## Tự build từ mã nguồn
+
+Cần Rust (stable). Trên Windows dùng toolchain MSVC; trên Ubuntu hoặc Debian cài các thư viện liệt kê trong [CONTRIBUTING](CONTRIBUTING.md#set-up).
+
+```
+cd src
+cargo test --workspace
+cargo build --release -p orbit-app
+cargo build --release -p orbit-setup   # bộ cài Windows
+```
+
+Bộ cài nằm ở `src/target/release/Orbit-RS-Setup.exe`. Để tạo bản portable, chạy `python scripts/portable_zip.py` ở thư mục gốc repo sau khi build `orbit-app`. Thư mục [documentation](documentation/) giải thích Orbit hoạt động bên trong thế nào, bắt đầu từ [kiến trúc](documentation/03-architecture.md).
+
+## Hỏi đáp
+
+<details>
+<summary><b>Bấm phím tắt mà không có gì xảy ra.</b></summary>
+<br>
+
+Bôi đen chữ trước đã. Orbit không đọc được chữ trong ứng dụng chạy quyền administrator.
+
+</details>
+
+<details>
+<summary><b>Orbit nói được những ngôn ngữ nào?</b></summary>
+<br>
+
+Dịch sang 111 ngôn ngữ. Giao diện có tiếng Anh, Pháp, Tây Ban Nha, Đức, Ả Rập, Ba Tư, Thổ Nhĩ Kỳ và Trung giản thể.
+
+</details>
+
+<details>
+<summary><b>Gemini báo "The model is busy right now".</b></summary>
+<br>
+
+Model đang quá tải phía Google. Đợi một lát, hoặc chọn model khác trong **AI provider**.
+
+</details>
+
+<details>
+<summary><b>Tôi đang dùng Orbit bản gốc. Chuyển sang được không?</b></summary>
+<br>
+
+Được. Thoát Orbit cũ rồi chạy bộ cài của bản fork. Hai bản dùng chung thư mục cài đặt, nên key và cài đặt vẫn còn.
+
+</details>
+
+## Đóng góp
+
+Gặp lỗi hay có ý tưởng? [Mở issue](../../issues). Muốn giúp? Đọc [CONTRIBUTING](CONTRIBUTING.md). Mọi pull request đều được GitHub Actions kiểm tra trên Windows và Linux.
+
+## Ghi công và giấy phép
+
+Orbit do [Yasine8710](https://github.com/Yasine8710/orbit) tạo ra; bản fork này do [buihuynhhung](https://github.com/buihuynhhung) duy trì. Mã nguồn mở theo [giấy phép MIT](LICENSE).
