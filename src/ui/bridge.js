@@ -27,6 +27,21 @@
     badgeHover: (inside) => send("badge-hover", inside),
     onCompanion: on("companion-set"),
     companionOpen: () => send("companion-open"),
+    companionPanel: () => send("companion-panel"),
+    companionPanelClose: () => send("companion-panel-close"),
+    companionPanelSize: (h) => send("companion-panel-size", h),
+    companionType: () => send("companion-type"),
+    companionAsk: (id, messages) => send("companion-ask", id, messages),
+    companionStop: () => send("companion-stop"),
+    companionCopy: (text) => send("companion-copy", text),
+    companionContinue: (messages) => send("companion-continue", messages),
+    companionSay: (what) => send("companion-say", what),
+    companionQuiet: () => send("companion-quiet"),
+    onCompanionTyping: on("companion-typing"),
+    onCompanionDelta: on("companion-delta"),
+    onCompanionDone: on("companion-done"),
+    onCompanionStopped: on("companion-stopped"),
+    onCompanionError: on("companion-error"),
     companionChat: () => send("companion-chat"),
     companionHide: () => send("companion-hide"),
     companionMove: (dx, dy) => send("companion-move", dx, dy),
@@ -84,6 +99,7 @@
     onChatStopped: on("chat-stopped"),
     onChatError: on("chat-error"),
     onChatFocus: on("chat-focus"),
+    onChatLoad: on("chat-load"),
     onSpeech: on("speech-play"),
     onSpeechAudio: (cb) => on("speech-audio")((p) => {
       const bin = atob(p.data);
@@ -147,15 +163,94 @@
     document.head.appendChild(style);
   };
 
-  // Fork: the companion in a corner of the screen. Click opens the action menu for the current selection, double-click opens the
-  // chat, a drag moves the window (deltas in physical pixels), right-click hides it until the tray shows it again.
+  // Fork: the companion in a corner of the screen. Click opens its chat panel, double-click opens the chat window, a drag moves
+  // the window (deltas in physical pixels), right-click hides it until the tray shows it again. It has moods (thinking, happy,
+  // sad, asleep after a while with nothing to do, perked up under the pointer) and says a few words in a speech bubble.
   document.addEventListener("DOMContentLoaded", () => {
     const c = document.getElementById("orbit-companion");
     if (!c) return;
     const img = document.getElementById("skin-custom");
+    const root = document.documentElement.style;
+    const bubble = document.getElementById("bubble");
+    const say = bubble.querySelector(".say");
+    const sub = bubble.querySelector(".sub");
+    const panel = document.getElementById("panel");
+    const plog = document.getElementById("p-log");
+    const hint = document.getElementById("p-hint");
+    const input = document.getElementById("p-input");
+    const SLEEP_MS = 5 * 60 * 1000;
+    const MAX_MESSAGES = 12; // orbit_core::companion::PANEL_MAX_MESSAGES
     let down = null;
     let dragging = false;
     let clickTimer = null;
+    let greeted = false;
+    let quietTimer = 0;
+    let moodTimer = 0;
+    let sleepTimer = 0;
+    let panelOpen = false;
+    let thinking = false;
+
+    // ---- moods ----
+    const MOODS = ["happy", "sad", "sleep"];
+    const setMood = (m, ms) => {
+      clearTimeout(moodTimer);
+      MOODS.forEach((k) => c.classList.toggle(k, k === m));
+      if (m && ms) moodTimer = setTimeout(() => setMood(null), ms);
+    };
+    const asleep = () => c.classList.contains("sleep");
+    const awake = () => {
+      clearTimeout(sleepTimer);
+      sleepTimer = setTimeout(() => {
+        if (!panelOpen && !thinking && !down) setMood("sleep");
+        else awake();
+      }, SLEEP_MS);
+    };
+
+    // ---- speech bubble ----
+    const greeting = () => {
+      const h = new Date().getHours();
+      if (h >= 5 && h < 12) return "Good morning!";
+      if (h >= 12 && h < 18) return "Good afternoon!";
+      if (h >= 18 && h < 23) return "Good evening!";
+      return "Working late?";
+    };
+    const SAY = {
+      greet: () => [greeting(), "Click me to ask anything.", "happy", 5000],
+      done: () => ["Done!", "", "happy", 2200],
+      error: () => ["That did not work.", "The card says why.", "sad", 3500],
+      hello: () => ["I'm here!", "Click me if you need anything.", "happy", 3000],
+    };
+    const quiet = () => {
+      clearTimeout(quietTimer);
+      if (!bubble.classList.contains("show")) return;
+      bubble.classList.remove("show");
+      window.orbit.companionQuiet();
+    };
+    const speak = (what) => {
+      const s = SAY[what];
+      if (!s) return;
+      const [line, more, mood, ms] = s();
+      say.textContent = line;
+      sub.textContent = more;
+      setMood(mood, Math.min(ms, 2600));
+      bubble.classList.remove("show");
+      bubble.getBoundingClientRect();
+      bubble.classList.add("show");
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(quiet, ms);
+    };
+    bubble.addEventListener("click", quiet);
+
+    // ---- pointer on the character ----
+    c.addEventListener("pointerenter", () => {
+      c.classList.add("hover");
+      if (asleep()) {
+        setMood(null);
+        if (!panelOpen) window.orbit.companionSay("hello");
+      }
+      awake();
+    });
+    c.addEventListener("pointerleave", () => c.classList.remove("hover"));
     c.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       down = { x: e.screenX, y: e.screenY };
@@ -177,6 +272,7 @@
       if (!down) return;
       down = null;
       c.classList.remove("drag");
+      awake();
       if (dragging) {
         dragging = false;
         window.orbit.companionDrop();
@@ -189,7 +285,7 @@
       } else {
         clickTimer = setTimeout(() => {
           clickTimer = null;
-          window.orbit.companionOpen();
+          window.orbit.companionPanel();
         }, 260);
       }
     });
@@ -197,15 +293,186 @@
       e.preventDefault();
       window.orbit.companionHide();
     });
+    document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    // ---- the chat panel ----
+    let history = [];
+    let live = null;
+    let turn = 0;
+    const msgEl = (role, text) => {
+      const m = document.createElement("div");
+      m.className = "pm " + role;
+      if (!role.includes("error")) m.setAttribute("data-notr", ""); // chat messages are content; our own error is interface text
+      m.textContent = text;
+      plog.appendChild(m);
+      return m;
+    };
+    const measure = () => {
+      if (!panelOpen) return;
+      // The natural height: every shown part at full size (the log at its whole length), the gaps, the padding and the tail.
+      const parts = [...panel.querySelector(".pin").children].filter((el) => !el.hidden);
+      const inner = parts.reduce((n, el) => n + (el === plog ? plog.scrollHeight : el.offsetHeight), 0);
+      window.orbit.companionPanelSize(inner + 6 * (parts.length - 1) + 20 + 18);
+    };
+    const toBottom = () => { plog.scrollTop = plog.scrollHeight; };
+    const setBusy = (on) => {
+      document.getElementById("p-send").hidden = on;
+      document.getElementById("p-stop").hidden = !on;
+    };
+    const syncEmpty = () => {
+      const empty = !history.length && !live;
+      hint.hidden = !empty;
+      plog.hidden = empty;
+      document.getElementById("p-more").hidden = empty || !!live;
+    };
+    const finish = () => {
+      live = null;
+      setBusy(false);
+      syncEmpty();
+      measure();
+      toBottom();
+    };
+    const ask = () => {
+      const text = input.value.trim();
+      if (!text || live) return;
+      plog.querySelectorAll(".pm.error").forEach((m) => m.remove());
+      while (history.length > MAX_MESSAGES - 2) history.splice(0, 2);
+      history.push({ role: "user", content: text });
+      const u = msgEl("user", text);
+      const a = msgEl("assistant typing", "");
+      live = { id: ++turn, u, a, text: "", typed: text };
+      input.value = "";
+      setBusy(true);
+      syncEmpty();
+      measure();
+      toBottom();
+      window.orbit.companionAsk(live.id, history);
+    };
+    const undo = () => {
+      if (!live) return;
+      live.u.remove();
+      live.a.remove();
+      history.pop();
+      input.value = live.typed;
+    };
+    document.getElementById("p-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      ask();
+    });
+    input.addEventListener("pointerdown", () => window.orbit.companionType());
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        window.orbit.companionPanelClose();
+      }
+    });
+    document.getElementById("p-stop").addEventListener("click", () => window.orbit.companionStop());
+    document.getElementById("p-close").addEventListener("click", () => window.orbit.companionPanelClose());
+    document.getElementById("p-sel").addEventListener("click", () => window.orbit.companionOpen());
+    document.getElementById("p-chat").addEventListener("click", () => window.orbit.companionChat());
+    document.getElementById("p-copy").addEventListener("click", () => {
+      const last = [...history].reverse().find((m) => m.role === "assistant");
+      if (last) window.orbit.companionCopy(last.content);
+    });
+    document.getElementById("p-cont").addEventListener("click", () => {
+      if (history.length && !live) window.orbit.companionContinue(history);
+    });
+    document.getElementById("p-new").addEventListener("click", () => {
+      window.orbit.companionStop();
+      history = [];
+      live = null;
+      plog.replaceChildren();
+      finish();
+    });
+    window.orbit.onCompanionTyping((on) => {
+      if (on) input.focus();
+      else input.blur();
+    });
+    window.orbit.onCompanionDelta((p) => {
+      if (!live || p.id !== live.id) return;
+      live.text = p.text;
+      live.a.textContent = p.text;
+      measure();
+      toBottom();
+    });
+    window.orbit.onCompanionDone((p) => {
+      if (!live || p.id !== live.id) return;
+      live.a.classList.remove("typing");
+      live.a.textContent = p.text;
+      history.push({ role: "assistant", content: p.text });
+      finish();
+    });
+    window.orbit.onCompanionStopped((p) => {
+      if (!live || p.id !== live.id) return;
+      if (live.text) {
+        live.a.classList.remove("typing");
+        history.push({ role: "assistant", content: live.text });
+      } else undo();
+      finish();
+    });
+    window.orbit.onCompanionError((p) => {
+      if (live && p.id !== live.id) return;
+      undo();
+      msgEl("assistant error", p.message);
+      finish();
+    });
+
+    // ---- from Rust ----
     window.orbit.onCompanion((p) => {
       if (!p) return;
       if (p.skin) c.dataset.skin = p.skin === "custom" && !p.image ? "robot" : p.skin;
       if (p.image !== undefined) img.src = p.image || "";
-      if (p.state !== undefined) c.classList.toggle("thinking", p.state === "thinking");
+      if (p.state !== undefined) {
+        thinking = p.state === "thinking";
+        c.classList.toggle("thinking", thinking);
+        if (thinking) setMood(null);
+        awake();
+      }
+      if (p.mood) setMood(p.mood, 2600);
       if (p.pop) {
         c.classList.remove("pop");
         c.getBoundingClientRect();
         c.classList.add("pop");
+      }
+      if (p.layout) {
+        const l = p.layout;
+        root.setProperty("--size", l.size + "px");
+        root.setProperty("--cx", l.cx + "px");
+        root.setProperty("--cy", l.cy + "px");
+        root.setProperty("--bx", l.bx + "px");
+        root.setProperty("--by", l.by + "px");
+        root.setProperty("--bw", l.bw + "px");
+        root.setProperty("--bh", l.bh + "px");
+        root.setProperty("--tail", l.tail + "px");
+        bubble.classList.toggle("below", !!l.below);
+        panel.classList.toggle("below", !!l.below);
+      }
+      if (p.panel !== undefined) {
+        const was = panelOpen;
+        panelOpen = !!p.panel;
+        panel.classList.toggle("show", panelOpen);
+        if (panelOpen) {
+          setMood(null);
+          clearTimeout(quietTimer);
+          bubble.classList.remove("show");
+          syncEmpty();
+          if (!was) {
+            measure();
+            toBottom();
+          }
+        }
+      }
+      if (p.say !== undefined) {
+        if (p.say) speak(p.say);
+        else {
+          clearTimeout(quietTimer);
+          bubble.classList.remove("show");
+        }
+      }
+      if (!greeted && p.skin) {
+        greeted = true;
+        awake();
+        setTimeout(() => window.orbit.companionSay("greet"), 700);
       }
     });
   });

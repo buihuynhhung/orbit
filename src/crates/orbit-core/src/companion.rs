@@ -19,6 +19,102 @@ pub fn valid_skin(s: &str) -> bool {
     SKINS.contains(&s)
 }
 
+/// What the companion can say in its speech bubble. The page picks the words (and translates them); Rust only names the moment.
+/// `greet` on start, `done` and `error` when an action ends, `hello` when the user wakes it after it fell asleep.
+pub const SAYINGS: [&str; 4] = ["greet", "done", "error", "hello"];
+/// The speech bubble, in logical pixels.
+pub const BUBBLE_W: f64 = 220.0;
+pub const BUBBLE_H: f64 = 76.0;
+
+/// The chat panel that opens over the character on a click: a fixed width, and as tall as its content within these bounds.
+pub const PANEL_W: f64 = 300.0;
+pub const PANEL_MIN_H: f64 = 120.0;
+pub const PANEL_MAX_H: f64 = 340.0;
+/// The panel keeps this many messages of its conversation (older ones drop off); "Continue in chat" carries them over.
+pub const PANEL_MAX_MESSAGES: usize = 12;
+
+/// The panel height the page asked for, in logical pixels, kept within bounds (and a sane number).
+pub fn panel_height(asked: f64) -> f64 {
+    if asked.is_finite() {
+        asked.clamp(PANEL_MIN_H, PANEL_MAX_H).round()
+    } else {
+        PANEL_MIN_H
+    }
+}
+
+pub fn valid_saying(s: &str) -> bool {
+    SAYINGS.contains(&s)
+}
+
+/// The companion window and what sits where inside it. Window bounds are physical pixels; the offsets are logical (CSS) pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    /// The character's top-left inside the window.
+    pub char_x: f64,
+    pub char_y: f64,
+    /// The bubble's top-left inside the window, and where its tail points (from the bubble's left edge).
+    pub bubble_x: f64,
+    pub bubble_y: f64,
+    pub tail_x: f64,
+    /// The bubble hangs under the character (no room above it).
+    pub below: bool,
+}
+
+/// Lays out the window for a character at (`cx`, `cy`) of `side` physical pixels. Without a bubble the window is the character.
+/// With one (its size in logical pixels: the speech bubble or the chat panel), the window grows to hold it above the character
+/// (below it near the top of the screen), centred on it but kept inside the work area. The character never moves on screen.
+pub fn frame(
+    work: Rect,
+    scale: f64,
+    cx: i32,
+    cy: i32,
+    side: f64,
+    bubble: Option<(f64, f64)>,
+) -> Frame {
+    let s = side.round() as u32;
+    let Some((bw_l, bh_l)) = bubble else {
+        return Frame {
+            x: cx,
+            y: cy,
+            w: s,
+            h: s,
+            char_x: 0.0,
+            char_y: 0.0,
+            bubble_x: 0.0,
+            bubble_y: 0.0,
+            tail_x: 0.0,
+            below: false,
+        };
+    };
+    let (cxf, cyf) = (f64::from(cx), f64::from(cy));
+    let bw = (bw_l * scale).round();
+    let bh = (bh_l * scale).round();
+    let below = cyf - bh < work.y;
+    let bx = (cxf + side / 2.0 - bw / 2.0)
+        .clamp(work.x, (work.x + work.w - bw).max(work.x))
+        .round();
+    let x = bx.min(cxf);
+    let right = (bx + bw).max(cxf + side);
+    let y = if below { cyf } else { cyf - bh };
+    let tail = ((cxf + side / 2.0 - bx) / scale).clamp(18.0, bw_l - 18.0);
+    Frame {
+        x: x as i32,
+        y: y as i32,
+        w: (right - x) as u32,
+        h: s + bh as u32,
+        char_x: (cxf - x) / scale,
+        char_y: (cyf - y) / scale,
+        bubble_x: (bx - x) / scale,
+        bubble_y: if below { side / scale } else { 0.0 },
+        tail_x: tail,
+        below,
+    }
+}
+
 /// A rectangle in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
@@ -101,6 +197,61 @@ mod tests {
             h: 1024.0,
         };
         assert_eq!(place(right, 1.0, 100.0, None), (3076, 900));
+    }
+
+    const SAY: Option<(f64, f64)> = Some((BUBBLE_W, BUBBLE_H));
+
+    #[test]
+    fn frame_without_bubble_is_the_character() {
+        let f = frame(WORK, 1.0, 1776, 896, 120.0, None);
+        assert_eq!((f.x, f.y, f.w, f.h), (1776, 896, 120, 120));
+        assert_eq!((f.char_x, f.char_y), (0.0, 0.0));
+    }
+
+    #[test]
+    fn bubble_goes_above_and_stays_on_screen() {
+        // Bottom-right corner: the bubble is pulled left so it ends at the screen edge; the character keeps its spot.
+        let f = frame(WORK, 1.0, 1776, 896, 120.0, SAY);
+        assert!(!f.below);
+        assert_eq!((f.x, f.y, f.w, f.h), (1700, 820, 220, 196));
+        assert_eq!((f.char_x, f.char_y), (76.0, 76.0));
+        assert_eq!((f.bubble_x, f.bubble_y), (0.0, 0.0));
+        assert_eq!(f.tail_x, 136.0);
+        // In the middle: centred over the character.
+        let f = frame(WORK, 1.0, 900, 500, 120.0, SAY);
+        assert_eq!((f.x, f.y, f.w), (850, 424, 220));
+        assert_eq!(f.char_x, 50.0);
+        assert_eq!(f.tail_x, 110.0);
+    }
+
+    #[test]
+    fn bubble_goes_below_near_the_top_and_scales() {
+        let f = frame(WORK, 1.0, 0, 10, 120.0, SAY);
+        assert!(f.below);
+        assert_eq!((f.x, f.y, f.w, f.h), (0, 10, 220, 196));
+        assert_eq!((f.char_x, f.char_y, f.bubble_y), (0.0, 0.0, 120.0));
+        assert_eq!(f.tail_x, 60.0);
+        let f = frame(WORK, 1.5, 1000, 600, 180.0, SAY);
+        assert_eq!((f.w, f.h), (330, 294));
+        assert_eq!((f.char_x, f.char_y), (50.0, 76.0));
+    }
+
+    #[test]
+    fn panel_is_wider_and_sized_by_its_content() {
+        assert_eq!(panel_height(10.0), PANEL_MIN_H);
+        assert_eq!(panel_height(200.4), 200.0);
+        assert_eq!(panel_height(9999.0), PANEL_MAX_H);
+        assert_eq!(panel_height(f64::NAN), PANEL_MIN_H);
+        let f = frame(WORK, 1.0, 1776, 896, 120.0, Some((PANEL_W, 200.0)));
+        assert_eq!((f.x, f.y, f.w, f.h), (1620, 696, 300, 320));
+        assert_eq!((f.char_x, f.char_y), (156.0, 200.0));
+        assert_eq!(f.tail_x, 216.0);
+    }
+
+    #[test]
+    fn sayings() {
+        assert!(SAYINGS.iter().all(|s| valid_saying(s)));
+        assert!(!valid_saying("") && !valid_saying("<b>"));
     }
 
     #[test]

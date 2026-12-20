@@ -1178,7 +1178,7 @@ impl App {
         }
         let kind = popup.kind();
         self.cs.kind = kind;
-        self.companion_thinking(kind == "loading");
+        self.companion_card(kind);
         self.cs.expanded = false;
         self.ensure_card(target);
         let cfg = self.shared.store.load_settings();
@@ -1725,7 +1725,13 @@ impl App {
                     Some(messages) => {
                         let shared = self.shared.clone();
                         let ctx = self.chat_ctx.clone();
-                        self.rt.spawn(pipeline::run_chat(shared, id, messages, ctx));
+                        self.rt.spawn(pipeline::run_chat(
+                            shared,
+                            id,
+                            messages,
+                            ctx,
+                            pipeline::ChatTo::Window,
+                        ));
                     }
                 }
             }
@@ -1776,9 +1782,15 @@ impl App {
             Some(false) => wry::Theme::Light,
             Some(true) => wry::Theme::Dark,
         };
-        for o in [self.ring.as_ref(), self.card.as_ref(), self.badge.as_ref()]
-            .into_iter()
-            .flatten()
+        let companion = self.companion.win.as_ref();
+        for o in [
+            self.ring.as_ref(),
+            self.card.as_ref(),
+            self.badge.as_ref(),
+            companion,
+        ]
+        .into_iter()
+        .flatten()
         {
             platform::set_view_theme(&o.view, &o.window, t);
         }
@@ -2358,6 +2370,9 @@ fn main() {
                 if serde_json::from_str::<Value>(&body).is_ok_and(|v| v["ch"] == "tutorial-done") {
                     app.close_tutorial();
                 }
+            }
+            Ev::Chat(ch, payload) if ch.starts_with("companion-") => {
+                app.companion_chat_event(ch, &payload);
             }
             Ev::Chat(ch, payload) => {
                 if let Some(c) = app.chat.as_mut() {
