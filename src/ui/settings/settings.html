@@ -299,8 +299,8 @@
           <div class="ctl"><button id="companionclear" class="link" type="button">Remove</button><input id="companionfile" type="file" accept="image/png,image/gif,image/webp,image/jpeg" /></div>
         </div>
         <div class="row">
-          <label class="name" for="sharectx">Share what I am working in<small>Tell the AI the name of the app and window in front with each request and chat, so it understands the text. Window titles can name files, mails or sites. The chat's screen button sends a picture only when you press it</small></label>
-          <div class="ctl"><input id="sharectx" class="switch" type="checkbox" role="switch" aria-checked="true" /></div>
+          <label class="name" for="sharectx">Share what I am working in<small>Tell the AI the name of the app and window in front with each request and chat, so it understands the text. Window titles can name files, mails or sites. The chat's screen button sends a picture only when you press it. Off by default</small></label>
+          <div class="ctl"><input id="sharectx" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
         </div>
         <div class="row" id="companionsizerow">
           <label class="name" for="companionsize">Character size<small>How big the character is on screen</small></label>
@@ -1353,6 +1353,11 @@
   };
   $("companionskin").onchange = () => { showCompanion(); save(); };
   $("sharectx").onchange = () => {
+    // Turning it on sends more than the selected text: say what first, and leave it off unless the user agrees.
+    if ($("sharectx").checked && !confirm("Share what you are working in?\n\nWith each request and chat message, Orbit will send your AI provider the name of the app and the title of the window in front. Window titles can name files, mails or sites.\n\nYou can turn this off again here at any time.")) {
+      $("sharectx").checked = false;
+      return;
+    }
     $("sharectx").setAttribute("aria-checked", String($("sharectx").checked));
     save();
   };

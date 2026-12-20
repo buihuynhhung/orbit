@@ -199,7 +199,8 @@ pub struct Settings {
     /// Where the user dropped the companion (physical pixels); `companion::AUTO` until it is moved.
     pub companion_x: i32,
     pub companion_y: i32,
-    /// Fork: tell the model the app and window in front, and offer the screen to the chat.
+    /// Fork: tell the model the app and window in front, and offer the screen to the chat. Off by default: window titles
+    /// can name files, mails or sites, so the user turns it on after a notice.
     pub share_context: bool,
 }
 
@@ -251,7 +252,7 @@ impl Default for Settings {
             companion_size: crate::companion::DEFAULT_SIZE,
             companion_x: crate::companion::AUTO,
             companion_y: crate::companion::AUTO,
-            share_context: true,
+            share_context: false,
         }
     }
 }
@@ -1078,6 +1079,16 @@ mod tests {
     fn defaults_validate_and_round_trip() {
         let s = validate_settings(&valid()).unwrap();
         assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn share_context_is_off_until_turned_on() {
+        assert!(!Settings::default().share_context);
+        let mut v = valid();
+        v.as_object_mut().unwrap().remove("shareContext");
+        assert!(!validate_settings(&v).unwrap().share_context);
+        v["shareContext"] = json!(true);
+        assert!(validate_settings(&v).unwrap().share_context);
     }
 
     #[test]
