@@ -1684,12 +1684,10 @@ impl App {
         if !c.is_visible() {
             c.place();
         }
-        // Read before the chat takes the foreground: this is the app the user was in.
+        // Read before the chat takes the foreground: this is the app the user was in. Read fresh on every open, so a chat
+        // opened over Orbit itself or the desktop never carries the app from an earlier open.
         let share = self.shared.store.load_settings().share_context;
-        let ctx = if share { context_now() } else { None };
-        if ctx.is_some() || !share {
-            self.chat_ctx = ctx;
-        }
+        self.chat_ctx = if share { context_now() } else { None };
         let Some(c) = self.chat.as_mut() else { return };
         c.show();
         c.emit("chat-focus", &Value::Null);
