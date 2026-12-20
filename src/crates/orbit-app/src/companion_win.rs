@@ -4,8 +4,9 @@ use crate::overlay::{Overlay, Win};
 use crate::pipeline::{self, ChatTo};
 use crate::{clipboard, context_now, platform, sys, App, Ev, RingSource};
 use orbit_core::companion::{
-    app_label, command_to_type, frame, panel_height, place, risky_command, valid_command,
-    valid_image, valid_saying, Rect, AUTO, BUBBLE_H, BUBBLE_W, PANEL_MAX_MESSAGES, PANEL_W,
+    app_label, command_to_type, frame, is_browser, link_to_open, panel_height, place,
+    risky_command, valid_command, valid_image, valid_link, valid_saying, Rect, AUTO, BUBBLE_H,
+    BUBBLE_W, PANEL_MAX_MESSAGES, PANEL_W,
 };
 use serde_json::{json, Value};
 use tao::event_loop::EventLoopWindowTarget;
@@ -32,8 +33,20 @@ pub struct CompanionState {
     pub fg: isize,
     /// The app the user was in when the panel opened, for the model (only with Share context on).
     pub ctx: Option<String>,
-    /// That app's window, its name, and whether Windows keeps Orbit from typing into it (run as administrator).
-    pub target: Option<(isize, String, bool)>,
+    /// That app's window, for a command or a link from the panel.
+    pub target: Option<Target>,
+}
+
+/// The app the panel opened over.
+#[derive(Clone)]
+pub struct Target {
+    pub hwnd: isize,
+    /// Its friendly name, the only part the page sees.
+    pub app: String,
+    /// Windows keeps Orbit from typing into it (run as administrator).
+    pub blocked: bool,
+    /// A browser: a link opens in a new tab of this window.
+    pub browser: bool,
 }
 
 impl App {
@@ -266,6 +279,11 @@ impl App {
             }
             "companion-type" => self.companion_type(true),
             "companion-ask" => self.companion_ask(a),
+            "companion-open-link" => {
+                if let Some(u) = a[0].as_str() {
+                    self.companion_open_link(u);
+                }
+            }
             "companion-type-into" => {
                 if let Some(t) = a[0].as_str() {
                     self.companion_type_into(t, false);
@@ -344,13 +362,18 @@ impl App {
         } else {
             sys::input::foreground()
                 .filter(|(exe, _)| !exe.is_empty())
-                .map(|(exe, blocked)| (sys::keys::grab_foreground(), app_label(&exe), blocked))
+                .map(|(exe, blocked)| Target {
+                    hwnd: sys::keys::grab_foreground(),
+                    app: app_label(&exe),
+                    blocked,
+                    browser: is_browser(&exe),
+                })
         };
         let target = self
             .companion
             .target
             .as_ref()
-            .map(|(_, app, blocked)| json!({"app": app, "blocked": blocked}));
+            .map(|t| json!({"app": t.app, "blocked": t.blocked, "browser": t.browser}));
         self.companion.saying = None;
         self.companion.panel = Some(orbit_core::companion::PANEL_MIN_H);
         if let Some(w) = self.companion.win.as_mut() {
@@ -363,7 +386,7 @@ impl App {
     /// was in, as keystrokes, then Enter only when `enter`. It is typed only if that window is in front again, so it can
     /// never land in another app.
     fn companion_type_into(&mut self, text: &str, enter: bool) {
-        let Some((hwnd, _, blocked)) = self.companion.target.clone() else {
+        let Some(Target { hwnd, blocked, .. }) = self.companion.target.clone() else {
             return;
         };
         if blocked || !valid_command(text) || (enter && risky_command(text)) {
@@ -386,6 +409,39 @@ impl App {
                 "companion-typed",
                 json!({"ok": ok, "ran": ok && enter}),
             ));
+        });
+    }
+
+    /// A link from the panel: in a new tab of the browser the panel opened over (Ctrl+T, the link, Enter), only if that
+    /// window is in front again; with no browser there (or one run as administrator), in the default browser.
+    fn companion_open_link(&mut self, url: &str) {
+        if !valid_link(url) {
+            return;
+        }
+        let tab = self
+            .companion
+            .target
+            .clone()
+            .filter(|t| t.browser && !t.blocked);
+        self.companion_type(false);
+        let url = url.to_string();
+        let proxy = self.proxy.clone();
+        let Some(t) = tab else {
+            let ok = sys::shell::open_url(&url);
+            let _ = proxy.send_event(Ev::Chat("companion-typed", json!({"ok": ok, "ran": ok})));
+            return;
+        };
+        sys::keys::restore_foreground(t.hwnd);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            let ok =
+                sys::keys::grab_foreground() == t.hwnd && sys::input::press_key("ctrl+t").is_ok();
+            if ok {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                sys::input::type_text(&url);
+                sys::input::type_text("\n");
+            }
+            let _ = proxy.send_event(Ev::Chat("companion-typed", json!({"ok": ok, "ran": ok})));
         });
     }
 
@@ -456,11 +512,25 @@ impl App {
         }
         let mut payload = payload.clone();
         let mut run = None;
-        if let (true, Some((_, _, blocked))) = (ch == "companion-done", &self.companion.target) {
-            if let Some(cmd) = payload["text"].as_str().and_then(command_to_type) {
+        let mut open = None;
+        if ch == "companion-done" {
+            let text = payload["text"].as_str().unwrap_or("").to_string();
+            let auto = self.shared.store.load_settings().companion_auto_run;
+            let cmd = self
+                .companion
+                .target
+                .as_ref()
+                .and_then(|t| command_to_type(&text).map(|c| (c, t.blocked)));
+            if let Some(url) = link_to_open(&text) {
+                // Opening a page in a new tab changes nothing on the machine, so it is never held back as risky.
+                payload["link"] = json!(url);
+                payload["auto"] = json!(auto);
+                if auto {
+                    open = Some(url);
+                }
+            } else if let Some((cmd, blocked)) = cmd {
                 let risky = risky_command(&cmd);
-                let auto = self.shared.store.load_settings().companion_auto_run;
-                let auto_run = auto && !risky && !*blocked;
+                let auto_run = auto && !risky && !blocked;
                 payload["command"] = json!(cmd);
                 payload["auto"] = json!(auto_run);
                 payload["held"] = json!(auto && risky);
@@ -480,6 +550,9 @@ impl App {
         }
         if let Some(cmd) = run {
             self.companion_type_into(&cmd, true);
+        }
+        if let Some(url) = open {
+            self.companion_open_link(&url);
         }
     }
 
