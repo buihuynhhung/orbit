@@ -37,6 +37,8 @@
     companionContinue: (messages) => send("companion-continue", messages),
     companionTypeInto: (text) => send("companion-type-into", text),
     companionOpenLink: (url) => send("companion-open-link", url),
+    companionShowMe: () => send("companion-show-me"),
+    onCompanionSpot: on("companion-spot"),
     onCompanionTyped: on("companion-typed"),
     companionSay: (what) => send("companion-say", what),
     companionQuiet: () => send("companion-quiet"),
@@ -377,6 +379,22 @@
       }
       after.after(row);
     };
+    // FK-10: the frame shows by itself when the answer ends; this button shows it again.
+    let spotBtn = null;
+    const offerPoint = (after) => {
+      const row = document.createElement("div");
+      row.className = "row typerow";
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "type";
+      b.textContent = "Show me where";
+      b.addEventListener("click", () => {
+        if (!b.disabled) window.orbit.companionShowMe();
+      });
+      spotBtn = b;
+      row.appendChild(b);
+      after.after(row);
+    };
     const msgEl = (role, text) => {
       const m = document.createElement("div");
       m.className = "pm " + role;
@@ -386,9 +404,11 @@
       return m;
     };
     // A finished answer: fenced code shows as a code box (its language line dropped), the rest as plain text.
+    // FK-10: the answer's last "Point: <name> (x%, y%)" line is for Orbit, which draws a frame there; the panel hides it.
+    const unpointed = (text) => text.replace(/\n?[ \t]*\**Point:\**[^\n]*\s*$/, "");
     const render = (el, text) => {
       el.replaceChildren();
-      text.split("```").forEach((part, i) => {
+      unpointed(text).split("```").forEach((part, i) => {
         if (i % 2 === 0) {
           if (part.trim()) el.appendChild(document.createTextNode(part.replace(/^\n+|\n+$/g, "")));
           return;
@@ -471,7 +491,7 @@
     document.getElementById("p-chat").addEventListener("click", () => window.orbit.companionChat());
     document.getElementById("p-copy").addEventListener("click", () => {
       const last = [...history].reverse().find((m) => m.role === "assistant");
-      if (last) window.orbit.companionCopy(last.content);
+      if (last) window.orbit.companionCopy(unpointed(last.content));
     });
     document.getElementById("p-cont").addEventListener("click", () => {
       if (history.length && !live) window.orbit.companionContinue(history);
@@ -504,7 +524,7 @@
     window.orbit.onCompanionDelta((p) => {
       if (!live || p.id !== live.id) return;
       live.text = p.text;
-      live.a.textContent = p.text;
+      live.a.textContent = unpointed(p.text);
       measure();
       toBottom();
     });
@@ -514,7 +534,13 @@
       render(live.a, p.text);
       history.push({ role: "assistant", content: p.text });
       offerCommand(live.a, p);
+      if (p.point) offerPoint(live.a);
       finish();
+    });
+    window.orbit.onCompanionSpot((p) => {
+      if (!spotBtn) return;
+      spotBtn.disabled = !p.ok;
+      spotBtn.textContent = p.ok ? "Show me where" : "Could not find it on screen.";
     });
     window.orbit.onCompanionStopped((p) => {
       if (!live || p.id !== live.id) return;

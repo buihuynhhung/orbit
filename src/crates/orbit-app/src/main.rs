@@ -103,6 +103,8 @@ pub enum Ev {
     #[cfg(debug_assertions)]
     AgentTask(String),
     FlashPointer,
+    /// FK-10: where a companion answer points, physical pixels (left, top, right, bottom); None when it was not found.
+    CompanionSpot(Option<(i32, i32, i32, i32)>),
     SystemTheme,
     UpdateCheck(Option<u64>),
     UpdateResult(Option<u64>, Result<Option<orbit_core::update::Release>, ()>),
@@ -294,6 +296,8 @@ struct App {
     settings: Option<settings_win::SettingsWin>,
     flash: Option<Overlay>,
     flash_hide: Option<Instant>,
+    spot: Option<Overlay>,
+    spot_hide: Option<Instant>,
     manual: Option<Overlay>,
     manual_tx: Option<tokio::sync::oneshot::Sender<String>>,
     bound: HashMap<&'static str, (String, u32)>,
@@ -448,6 +452,7 @@ impl App {
 
     fn update_ticking(&self) {
         let on = self.flash_hide.is_some()
+            || self.spot_hide.is_some()
             || self.speech.win.as_ref().is_some_and(|c| c.visible)
             || self.voice.phase != voice::Phase::Idle
             || self.voice.blocked
@@ -1881,6 +1886,13 @@ impl App {
             }
             self.update_ticking();
         }
+        if self.spot_hide.is_some_and(|t| now >= t) {
+            self.spot_hide = None;
+            if let Some(f) = self.spot.as_mut() {
+                f.hide();
+            }
+            self.update_ticking();
+        }
         if self.ring_open() && self.rs.hide_at.is_some_and(|t| now >= t) {
             self.ring_hide();
         }
@@ -2172,6 +2184,8 @@ fn main() {
         settings: None,
         flash: None,
         flash_hide: None,
+        spot: None,
+        spot_hide: None,
         manual: None,
         manual_tx: None,
         bound: HashMap::new(),
@@ -2435,6 +2449,7 @@ fn main() {
             #[cfg(debug_assertions)]
             Ev::AgentTask(task) => app.on_voice_text(target, task, true),
             Ev::FlashPointer => app.flash_pointer(target),
+            Ev::CompanionSpot(area) => app.companion_spot(target, area),
             Ev::SystemTheme => {
                 // Windows switched between light and dark: "System" follows it, and the tray glyph follows the taskbar.
                 let cfg = app.shared.store.load_settings();
@@ -2489,7 +2504,12 @@ fn main() {
                     w.on_loaded();
                 }
             }
-            Ev::Ipc(Win::Flash, _) => {}
+            Ev::Loaded(Win::Spot) => {
+                if let Some(f) = app.spot.as_mut() {
+                    f.on_loaded();
+                }
+            }
+            Ev::Ipc(Win::Flash, _) | Ev::Ipc(Win::Spot, _) => {}
             Ev::Ipc(Win::Manual, body) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
                     match v["ch"].as_str() {

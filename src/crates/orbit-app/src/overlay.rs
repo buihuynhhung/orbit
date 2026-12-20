@@ -35,6 +35,8 @@ pub enum Win {
     Region(u8),
     Agent,
     Companion,
+    /// Fork (FK-10): the frame around the spot a companion answer points at.
+    Spot,
 }
 
 const BRIDGE: &str = include_str!("../../../ui/bridge.js");
