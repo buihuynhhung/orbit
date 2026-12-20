@@ -304,26 +304,40 @@
     let target = null; // the app the panel opened over: { app, blocked }
     let typeBtn = null;
     // A command in an answer gets a button that types it into that app (never with Enter: the user checks it and runs it).
-    const offerCommand = (after, cmd) => {
+    // With "Run commands without asking" on, Rust runs it at once (`auto`) and the row says so; a risky one waits (`held`).
+    const offerCommand = (after, p) => {
+      const cmd = p.command;
       if (!cmd || !target) return;
       const row = document.createElement("div");
       row.className = "row typerow";
       const b = document.createElement("button");
       b.type = "button";
       b.className = "type";
-      b.textContent = "Type into " + target.app;
-      if (target.blocked) {
+      if (p.auto) {
         b.disabled = true;
-        b.title = "This app runs as administrator, so Orbit cannot type into it.";
-      }
-      b.addEventListener("click", () => {
-        if (b.disabled) return;
+        b.textContent = "Running in " + target.app + "…";
         typeBtn = b;
-        b.disabled = true;
-        b.textContent = "Typing…";
-        window.orbit.companionTypeInto(cmd);
-      });
+      } else {
+        b.textContent = "Type into " + target.app;
+        if (target.blocked) {
+          b.disabled = true;
+          b.title = "This app runs as administrator, so Orbit cannot type into it.";
+        }
+        b.addEventListener("click", () => {
+          if (b.disabled) return;
+          typeBtn = b;
+          b.disabled = true;
+          b.textContent = "Typing…";
+          window.orbit.companionTypeInto(cmd);
+        });
+      }
       row.appendChild(b);
+      if (p.held) {
+        const n = document.createElement("span");
+        n.className = "held";
+        n.textContent = "This command can change or delete things, so it waits for you.";
+        row.appendChild(n);
+      }
       after.after(row);
     };
     const msgEl = (role, text) => {
@@ -431,7 +445,8 @@
       if (!typeBtn) return;
       const b = typeBtn;
       typeBtn = null;
-      if (p && p.ok) b.textContent = "Typed. Check it, then press Enter.";
+      if (p && p.ran) b.textContent = "Ran in " + (target ? target.app : "") + ".";
+      else if (p && p.ok) b.textContent = "Typed. Check it, then press Enter.";
       else {
         b.disabled = false;
         b.textContent = "Type into " + (target ? target.app : "");
@@ -455,7 +470,7 @@
       live.a.classList.remove("typing");
       render(live.a, p.text);
       history.push({ role: "assistant", content: p.text });
-      offerCommand(live.a, p.command);
+      offerCommand(live.a, p);
       finish();
     });
     window.orbit.onCompanionStopped((p) => {

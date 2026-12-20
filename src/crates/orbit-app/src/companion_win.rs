@@ -4,8 +4,8 @@ use crate::overlay::{Overlay, Win};
 use crate::pipeline::{self, ChatTo};
 use crate::{clipboard, context_now, platform, sys, App, Ev, RingSource};
 use orbit_core::companion::{
-    app_label, command_to_type, frame, panel_height, place, valid_command, valid_image,
-    valid_saying, Rect, AUTO, BUBBLE_H, BUBBLE_W, PANEL_MAX_MESSAGES, PANEL_W,
+    app_label, command_to_type, frame, panel_height, place, risky_command, valid_command,
+    valid_image, valid_saying, Rect, AUTO, BUBBLE_H, BUBBLE_W, PANEL_MAX_MESSAGES, PANEL_W,
 };
 use serde_json::{json, Value};
 use tao::event_loop::EventLoopWindowTarget;
@@ -268,7 +268,7 @@ impl App {
             "companion-ask" => self.companion_ask(a),
             "companion-type-into" => {
                 if let Some(t) = a[0].as_str() {
-                    self.companion_type_into(t);
+                    self.companion_type_into(t, false);
                 }
             }
             "companion-stop" => self.shared.stop_chat_in(ChatTo::Companion),
@@ -359,13 +359,14 @@ impl App {
         self.companion_layout();
     }
 
-    /// The panel's "Type into" button: the command goes into the app the user was in, as keystrokes, without Enter. It is
-    /// typed only if that window is in front again, so it can never land in another app.
-    fn companion_type_into(&mut self, text: &str) {
+    /// The panel's "Type into" button, or "Run commands without asking" (`enter`): the command goes into the app the user
+    /// was in, as keystrokes, then Enter only when `enter`. It is typed only if that window is in front again, so it can
+    /// never land in another app.
+    fn companion_type_into(&mut self, text: &str, enter: bool) {
         let Some((hwnd, _, blocked)) = self.companion.target.clone() else {
             return;
         };
-        if blocked || !valid_command(text) {
+        if blocked || !valid_command(text) || (enter && risky_command(text)) {
             return;
         }
         self.companion_type(false);
@@ -377,8 +378,14 @@ impl App {
             let ok = sys::keys::grab_foreground() == hwnd;
             if ok {
                 sys::input::type_text(&text);
+                if enter {
+                    sys::input::type_text("\n");
+                }
             }
-            let _ = proxy.send_event(Ev::Chat("companion-typed", json!({"ok": ok})));
+            let _ = proxy.send_event(Ev::Chat(
+                "companion-typed",
+                json!({"ok": ok, "ran": ok && enter}),
+            ));
         });
     }
 
@@ -448,9 +455,18 @@ impl App {
             self.companion_thinking(false);
         }
         let mut payload = payload.clone();
-        if ch == "companion-done" && self.companion.target.is_some() {
+        let mut run = None;
+        if let (true, Some((_, _, blocked))) = (ch == "companion-done", &self.companion.target) {
             if let Some(cmd) = payload["text"].as_str().and_then(command_to_type) {
+                let risky = risky_command(&cmd);
+                let auto = self.shared.store.load_settings().companion_auto_run;
+                let auto_run = auto && !risky && !*blocked;
                 payload["command"] = json!(cmd);
+                payload["auto"] = json!(auto_run);
+                payload["held"] = json!(auto && risky);
+                if auto_run {
+                    run = Some(cmd);
+                }
             }
         }
         if let Some(w) = self.companion.win.as_mut() {
@@ -461,6 +477,9 @@ impl App {
                 _ => return,
             };
             w.emit("companion-set", &json!({"mood": mood}));
+        }
+        if let Some(cmd) = run {
+            self.companion_type_into(&cmd, true);
         }
     }
 

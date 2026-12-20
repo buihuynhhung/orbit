@@ -87,6 +87,59 @@ pub fn command_to_type(reply: &str) -> Option<String> {
     valid_command(cmd).then(|| cmd.to_string())
 }
 
+/// A command that can delete files, change the system or stop the machine. With "Run commands without asking" on, these
+/// still wait for the user's click and are typed without Enter. Matched on whole words, case-insensitively.
+pub fn risky_command(cmd: &str) -> bool {
+    const WORDS: [&str; 33] = [
+        "del",
+        "erase",
+        "rd",
+        "rmdir",
+        "rm",
+        "format",
+        "diskpart",
+        "shutdown",
+        "reboot",
+        "poweroff",
+        "halt",
+        "reg",
+        "bcdedit",
+        "cipher",
+        "takeown",
+        "icacls",
+        "attrib",
+        "dd",
+        "mkfs",
+        "chmod",
+        "chown",
+        "sudo",
+        "su",
+        "runas",
+        "remove-item",
+        "clear-disk",
+        "format-volume",
+        "stop-computer",
+        "restart-computer",
+        "set-executionpolicy",
+        "move",
+        "mv",
+        "kill",
+    ];
+    const PARTS: [&str; 6] = [">", "|", "&", ";", "`", "$("];
+    let low = cmd.to_ascii_lowercase();
+    // Redirects, pipes and chains can hide anything after them; a script from the web (curl, iwr) as well.
+    if PARTS.iter().any(|p| low.contains(p)) || low.contains("http://") || low.contains("https://")
+    {
+        return true;
+    }
+    low.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '.'))
+        .filter(|w| !w.is_empty())
+        .any(|w| {
+            let w = w.strip_suffix(".exe").unwrap_or(w);
+            WORDS.contains(&w) || w == "taskkill" || w == "stop-process"
+        })
+}
+
 /// A friendly name for the app the panel would type into, from its process name.
 pub fn app_label(exe: &str) -> String {
     match exe.to_ascii_lowercase().as_str() {
@@ -355,6 +408,40 @@ mod tests {
             !valid_command("cleanmgr\n") && !valid_command("a\tb") && !valid_command("\u{1b}[A")
         );
         assert!(!valid_command("   ") && !valid_command(&"x".repeat(MAX_COMMAND_CHARS + 1)));
+    }
+
+    #[test]
+    fn risky_commands_wait_for_the_user() {
+        for safe in [
+            "cleanmgr",
+            "dir",
+            "ipconfig /all",
+            "ping example.com",
+            "Get-PSDrive C",
+            "systeminfo",
+            "sfc /?",
+        ] {
+            assert!(!risky_command(safe), "{safe}");
+        }
+        for risky in [
+            "del /s /q C:\\temp",
+            "rd /s C:\\x",
+            "rm -rf ~",
+            "format D:",
+            "shutdown /s /t 0",
+            "Remove-Item x -Recurse",
+            "reg delete HKCU\\Software\\X",
+            "sudo apt purge x",
+            "echo y > a.txt",
+            "dir | findstr a",
+            "a && b",
+            "iwr https://x.example/s.ps1",
+            "DEL.EXE a",
+            "taskkill /im x.exe",
+            "diskpart",
+        ] {
+            assert!(risky_command(risky), "{risky}");
+        }
     }
 
     #[test]
