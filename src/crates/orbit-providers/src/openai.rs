@@ -309,7 +309,8 @@ mod tests {
             ("403 Forbidden", ErrorKind::Auth),
             ("429 Too Many Requests", ErrorKind::RateLimit),
             ("413 Payload Too Large", ErrorKind::TooLarge),
-            ("502 Bad Gateway", ErrorKind::Provider),
+            ("502 Bad Gateway", ErrorKind::Busy),
+            ("418 I'm a teapot", ErrorKind::Provider),
         ] {
             let base = serve(status, vec![], 0).await;
             let o = OpenAi::with_url(Some("k".into()), "m", &base);

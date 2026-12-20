@@ -57,8 +57,12 @@ pub fn delta(data: &str) -> Result<String, ProviderError> {
     let Ok(v) = serde_json::from_str::<Value>(data) else {
         return Ok(String::new());
     };
-    if v.get("error").is_some_and(|e| !e.is_null()) {
-        return Err(ProviderError::new(ErrorKind::Provider, "Provider error."));
+    if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
+        // Fork: an overloaded model can also say so inside the stream ({"error":{"code":503,"status":"UNAVAILABLE"}}).
+        return Err(match e["code"].as_u64() {
+            Some(c @ 500..=599) => crate::status_error(c as u16),
+            _ => ProviderError::new(ErrorKind::Provider, "Provider error."),
+        });
     }
     Ok(text_of(&v))
 }
@@ -95,7 +99,7 @@ pub async fn error_for(res: reqwest::Response) -> ProviderError {
             "Rate limit reached. Try again shortly.",
         ),
         413 => ProviderError::new(ErrorKind::TooLarge, "Text too large for the provider."),
-        s => ProviderError::new(ErrorKind::Provider, &format!("Provider error ({s}).")),
+        s => crate::status_error(s),
     }
 }
 
@@ -208,9 +212,28 @@ mod tests {
         assert_eq!(delta(d).unwrap(), "Hello");
         assert_eq!(delta("not json").unwrap(), "");
         assert_eq!(
-            delta(r#"{"error":{"code":500}}"#).unwrap_err().kind,
+            delta(r#"{"error":{"code":400}}"#).unwrap_err().kind,
             ErrorKind::Provider
         );
+        assert_eq!(
+            delta(r#"{"error":{"code":503,"status":"UNAVAILABLE"}}"#)
+                .unwrap_err()
+                .kind,
+            ErrorKind::Busy
+        );
+    }
+
+    #[tokio::test]
+    async fn busy_model_is_asked_three_times_then_says_so() {
+        let (base, seen) = crate::testutil::serve_capture("503 Service Unavailable", vec![]).await;
+        let g = Gemini::with_base(Some("k".into()), "m", &base);
+        let mut sink = |_: &str| {};
+        let e = complete(&g, &req(), &CancellationToken::new(), Some(&mut sink))
+            .await
+            .unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Busy);
+        assert!(e.message.contains("busy") && e.message.contains("503"));
+        assert_eq!(seen.lock().unwrap().len(), 3);
     }
 
     #[tokio::test]
@@ -262,7 +285,9 @@ mod tests {
             ("400 Bad Request", "other", ErrorKind::Provider),
             ("429 Too Many Requests", "", ErrorKind::RateLimit),
             ("413 Payload Too Large", "", ErrorKind::TooLarge),
-            ("500 Internal Server Error", "", ErrorKind::Provider),
+            ("500 Internal Server Error", "", ErrorKind::Busy),
+            ("503 Service Unavailable", "", ErrorKind::Busy),
+            ("418 I'm a teapot", "", ErrorKind::Provider),
         ] {
             let base = serve(status, body.as_bytes().to_vec(), 0).await;
             let g = Gemini::with_base(Some("k".into()), "m", &base);
