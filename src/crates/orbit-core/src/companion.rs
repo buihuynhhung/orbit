@@ -42,6 +42,72 @@ pub fn panel_height(asked: f64) -> f64 {
     }
 }
 
+/// Added to the panel chat's instructions, so a command comes back in a form the panel can offer to type.
+pub const TYPE_HINT: &str = "When the user asks for a command or for text to type into their app, put exactly that in one fenced code block, on one line, with nothing else in the block. The user can have it typed into the app they are in; they check it and press Enter themselves.";
+/// The longest command the panel types.
+pub const MAX_COMMAND_CHARS: usize = 1000;
+
+/// A command the panel may type: one non-empty line, not too long, no control characters (so it can never press Enter or Tab).
+pub fn valid_command(s: &str) -> bool {
+    !s.trim().is_empty()
+        && s.chars().count() <= MAX_COMMAND_CHARS
+        && !s.chars().any(char::is_control)
+}
+
+/// The command in a panel answer: the only fenced code block, when it holds one line. A shell prompt in front of it
+/// (`$ `, `> `, `PS> `, `C:\>`) is dropped. `None` when there is no block, more than one, or more than one line.
+pub fn command_to_type(reply: &str) -> Option<String> {
+    let parts: Vec<&str> = reply.split("```").collect();
+    // Text, block, text: exactly one block, closed.
+    if parts.len() != 3 {
+        return None;
+    }
+    let block = parts[1];
+    // The first line of a block may name its language (```cmd); the command is then on the next line.
+    let body = match block.split_once('\n') {
+        Some((lang, rest)) if !lang.trim().contains(' ') && !rest.trim().is_empty() => rest,
+        _ => block,
+    };
+    let body = body.trim();
+    if body.contains('\n') {
+        return None;
+    }
+    let mut cmd = body;
+    for prompt in ["PS> ", "$ ", "> "] {
+        if let Some(rest) = cmd.strip_prefix(prompt) {
+            cmd = rest;
+        }
+    }
+    if let Some(i) = cmd.find(":\\>") {
+        if i == 1 && cmd.as_bytes()[0].is_ascii_alphabetic() {
+            cmd = &cmd[4..];
+        }
+    }
+    let cmd = cmd.trim();
+    valid_command(cmd).then(|| cmd.to_string())
+}
+
+/// A friendly name for the app the panel would type into, from its process name.
+pub fn app_label(exe: &str) -> String {
+    match exe.to_ascii_lowercase().as_str() {
+        "cmd" => "Command Prompt".into(),
+        "powershell" | "pwsh" => "PowerShell".into(),
+        "windowsterminal" | "wt" => "Terminal".into(),
+        "gnome-terminal-server"
+        | "gnome-terminal"
+        | "konsole"
+        | "xterm"
+        | "kitty"
+        | "alacritty"
+        | "tilix"
+        | "xfce4-terminal"
+        | "terminator"
+        | "wezterm-gui"
+        | "ptyxis" => "Terminal".into(),
+        _ => exe.to_string(),
+    }
+}
+
 pub fn valid_saying(s: &str) -> bool {
     SAYINGS.contains(&s)
 }
@@ -246,6 +312,58 @@ mod tests {
         assert_eq!((f.x, f.y, f.w, f.h), (1620, 696, 300, 320));
         assert_eq!((f.char_x, f.char_y), (156.0, 200.0));
         assert_eq!(f.tail_x, 216.0);
+    }
+
+    #[test]
+    fn commands_in_answers() {
+        assert_eq!(
+            command_to_type("Run this:\n```\ncleanmgr\n```\nIt opens Disk Cleanup.").as_deref(),
+            Some("cleanmgr")
+        );
+        assert_eq!(
+            command_to_type("```cmd\ncleanmgr /sageset:1\n```").as_deref(),
+            Some("cleanmgr /sageset:1")
+        );
+        assert_eq!(
+            command_to_type("```cleanmgr```").as_deref(),
+            Some("cleanmgr")
+        );
+        assert_eq!(
+            command_to_type("```\nC:\\>dir /s\n```").as_deref(),
+            Some("dir /s")
+        );
+        assert_eq!(
+            command_to_type("```bash\n$ sudo apt autoremove\n```").as_deref(),
+            Some("sudo apt autoremove")
+        );
+        assert_eq!(
+            command_to_type("```powershell\nPS> Get-PSDrive C\n```").as_deref(),
+            Some("Get-PSDrive C")
+        );
+        // Nothing to type: no block, two blocks, two lines, an empty or unclosed block.
+        assert_eq!(command_to_type("Just open Disk Cleanup."), None);
+        assert_eq!(command_to_type("```a```\n```b```"), None);
+        assert_eq!(command_to_type("```\ncd C:\\\ndel *.tmp\n```"), None);
+        assert_eq!(command_to_type("```\n\n```"), None);
+        assert_eq!(command_to_type("```cleanmgr"), None);
+    }
+
+    #[test]
+    fn typed_commands_never_press_keys() {
+        assert!(valid_command("cleanmgr"));
+        assert!(
+            !valid_command("cleanmgr\n") && !valid_command("a\tb") && !valid_command("\u{1b}[A")
+        );
+        assert!(!valid_command("   ") && !valid_command(&"x".repeat(MAX_COMMAND_CHARS + 1)));
+    }
+
+    #[test]
+    fn app_labels() {
+        assert_eq!(app_label("cmd"), "Command Prompt");
+        assert_eq!(app_label("pwsh"), "PowerShell");
+        assert_eq!(app_label("WindowsTerminal"), "Terminal");
+        assert_eq!(app_label("gnome-terminal-server"), "Terminal");
+        assert_eq!(app_label("notepad"), "notepad");
     }
 
     #[test]

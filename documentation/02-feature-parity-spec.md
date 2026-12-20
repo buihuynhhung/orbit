@@ -276,3 +276,4 @@ Features of this fork only (buihuynhhung/orbit), not in Orbit 0.0.18; the differ
 | FK-05 | Chat Do it | One-app open from Start without the model; longer tasks through F-70 to F-75 behind the Computer control switch | done | done |
 | FK-06 | Busy provider retry | 500, 502, 503, 504, 529 (and a 5xx in a Gemini stream) asked again after 2 s and 5 s, then "The model is busy right now" message | done | done |
 | FK-07 | Companion moods, bubble and chat panel | Hover, happy, sad and asleep moods; time-of-day greeting, Done and error bubbles; click opens a non-activating chat panel (box takes the keyboard on a click, Esc gives it back), streamed answers, Selected text, Open chat, Copy, Continue in chat, New | wip | wip |
+| FK-08 | Companion Type into | One-line command from a panel answer typed into the app the panel opened over, on a click, never with Enter, only if that window is in front; disabled for apps run as administrator | wip | wip |

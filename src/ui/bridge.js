@@ -35,6 +35,8 @@
     companionStop: () => send("companion-stop"),
     companionCopy: (text) => send("companion-copy", text),
     companionContinue: (messages) => send("companion-continue", messages),
+    companionTypeInto: (text) => send("companion-type-into", text),
+    onCompanionTyped: on("companion-typed"),
     companionSay: (what) => send("companion-say", what),
     companionQuiet: () => send("companion-quiet"),
     onCompanionTyping: on("companion-typing"),
@@ -299,6 +301,31 @@
     let history = [];
     let live = null;
     let turn = 0;
+    let target = null; // the app the panel opened over: { app, blocked }
+    let typeBtn = null;
+    // A command in an answer gets a button that types it into that app (never with Enter: the user checks it and runs it).
+    const offerCommand = (after, cmd) => {
+      if (!cmd || !target) return;
+      const row = document.createElement("div");
+      row.className = "row typerow";
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "type";
+      b.textContent = "Type into " + target.app;
+      if (target.blocked) {
+        b.disabled = true;
+        b.title = "This app runs as administrator, so Orbit cannot type into it.";
+      }
+      b.addEventListener("click", () => {
+        if (b.disabled) return;
+        typeBtn = b;
+        b.disabled = true;
+        b.textContent = "Typing…";
+        window.orbit.companionTypeInto(cmd);
+      });
+      row.appendChild(b);
+      after.after(row);
+    };
     const msgEl = (role, text) => {
       const m = document.createElement("div");
       m.className = "pm " + role;
@@ -306,6 +333,22 @@
       m.textContent = text;
       plog.appendChild(m);
       return m;
+    };
+    // A finished answer: fenced code shows as a code box (its language line dropped), the rest as plain text.
+    const render = (el, text) => {
+      el.replaceChildren();
+      text.split("```").forEach((part, i) => {
+        if (i % 2 === 0) {
+          if (part.trim()) el.appendChild(document.createTextNode(part.replace(/^\n+|\n+$/g, "")));
+          return;
+        }
+        const nl = part.indexOf("\n");
+        const body = nl >= 0 && !part.slice(0, nl).trim().includes(" ") && part.slice(nl + 1).trim() ? part.slice(nl + 1) : part;
+        const code = document.createElement("code");
+        code.className = "blk";
+        code.textContent = body.trim();
+        el.appendChild(code);
+      });
     };
     const measure = () => {
       if (!panelOpen) return;
@@ -384,6 +427,18 @@
       plog.replaceChildren();
       finish();
     });
+    window.orbit.onCompanionTyped((p) => {
+      if (!typeBtn) return;
+      const b = typeBtn;
+      typeBtn = null;
+      if (p && p.ok) b.textContent = "Typed. Check it, then press Enter.";
+      else {
+        b.disabled = false;
+        b.textContent = "Type into " + (target ? target.app : "");
+        b.title = "Click the app first, then try again.";
+      }
+      measure();
+    });
     window.orbit.onCompanionTyping((on) => {
       if (on) input.focus();
       else input.blur();
@@ -398,8 +453,9 @@
     window.orbit.onCompanionDone((p) => {
       if (!live || p.id !== live.id) return;
       live.a.classList.remove("typing");
-      live.a.textContent = p.text;
+      render(live.a, p.text);
       history.push({ role: "assistant", content: p.text });
+      offerCommand(live.a, p.command);
       finish();
     });
     window.orbit.onCompanionStopped((p) => {
@@ -447,6 +503,7 @@
         bubble.classList.toggle("below", !!l.below);
         panel.classList.toggle("below", !!l.below);
       }
+      if (p.target !== undefined) target = p.target;
       if (p.panel !== undefined) {
         const was = panelOpen;
         panelOpen = !!p.panel;
