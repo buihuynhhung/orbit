@@ -43,7 +43,7 @@ pub fn panel_height(asked: f64) -> f64 {
 }
 
 /// Added to the panel chat's instructions, so a command comes back in a form the panel can offer to type.
-pub const TYPE_HINT: &str = "When the user asks for a command or for text to type into their app, put exactly that in one fenced code block, on one line, with nothing else in the block. The user can have it typed into the app they are in; they check it and press Enter themselves.";
+pub const TYPE_HINT: &str = "When the user asks for a command or for text to type into their app, put exactly that in one fenced code block, on one line, with nothing else in the block. The user can have it typed into the app they are in; they check it and press Enter themselves. When the user asks to open or search a website (for example \"go to shopee and find a shaver\"), put one full https link in the block instead: for a search, the site's own search page with the words in it (https://shopee.vn/search?keyword=may%20cao%20rau). Orbit opens it in a new tab of their browser.";
 /// The longest command the panel types.
 pub const MAX_COMMAND_CHARS: usize = 1000;
 
@@ -140,12 +140,76 @@ pub fn risky_command(cmd: &str) -> bool {
         })
 }
 
+/// The longest link the panel opens.
+pub const MAX_LINK_CHARS: usize = 2000;
+
+/// A link the panel may open: http or https, a host, no spaces or control characters, not too long.
+pub fn valid_link(s: &str) -> bool {
+    let rest = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"));
+    let Some(rest) = rest else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    s.chars().count() <= MAX_LINK_CHARS
+        && host.contains('.')
+        && !host.starts_with('.')
+        && !host.contains('@')
+        && !s.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// The link in a panel answer: the command when it is a link, or else the only http(s) link in the text.
+pub fn link_to_open(reply: &str) -> Option<String> {
+    if let Some(cmd) = command_to_type(reply) {
+        return valid_link(&cmd).then_some(cmd);
+    }
+    let trim = |w: &str| {
+        w.trim_matches(|c: char| {
+            matches!(
+                c,
+                '(' | ')' | '<' | '>' | '[' | ']' | '"' | '\'' | ',' | '.' | '!' | '`'
+            )
+        })
+        .to_string()
+    };
+    let links: Vec<String> = reply
+        .split_whitespace()
+        .map(trim)
+        .filter(|w| valid_link(w))
+        .collect();
+    match links.as_slice() {
+        [one] => Some(one.clone()),
+        _ => None,
+    }
+}
+
+/// The browsers whose window gets the link in a new tab (Ctrl+T, the link, Enter).
+pub fn is_browser(exe: &str) -> bool {
+    matches!(
+        exe.to_ascii_lowercase().as_str(),
+        "chrome"
+            | "msedge"
+            | "firefox"
+            | "brave"
+            | "opera"
+            | "vivaldi"
+            | "chromium"
+            | "google-chrome"
+            | "chromium-browser"
+            | "firefox-esr"
+            | "microsoft-edge"
+    )
+}
+
 /// A friendly name for the app the panel would type into, from its process name.
 pub fn app_label(exe: &str) -> String {
     match exe.to_ascii_lowercase().as_str() {
         "cmd" => "Command Prompt".into(),
         "powershell" | "pwsh" => "PowerShell".into(),
         "windowsterminal" | "wt" => "Terminal".into(),
+        "chrome" | "google-chrome" => "Chrome".into(),
+        "msedge" | "microsoft-edge" => "Edge".into(),
+        "firefox" | "firefox-esr" => "Firefox".into(),
+        "brave" => "Brave".into(),
         "gnome-terminal-server"
         | "gnome-terminal"
         | "konsole"
@@ -442,6 +506,56 @@ mod tests {
         ] {
             assert!(risky_command(risky), "{risky}");
         }
+    }
+
+    #[test]
+    fn links_in_answers() {
+        let shopee = "https://shopee.vn/search?keyword=m%C3%A1y%20c%E1%BA%A1o%20r%C3%A2u";
+        assert_eq!(
+            link_to_open(&format!("Mở Shopee:\n```\n{shopee}\n```")).as_deref(),
+            Some(shopee)
+        );
+        assert_eq!(
+            link_to_open(&format!("Đây: {shopee}.")).as_deref(),
+            Some(shopee)
+        );
+        assert_eq!(
+            link_to_open("(https://shopee.vn)").as_deref(),
+            Some("https://shopee.vn")
+        );
+        assert_eq!(link_to_open("https://a.vn or https://b.vn"), None);
+        assert_eq!(link_to_open("```\ncleanmgr\n```"), None);
+        assert_eq!(link_to_open("No link here."), None);
+    }
+
+    #[test]
+    fn only_web_links_open() {
+        assert!(
+            valid_link("https://shopee.vn/search?keyword=x") && valid_link("http://example.com")
+        );
+        for bad in [
+            "file:///C:/Windows",
+            "javascript:alert(1)",
+            "https://",
+            "https://localhost",
+            "https://a b.vn",
+            "https://user@evil.vn",
+            "ftp://x.vn",
+            "https://.vn",
+        ] {
+            assert!(!valid_link(bad), "{bad}");
+        }
+        assert!(!valid_link(&format!(
+            "https://a.vn/{}",
+            "x".repeat(MAX_LINK_CHARS)
+        )));
+    }
+
+    #[test]
+    fn browsers() {
+        assert!(is_browser("chrome") && is_browser("msedge") && is_browser("Firefox"));
+        assert!(!is_browser("cmd") && !is_browser("notepad"));
+        assert_eq!(app_label("chrome"), "Chrome");
     }
 
     #[test]

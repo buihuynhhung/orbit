@@ -36,6 +36,7 @@
     companionCopy: (text) => send("companion-copy", text),
     companionContinue: (messages) => send("companion-continue", messages),
     companionTypeInto: (text) => send("companion-type-into", text),
+    companionOpenLink: (url) => send("companion-open-link", url),
     onCompanionTyped: on("companion-typed"),
     companionSay: (what) => send("companion-say", what),
     companionQuiet: () => send("companion-quiet"),
@@ -305,7 +306,34 @@
     let typeBtn = null;
     // A command in an answer gets a button that types it into that app (never with Enter: the user checks it and runs it).
     // With "Run commands without asking" on, Rust runs it at once (`auto`) and the row says so; a risky one waits (`held`).
+    // A link opens in a new tab of the browser the panel opened over (or the default browser), on a click or at once.
+    const where = () => (target && target.browser && !target.blocked ? target.app : "your browser");
+    const offerLink = (after, p) => {
+      const row = document.createElement("div");
+      row.className = "row typerow";
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "type";
+      b.dataset.kind = "link";
+      if (p.auto) {
+        b.disabled = true;
+        b.textContent = "Opening in " + where() + "…";
+        typeBtn = b;
+      } else {
+        b.textContent = "Open in " + where();
+        b.addEventListener("click", () => {
+          if (b.disabled) return;
+          typeBtn = b;
+          b.disabled = true;
+          b.textContent = "Opening…";
+          window.orbit.companionOpenLink(p.link);
+        });
+      }
+      row.appendChild(b);
+      after.after(row);
+    };
     const offerCommand = (after, p) => {
+      if (p.link) return offerLink(after, p);
       const cmd = p.command;
       if (!cmd || !target) return;
       const row = document.createElement("div");
@@ -445,11 +473,12 @@
       if (!typeBtn) return;
       const b = typeBtn;
       typeBtn = null;
-      if (p && p.ran) b.textContent = "Ran in " + (target ? target.app : "") + ".";
+      if (p && p.ran && b.dataset.kind === "link") b.textContent = "Opened in " + where() + ".";
+      else if (p && p.ran) b.textContent = "Ran in " + (target ? target.app : "") + ".";
       else if (p && p.ok) b.textContent = "Typed. Check it, then press Enter.";
       else {
         b.disabled = false;
-        b.textContent = "Type into " + (target ? target.app : "");
+        b.textContent = b.dataset.kind === "link" ? "Open in " + where() : "Type into " + (target ? target.app : "");
         b.title = "Click the app first, then try again.";
       }
       measure();
