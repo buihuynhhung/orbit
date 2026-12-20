@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod agent_run;
 mod chat_win;
+mod companion_win;
 mod keymap;
 mod overlay;
 mod pipeline;
@@ -70,6 +71,8 @@ pub enum Ev {
     ClosePopup,
     AskText(tokio::sync::oneshot::Sender<String>),
     Warm,
+    CompanionSync,
+    CompanionToggle,
     RefreshUi,
     OpenSettings,
     ToggleChat,
@@ -314,6 +317,8 @@ struct App {
     ui_lang: orbit_core::i18n::UiLang,
     tray_settings: tray_icon::menu::MenuItem,
     tray_quit: tray_icon::menu::MenuItem,
+    tray_companion: tray_icon::menu::MenuItem,
+    companion: companion_win::CompanionState,
     rs: RingState,
     cs: CardState,
     esc: Vec<EscOwner>,
@@ -689,6 +694,7 @@ impl App {
         self.ensure_ring(target, cfg.menu_style, count);
         self.ensure_card(target);
         self.apply_theme(&cfg);
+        self.companion_sync(target);
     }
 
     fn ring_send(&mut self, reveal: bool) {
@@ -1161,6 +1167,7 @@ impl App {
         }
         let kind = popup.kind();
         self.cs.kind = kind;
+        self.companion_thinking(kind == "loading");
         self.cs.expanded = false;
         self.ensure_card(target);
         let cfg = self.shared.store.load_settings();
@@ -1303,6 +1310,7 @@ impl App {
         if let Some(c) = self.card.as_mut() {
             c.hide();
         }
+        self.companion_thinking(false);
         self.update_ticking();
     }
 
@@ -1778,6 +1786,8 @@ impl App {
             .set_text(orbit_core::i18n::tr(next, "Settings...", &[]));
         self.tray_quit
             .set_text(orbit_core::i18n::tr(next, "Quit Orbit", &[]));
+        let enabled = self.shared.store.load_settings().companion;
+        self.refresh_tray_companion_text(enabled);
         self.ring_hide();
         self.badge_hide();
         self.close_popup();
@@ -1785,6 +1795,7 @@ impl App {
         self.ring = None;
         self.card = None;
         self.badge = None;
+        self.companion.win = None;
         self.flash = None;
         if self.manual.as_ref().is_some_and(|m| !m.visible) {
             self.manual = None;
@@ -2024,7 +2035,13 @@ fn main() {
         true,
         None,
     );
+    let companion_item = tray_icon::menu::MenuItem::new(
+        orbit_core::i18n::tr(ui_lang, "Hide companion", &[]),
+        true,
+        None,
+    );
     let _ = menu.append(&chat_item);
+    let _ = menu.append(&companion_item);
     let _ = menu.append(&settings_item);
     let _ = menu.append(&translate_item);
     let _ = menu.append(&tutorial_item);
@@ -2035,6 +2052,7 @@ fn main() {
     let quit_id = quit.id().clone();
     let settings_id = settings_item.id().clone();
     let chat_id = chat_item.id().clone();
+    let companion_id = companion_item.id().clone();
     let tutorial_id = tutorial_item.id().clone();
     let tray = tray_icon::TrayIconBuilder::new()
         .with_tooltip("Orbit")
@@ -2048,6 +2066,8 @@ fn main() {
             let _ = p.send_event(Ev::UpdateOpen);
         } else if e.id == chat_id {
             let _ = p.send_event(Ev::ToggleChat);
+        } else if e.id == companion_id {
+            let _ = p.send_event(Ev::CompanionToggle);
         } else if e.id == translate_id {
             let _ = p.send_event(Ev::SpeakKey(true));
         } else if e.id == stop_id {
@@ -2140,6 +2160,8 @@ fn main() {
         ui_lang,
         tray_settings: settings_item,
         tray_quit: quit,
+        tray_companion: companion_item,
+        companion: Default::default(),
         rs: RingState::default(),
         cs: CardState::default(),
         esc: vec![],
@@ -2272,6 +2294,18 @@ fn main() {
             }
             Ev::OpenSettings => app.open_settings(target),
             Ev::ToggleChat => app.toggle_chat(target),
+            Ev::CompanionSync => app.companion_sync(target),
+            Ev::CompanionToggle => app.companion_toggle(target),
+            Ev::Loaded(Win::Companion) => {
+                if let Some(w) = app.companion.win.as_mut() {
+                    w.on_loaded();
+                }
+            }
+            Ev::Ipc(Win::Companion, body) => {
+                if let Ok(v) = serde_json::from_str::<Value>(&body) {
+                    app.companion_ipc(target, &v);
+                }
+            }
             // First launch: the tour opens immediately; the privacy notice follows it (its dialog would sit under the overlay).
             Ev::Startup => {
                 if app.shared.store.marker_seen("tutorial-done") {

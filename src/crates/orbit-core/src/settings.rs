@@ -192,6 +192,13 @@ pub struct Settings {
     pub menu_scale: u16,
     pub popup_width: u16,
     pub popup_height: u16,
+    /// Fork: the character in a corner of the screen.
+    pub companion: bool,
+    pub companion_skin: String,
+    pub companion_size: u16,
+    /// Where the user dropped the companion (physical pixels); `companion::AUTO` until it is moved.
+    pub companion_x: i32,
+    pub companion_y: i32,
 }
 
 impl Default for Settings {
@@ -237,6 +244,11 @@ impl Default for Settings {
             menu_scale: DEFAULT_MENU_SCALE,
             popup_width: 0,
             popup_height: 0,
+            companion: true,
+            companion_skin: crate::companion::DEFAULT_SKIN.into(),
+            companion_size: crate::companion::DEFAULT_SIZE,
+            companion_x: crate::companion::AUTO,
+            companion_y: crate::companion::AUTO,
         }
     }
 }
@@ -858,6 +870,31 @@ pub fn validate_settings(input: &Value) -> Result<Settings, String> {
     };
     let popup_width = size("popupWidth", MIN_POPUP_WIDTH, MAX_POPUP_WIDTH)?;
     let popup_height = size("popupHeight", MIN_POPUP_HEIGHT, MAX_POPUP_HEIGHT)?;
+    let companion_skin = match o.get("companionSkin") {
+        None => d.companion_skin.clone(),
+        Some(v) => match v.as_str() {
+            Some(s) if crate::companion::valid_skin(s) => s.to_string(),
+            _ => return Err("Character is not valid.".into()),
+        },
+    };
+    let companion_size = match o.get("companionSize") {
+        None => d.companion_size,
+        Some(v) => match v.as_u64() {
+            Some(n)
+                if (crate::companion::MIN_SIZE as u64..=crate::companion::MAX_SIZE as u64)
+                    .contains(&n) =>
+            {
+                n as u16
+            }
+            _ => return Err("Character size is not valid.".into()),
+        },
+    };
+    let spot = |key: &str| -> i32 {
+        o.get(key)
+            .and_then(Value::as_i64)
+            .and_then(|n| i32::try_from(n).ok())
+            .unwrap_or(crate::companion::AUTO)
+    };
 
     Ok(Settings {
         language,
@@ -900,6 +937,11 @@ pub fn validate_settings(input: &Value) -> Result<Settings, String> {
         menu_scale,
         popup_width,
         popup_height,
+        companion: flag("companion", d.companion),
+        companion_skin,
+        companion_size,
+        companion_x: spot("companionX"),
+        companion_y: spot("companionY"),
     })
 }
 
@@ -948,6 +990,10 @@ pub fn validate_settings_with_current(
     // Set by dragging the card, not by the Settings page, which leaves these keys out.
     if !o.is_some_and(|m| m.contains_key("popupWidth") && m.contains_key("popupHeight")) {
         (next.popup_width, next.popup_height) = (current.popup_width, current.popup_height);
+    }
+    // Set by dragging the companion, not by the Settings page.
+    if !o.is_some_and(|m| m.contains_key("companionX") && m.contains_key("companionY")) {
+        (next.companion_x, next.companion_y) = (current.companion_x, current.companion_y);
     }
     Ok(next)
 }

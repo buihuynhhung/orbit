@@ -155,6 +155,7 @@ impl App {
             "uiLanguages": orbit_core::i18n::UI_LANGS.iter().map(|(code, native)| json!({"code": code, "native": native})).collect::<Vec<_>>(),
             "historyCount": self.shared.store.history_list().len(),
             "hasKey": has_key,
+            "hasCompanionImage": self.companion_has_image(),
         })
     }
 
@@ -164,6 +165,7 @@ impl App {
         let a = &msg["a"];
         let reply = match ch {
             "settings-get" => self.settings_payload(),
+            "companion-image" => self.companion_set_image(&a[0]),
             "settings-save" => {
                 let current = self.shared.store.load_settings();
                 match validate_settings_with_current(&a[0], &current) {
@@ -177,6 +179,7 @@ impl App {
                                 Ok(()) => {
                                     let _ = self.proxy.send_event(Ev::UpdateCheck(None)); // the Check for updates switch may have just changed
                                     let _ = self.proxy.send_event(Ev::RefreshUi); // after this reply, so the page is not pulled out from under its own save
+                                    let _ = self.proxy.send_event(Ev::CompanionSync);
                                     json!({"ok": true})
                                 }
                                 Err(e) => json!({"ok": false, "error": e.to_string()}),

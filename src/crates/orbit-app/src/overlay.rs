@@ -34,6 +34,7 @@ pub enum Win {
     Recorder,
     Region(u8),
     Agent,
+    Companion,
 }
 
 const BRIDGE: &str = include_str!("../../../ui/bridge.js");

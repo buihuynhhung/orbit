@@ -128,7 +128,10 @@ impl App {
 
     /// A check, scheduled or asked for. `resolve` is a Settings page waiting for the answer.
     pub(crate) fn update_check(&mut self, resolve: Option<u64>) {
-        if !UPDATES_ENABLED || crate::sys::paths::packaged() || !self.shared.store.load_settings().check_updates {
+        if !UPDATES_ENABLED
+            || crate::sys::paths::packaged()
+            || !self.shared.store.load_settings().check_updates
+        {
             self.step(UpdateEvent::Disabled);
             self.upd.available = None;
             self.upd.installer = None;

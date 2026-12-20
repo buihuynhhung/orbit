@@ -287,6 +287,22 @@
           <div class="ctl"><input id="selbtn" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
         </div>
         <div class="row">
+          <label class="name" for="companion">Companion<small>A character in a corner of the screen. Click it for the actions on the text you selected, double-click it to chat, drag it to move it, right-click it to hide it (the tray icon shows it again)</small></label>
+          <div class="ctl"><input id="companion" class="switch" type="checkbox" role="switch" aria-checked="true" /></div>
+        </div>
+        <div class="row" id="companionrow">
+          <label class="name" for="companionskin">Character<small>A built-in character, or your own picture (PNG, GIF, WebP or JPEG, 4 MB at most; an animated GIF moves)</small></label>
+          <div class="ctl"><select id="companionskin" style="width:160px"><option value="robot">Robot</option><option value="girl">Girl</option><option value="cat">Cat</option><option value="custom">My picture</option></select></div>
+        </div>
+        <div class="row" id="companionpicrow">
+          <label class="name" for="companionfile">Picture<small id="companionpicnote">No picture chosen</small></label>
+          <div class="ctl"><button id="companionclear" class="link" type="button">Remove</button><input id="companionfile" type="file" accept="image/png,image/gif,image/webp,image/jpeg" /></div>
+        </div>
+        <div class="row" id="companionsizerow">
+          <label class="name" for="companionsize">Character size<small>How big the character is on screen</small></label>
+          <div class="ctl"><input id="companionsize" type="range" min="72" max="240" step="8" /><span id="companionsizelabel" class="val"></span></div>
+        </div>
+        <div class="row">
           <label class="name" for="mousetrig">Mouse shortcut<small>Open the action menu from anywhere with the mouse. Middle-click takes over middle-click in every app (opening links in a new tab, for example)</small></label>
           <div class="ctl"><select id="mousetrig" style="width:190px"><option value="off">Off</option><option value="alt-right">Alt + Right-click</option><option value="ctrl-right">Ctrl + Right-click</option><option value="middle">Middle-click</option><option value="right-hold">Hold right button</option></select></div>
         </div>
@@ -589,6 +605,7 @@
 
   // Status toast: successes fade by themselves, problems stay until the next message.
   let toast;
+  let hasCompanionPic = false; // fork: the companion's custom picture is stored
   const say = (msg, ok) => {
     const s = $("status");
     s.textContent = msg;
@@ -816,6 +833,12 @@
     $("selbtn").checked = d.settings.selectionButton;
     $("selbtn").setAttribute("aria-checked", String(d.settings.selectionButton));
     $("mousetrig").value = d.settings.mouseTrigger;
+    $("companion").checked = d.settings.companion;
+    $("companion").setAttribute("aria-checked", String(d.settings.companion));
+    $("companionskin").value = d.settings.companionSkin;
+    $("companionsize").value = d.settings.companionSize;
+    hasCompanionPic = !!d.hasCompanionImage;
+    showCompanion();
     // The selection button and the mouse shortcut are Windows only for now.
     for (const id of ["selbtn", "mousetrig"]) $(id).closest(".row").style.display = d.platform === "linux" ? "none" : "";
     $("holdms").value = d.settings.holdMs;
@@ -1241,6 +1264,9 @@
       menuScale: parseInt($("menuscale").value, 10),
       selectionButton: $("selbtn").checked,
       mouseTrigger: $("mousetrig").value,
+      companion: $("companion").checked,
+      companionSkin: $("companionskin").value,
+      companionSize: parseInt($("companionsize").value, 10),
       holdMs: parseInt($("holdms").value, 10),
       holdRelease: $("holdrel").checked,
       rewriteTone: $("rewritetone").value,
@@ -1303,6 +1329,45 @@
     save();
   };
   $("mousetrig").onchange = () => { showHold(); save(); };
+  // Fork: the companion.
+  function showCompanion() {
+    const on = $("companion").checked;
+    $("companionrow").style.display = on ? "" : "none";
+    $("companionsizerow").style.display = on ? "" : "none";
+    $("companionpicrow").style.display = on && $("companionskin").value === "custom" ? "" : "none";
+    $("companionsizelabel").textContent = $("companionsize").value + " px";
+    $("companionpicnote").textContent = hasCompanionPic ? "Picture chosen" : "No picture chosen";
+    $("companionclear").hidden = !hasCompanionPic;
+  }
+  $("companion").onchange = () => {
+    $("companion").setAttribute("aria-checked", String($("companion").checked));
+    showCompanion();
+    save();
+  };
+  $("companionskin").onchange = () => { showCompanion(); save(); };
+  $("companionsize").oninput = () => { showCompanion(); later(); };
+  $("companionfile").onchange = () => {
+    const f = $("companionfile").files && $("companionfile").files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = async () => {
+      const res = await window.orbit.companionImage(String(r.result));
+      if (res && res.ok) {
+        hasCompanionPic = true;
+        say("Saved", true);
+      } else {
+        say("Not saved: " + ((res && res.error) || ""), false);
+      }
+      $("companionfile").value = "";
+      showCompanion();
+    };
+    r.readAsDataURL(f);
+  };
+  $("companionclear").onclick = async () => {
+    await window.orbit.companionImage("");
+    hasCompanionPic = false;
+    showCompanion();
+  };
   $("holdms").oninput = () => { showHold(); later(); };
   $("holdrel").onchange = () => {
     $("holdrel").setAttribute("aria-checked", String($("holdrel").checked));

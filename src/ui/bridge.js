@@ -25,6 +25,13 @@
     badgeOpen: () => send("badge-open"),
     badgeRun: () => send("badge-run"),
     badgeHover: (inside) => send("badge-hover", inside),
+    onCompanion: on("companion-set"),
+    companionOpen: () => send("companion-open"),
+    companionChat: () => send("companion-chat"),
+    companionHide: () => send("companion-hide"),
+    companionMove: (dx, dy) => send("companion-move", dx, dy),
+    companionDrop: () => send("companion-drop"),
+    companionImage: (dataUrl) => call("companion-image", dataUrl),
     onPopup: on("popup-state"),
     onPopupPartial: on("popup-partial"),
     onPopupEdit: on("popup-edit"),
@@ -136,6 +143,69 @@
     style.textContent = css;
     document.head.appendChild(style);
   };
+
+  // Fork: the companion in a corner of the screen. Click opens the action menu for the current selection, double-click opens the
+  // chat, a drag moves the window (deltas in physical pixels), right-click hides it until the tray shows it again.
+  document.addEventListener("DOMContentLoaded", () => {
+    const c = document.getElementById("orbit-companion");
+    if (!c) return;
+    const img = document.getElementById("skin-custom");
+    let down = null;
+    let dragging = false;
+    let clickTimer = null;
+    c.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      down = { x: e.screenX, y: e.screenY };
+      dragging = false;
+      c.setPointerCapture(e.pointerId);
+    });
+    c.addEventListener("pointermove", (e) => {
+      if (!down) return;
+      const dx = e.screenX - down.x;
+      const dy = e.screenY - down.y;
+      if (!dragging && Math.hypot(dx, dy) < 4) return;
+      dragging = true;
+      c.classList.add("drag");
+      const r = window.devicePixelRatio || 1;
+      window.orbit.companionMove(Math.round(dx * r), Math.round(dy * r));
+      down = { x: e.screenX, y: e.screenY };
+    });
+    c.addEventListener("pointerup", () => {
+      if (!down) return;
+      down = null;
+      c.classList.remove("drag");
+      if (dragging) {
+        dragging = false;
+        window.orbit.companionDrop();
+        return;
+      }
+      if (clickTimer) {
+        clearTimeout(clickTimer);
+        clickTimer = null;
+        window.orbit.companionChat();
+      } else {
+        clickTimer = setTimeout(() => {
+          clickTimer = null;
+          window.orbit.companionOpen();
+        }, 260);
+      }
+    });
+    c.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      window.orbit.companionHide();
+    });
+    window.orbit.onCompanion((p) => {
+      if (!p) return;
+      if (p.skin) c.dataset.skin = p.skin === "custom" && !p.image ? "robot" : p.skin;
+      if (p.image !== undefined) img.src = p.image || "";
+      if (p.state !== undefined) c.classList.toggle("thinking", p.state === "thinking");
+      if (p.pop) {
+        c.classList.remove("pop");
+        c.getBoundingClientRect();
+        c.classList.add("pop");
+      }
+    });
+  });
 
   document.addEventListener("DOMContentLoaded", () => {
     const badge = document.getElementById("orbit-badge");
