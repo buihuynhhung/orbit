@@ -1,33 +1,34 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="media/readme/banner-still.png">
-    <img src="media/readme/banner.webp" width="100%" alt="Orbit ile yapay zekâ imlecinizin ucunda. Başlık seçiliyor, halka açılıyor, metin çevriliyor ve yazım hatası düzeltiliyor.">
+    <img src="media/readme/banner.webp" width="100%" alt="Orbit: AI at your cursor. The headline is selected, Orbit's ring opens at the pointer, and the text is translated, then a typo is fixed.">
   </picture>
 </p>
 
 <p align="center">
-  <a href="../../releases/latest/download/Orbit-RS-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Windows için Orbit’i indir"></picture></a>
-  &nbsp;
-  <a href="https://orbit-sandy-two-36.vercel.app"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/website-dark.png"><img src="media/readme/website-light.png" height="68" alt="Orbit’in web sitesine git"></picture></a>
+  <a href="../../releases/latest/download/Orbit-RS-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Orbit’i Windows için indirin"></picture></a>
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fgithub.com%2FYasine8710%2Forbit%2Freleases%2Flatest&search=Release%20Orbit%20(%5B0-9.%5D%2B)&replace=%241&label=S%C3%BCr%C3%BCm&labelColor=262b33&color=ffffff&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMyAxMlY0YTEgMSAwIDAgMSAxLTFoOGw5IDktOSA5eiIvPjxwYXRoIGQ9Ik04IDhoLjAxIi8%2BPC9zdmc%2B&style=flat-square"><img height="34" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fgithub.com%2FYasine8710%2Forbit%2Freleases%2Flatest&search=Release%20Orbit%20(%5B0-9.%5D%2B)&replace=%241&label=S%C3%BCr%C3%BCm&labelColor=e8eaee&color=0a0a0a&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMyAxMlY0YTEgMSAwIDAgMSAxLTFoOGw5IDktOSA5eiIvPjxwYXRoIGQ9Ik04IDhoLjAxIi8%2BPC9zdmc%2B&style=flat-square" alt="Sürüm"></picture></a>
-  &nbsp;
-  <a href="../../releases"><picture><source media="(prefers-color-scheme: dark)" srcset="https://orbit-sandy-two-36.vercel.app/api/downloads?label=%C4%B0ndirme&labelColor=262b33&color=ffffff&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTIgNHYxMW0tNS01IDUgNSA1LTVNNSAyMGgxNCIvPjwvc3ZnPg%3D%3D&style=flat-square"><img height="34" src="https://orbit-sandy-two-36.vercel.app/api/downloads?label=%C4%B0ndirme&labelColor=e8eaee&color=0a0a0a&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTIgNHYxMW0tNS01IDUgNSA1LTVNNSAyMGgxNCIvPjwvc3ZnPg%3D%3D&style=flat-square" alt="İndirme"></picture></a>
-  &nbsp;
-  <a href="../../stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/stars/Yasine8710/orbit?label=Y%C4%B1ld%C4%B1z&labelColor=262b33&color=ffffff&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMTIgMyAyLjggNS43IDYuMi45LTQuNSA0LjQgMS4xIDYuMkwxMiAxNy4zMDBsLTUuNjAwIDIuOTAwIDEuMTAwLTYuMjAwTDMgOS42MDBsNi4yMDAtLjl6Ii8%2BPC9zdmc%2B&style=flat-square"><img height="34" src="https://img.shields.io/github/stars/Yasine8710/orbit?label=Y%C4%B1ld%C4%B1z&labelColor=e8eaee&color=0a0a0a&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMTIgMyAyLjggNS43IDYuMi45LTQuNSA0LjQgMS4xIDYuMkwxMiAxNy4zMDBsLTUuNjAwIDIuOTAwIDEuMTAwLTYuMjAwTDMgOS42MDBsNi4yMDAtLjl6Ii8%2BPC9zdmc%2B&style=flat-square" alt="Yıldız"></picture></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/buihuynhhung/orbit?style=flat-square&label=release" alt="Latest release"></a>
+  <a href="../../actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/buihuynhhung/orbit/windows.yml?branch=main&style=flat-square&label=windows" alt="Windows build"></a>
+  <a href="../../actions/workflows/linux.yml"><img src="https://img.shields.io/github/actions/workflow/status/buihuynhhung/orbit/linux.yml?branch=main&style=flat-square&label=linux" alt="Linux build"></a>
+  <a href="../../releases"><img src="https://img.shields.io/github/downloads/buihuynhhung/orbit/total?style=flat-square&label=downloads" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2B%20%7C%20Linux-informational?style=flat-square" alt="Windows 10 or newer, Linux">
+  <img src="https://img.shields.io/badge/built%20with-Rust-b7410e?style=flat-square" alt="Built with Rust">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/buihuynhhung/orbit?style=flat-square" alt="MIT license"></a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.vi.md">Tiếng Việt</a> · <b>Türkçe</b></p>
 
 ### Metni bir sohbet robotuna kopyalamaya gerek yok.
 
-Metni olduğu yerde seçin, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> tuşlarına basın ve istediğiniz işlemi seçin. Yanıt imlecinizin yanında açılır. Orbit tarayıcınızda, e-postalarınızda, belgelerinizde ve metin seçebildiğiniz hemen her yerde çalışır.
+Metni olduğu yerde seçin, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> tuşlarına basın ve istediğiniz işlemi seçin. Yanıt imlecinizin yanında açılır. Orbit tarayıcınızda, e-postalarınızda, belgelerinizde ve metin seçebildiğiniz hemen her yerde çalışır. Rust ile yazılmış küçük, yerel bir uygulamadır; ücretsizdir, hesap gerektirmez ve seçtiğiniz yapay zekâyla çalışır: Gemini, OpenAI, Anthropic, kendi bilgisayarınızda Ollama veya OpenAI uyumlu herhangi bir sunucu.
 
 <a href="https://orbit-sandy-two-36.vercel.app/#tour"><img src="media/orbit-demo.gif" width="100%" alt="Orbit’te metin seçiliyor, halka açılıyor ve yanıt yanında beliriyor"></a>
 
-<p align="center"><a href="https://orbit-sandy-two-36.vercel.app/#tour"><b>İki dakikalık sesli tanıtımı izleyin</b></a></p>
+> [!NOTE]
+> Bu depo [Yasine8710/orbit](https://github.com/Yasine8710/orbit) projesinin bir çatalıdır (fork). Asıl projedeki tüm özellikleri korur; masaüstü arkadaşı, sohbette ekran paylaşımı ve birkaç güvenlik değişikliği ekler ([Bu çatalın ekledikleri](#bu-çatalın-ekledikleri)). Buradaki yükleyiciler bu koddan GitHub Actions ile derlenir.
 
 ## Bir cümle, beş sonuç
 
@@ -57,10 +58,32 @@ Ayrıca <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Özetle*
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/chat-dark.png"><img src="media/readme/chat-light.png" width="100%" alt="Orbit sohbet penceresinde bir soruyu yanıtlıyor"></picture>
 
+## Bu çatalın ekledikleri
+
+**Masaüstünde bir arkadaş.** Ekranın bir köşesinde küçük bir karakter (robot, kedi, kız veya kendi resminiz) durur. Tıkladığınızda, kullandığınız uygulamadan odağı almadan hemen üstünde bir sohbet paneli açılır. Yanıt bitince gülümser, hata olunca üzülür, 5 dakika sonra uyuklar ve günün saatine göre selam verir. Çift tıklama tam sohbet penceresini açar, sürükleyerek taşıyabilir, sağ tıklayarak gizleyebilirsiniz.
+
+<img src="media/readme/companion-moods.png" width="100%" alt="Arkadaş robot ve kız olarak Good morning diye selam veriyor; mutlu, üzgün ve uykulu halleri">
+
+**Sizin için yazabilir.** Bir terminal açıkken panelden bir komut isteyin; **Type into Command Prompt** düğmesi çıkar. Orbit komutu o pencereye yazar ve *Run commands without asking* açık değilse asla Enter’a basmaz; riskli komutlar (silme, biçimlendirme, kayıt defteri, kapatma, borular vb.) her zaman tıklamanızı bekler. Yanıttaki bir bağlantı için **Open in** tarayıcı düğmesi çıkar.
+
+<img src="media/readme/companion-type-into.png" width="100%" alt="Arkadaş paneli cleanmgr komutuyla ve Type into Command Prompt düğmesiyle yanıt veriyor, açık ve koyu temada">
+
+| Ayrıca yeni | Ne yapar |
+|---|---|
+| **Show my screen** | Sohbetteki bir düğme ekranınızın resmini bir sonraki mesaja ekler; göndermeden önce kaldırabilirsiniz. |
+| **Share what I am working in** | Varsayılan olarak kapalıdır. Açıkken öndeki uygulamanın adı ve pencere başlığı her istekle gider, böylece yanıtlar yaptığınız işe uyar. |
+| **Do it** | Sohbetten bir uygulamayı açmasını isteyin, Başlat’tan açar. |
+| **Meşgul modelde yeniden deneme** | Sağlayıcı aşırı yüklendiğinde (503 vb.) Orbit 2 ve 5 saniye sonra yeniden sorar, sonra modelin meşgul olduğunu açıkça söyler. |
+| **Sessiz güncelleme yok** | Asıl projenin yükleyicileri imzasız ve sessizce kurulduğu için güncelleme denetimi burada kapalıdır. Her sürümü kendiniz kurarsınız. |
+
+Gerekçeleriyle tam liste [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (bölüm 1.5) ve [parity spec](documentation/02-feature-parity-spec.md) (FK-01 – FK-09) içindedir.
+
 ## Kurulum
 
+### Windows 10 veya 11
+
 1. **[Orbit’i indirin](../../releases/latest/download/Orbit-RS-Setup.exe)** ve dosyayı açın. Dosya boyutu 5 MB’tan küçüktür.
-2. Yükleyici henüz dijital olarak imzalanmadığı için Windows “Windows bilgisayarınızı korudu” uyarısı gösterebilir. Dosyanın kaynağına güveniyorsanız **Ek bilgi** seçeneğine, ardından **Yine de çalıştır** düğmesine tıklayın.
+2. Yükleyici henüz dijital olarak imzalanmadığı için Windows “Windows bilgisayarınızı korudu” uyarısı gösterebilir. **Ek bilgi** seçeneğine, ardından **Yine de çalıştır** düğmesine tıklayın.
 3. Saatin yanındaki Orbit simgesine çift tıklayın. **Yapay zekâ sağlayıcısı** (AI provider) bölümünü açıp bir sağlayıcı seçin.
 
 | Sağlayıcı | Gerekenler | Ücret |
@@ -69,7 +92,11 @@ Ayrıca <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Özetle*
 | **Ollama** | Bilgisayarınızda Ollama kurulu olmalı. Anahtar gerekmez | Ücretsizdir, çevrimdışı çalışır |
 | **Özel** | LM Studio veya OpenRouter gibi OpenAI uyumlu bir sunucunun adresi | Sunucuya göre değişir |
 
-Orbit ücretsizdir ve hesap gerektirmez.
+Kurmak istemiyor musunuz? [Son sürümden](../../releases/latest) `Orbit-Portable-<sürüm>.zip` dosyasını indirin, istediğiniz bir klasöre açın ve `orbit.exe` dosyasını çalıştırın. Ayarlar, geçmiş ve anahtarlar yanındaki `data` klasöründe kalır.
+
+### Linux
+
+Ubuntu 22.04 veya üstü, Debian 12, Linux Mint 21 ve Fedora 40; diğer dağıtımlarda AppImage. [Son sürümden](../../releases/latest) x86_64 veya aarch64 için `.deb`, `.rpm`, AppImage ya da `.tar.gz` indirin. Bilgisayar denetimi X11 ve GNOME Wayland’da çalışır.
 
 ## Kısayollar
 
@@ -95,7 +122,9 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 | **Ekran metni ve ekran görüntüsü** | Bu işlemlerde görüntü gönderilmez. Orbit yazıları bilgisayarınızda okur. |
 | **Sesiniz** | Sesli komutlar varsayılan olarak kapalıdır. Kısayolu basılı tuttuğunuz süredeki ses, yazıya dökülmek üzere Google Gemini’ye gönderilir. |
 | **Bilgisayar denetimi** | Deneyseldir ve varsayılan olarak kapalıdır. Çalışırken Google Gemini’ye ekran görüntüleri gönderir. |
-| **İzleme** | Orbit sizi izlemez. Günde bir kez GitHub’da yeni sürüm olup olmadığını denetler. Bu özelliği kapatabilirsiniz. |
+| **Üzerinde çalıştığınız şey** | Varsayılan olarak kapalıdır. Share what I am working in açıksa öndeki uygulamanın adı ve pencere başlığı her istek ve sohbet mesajıyla yapay zekânıza gönderilir. |
+| **Sohbette ekranınız** | Yalnızca Show my screen ve ardından Send düğmesine bastığınızda. Görüntü seçtiğiniz yapay zekâya gönderilir. |
+| **İzleme** | Yok. Bu çatal güncelleme denetimi yapmaz. |
 
 <details>
 <summary>Diğer ayrıntılar</summary>
@@ -107,6 +136,25 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 - Bilgisayar denetimi parola alanlarına yazı yazmaz.
 
 </details>
+
+## Sürümler
+
+`main` dalına giren her kod değişikliği kendiliğinden yayımlanır: GitHub Actions testleri çalıştırır, Windows yükleyicisini, taşınabilir ZIP’i ve Linux paketlerini derler, sürümü yükseltir (1.0.12, sonra 1.0.13…), bunu `main` dalına kaydeder ve birleştirilen pull request listesi ile `SHA256SUMS` dosyasını içeren `v<sürüm>` etiketli bir sürüm yayımlar. Yalnızca belge değişiklikleri sürüm oluşturmaz.
+
+Bu çatal kendini güncellemez. Güncellemek için yeni sürümü eskisinin üzerine kurun veya taşınabilir klasördeki `orbit.exe` dosyasını değiştirin.
+
+## Kaynaktan derleme
+
+Rust (stable) gerekir. Windows’ta MSVC araç zincirini kullanın; Ubuntu veya Debian’da [CONTRIBUTING](CONTRIBUTING.md#set-up) içindeki kütüphaneleri kurun.
+
+```
+cd src
+cargo test --workspace
+cargo build --release -p orbit-app
+cargo build --release -p orbit-setup   # Windows yükleyicisi
+```
+
+Yükleyici `src/target/release/Orbit-RS-Setup.exe` konumunda oluşturulur. Taşınabilir ZIP için `orbit-app` derlendikten sonra deponun kök dizininde `python scripts/portable_zip.py` komutunu çalıştırın. Orbit’in nasıl çalıştığını [belgelerden](documentation/) öğrenebilirsiniz.
 
 ## Sık sorulan sorular
 
@@ -122,41 +170,30 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 <summary><b>Hangi dilleri destekliyor?</b></summary>
 <br>
 
-Orbit 111 dile çeviri yapar. Arayüz için İngilizce, Fransızca, İspanyolca, Almanca, Arapça, Farsça ve Türkçe seçenekleri bulunur. Türkçeyi seçmek için **Ayarlar → Genel → Arayüz dili** (Settings → General → Interface language) bölümünü açın.
+Orbit 111 dile çeviri yapar. Arayüz için İngilizce, Fransızca, İspanyolca, Almanca, Arapça, Farsça, Türkçe ve Basitleştirilmiş Çince seçenekleri bulunur. Türkçeyi seçmek için **Ayarlar → Genel → Arayüz dili** (Settings → General → Interface language) bölümünü açın.
 
 </details>
 
 <details>
-<summary><b>Kurulum yapmadan kullanabilir miyim?</b></summary>
+<summary><b>Gemini “The model is busy right now” diyor.</b></summary>
 <br>
 
-Evet. [Son sürümden](../../releases/latest) `Orbit-Portable` ZIP dosyasını indirin, istediğiniz bir klasöre açın ve `orbit.exe` dosyasını çalıştırın. Ayarlar, geçmiş ve anahtarlar yanındaki `data` klasöründe kalır.
+Model Google tarafında aşırı yüklü. Biraz bekleyin veya **Yapay zekâ sağlayıcısı** bölümünden başka bir model seçin.
 
 </details>
 
 <details>
-<summary><b>0.0.18 sürümünü kullanıyorum. Nasıl güncellerim?</b></summary>
+<summary><b>Asıl Orbit kurulu. Bu çatala geçebilir miyim?</b></summary>
 <br>
 
-Windows’ta **Uygulamalar ve özellikler** bölümünden Orbit’i kaldırıp yeni sürümü kurun. Daha yeni sürümler güncelleme çıktığında size haber verir.
+Evet. Eskisini kapatın ve bu çatalın yükleyicisini çalıştırın. İkisi aynı ayar klasörünü kullanır, anahtarlarınız ve ayarlarınız kalır.
 
 </details>
 
-<details>
-<summary><b>Orbit’i kendim nasıl derlerim?</b></summary>
-<br>
+## Katkı
 
-Windows 10 veya 11 ve Rust (MSVC) gerekir.
+Bir sorunla mı karşılaştınız veya bir fikriniz mi var? [GitHub’da bildirin](../../issues). Katkıda bulunmak için [CONTRIBUTING](CONTRIBUTING.md) sayfasına bakın (İngilizce). Pull request’ler GitHub Actions ile Windows ve Linux’ta denetlenir. Bir güvenlik sorunu mu buldunuz? [SECURITY](.github/SECURITY.md) sayfasındaki gibi gizlice bildirin. Herkes [davranış kurallarına](.github/CODE_OF_CONDUCT.md) uyar.
 
-```
-cd src
-cargo test --workspace
-cargo build --release -p orbit-app
-cargo build --release -p orbit-setup
-```
+## Emeği geçenler ve lisans
 
-Yükleyici `src/target/release/Orbit-RS-Setup.exe` konumunda oluşturulur. Taşınabilir ZIP arşivi için `orbit-app` derlendikten sonra deponun kök dizininde `python scripts/portable_zip.py` komutunu çalıştırın. Orbit’in nasıl çalıştığını [belgelerden](documentation/) öğrenebilirsiniz.
-
-</details>
-
-Bir sorunla mı karşılaştınız veya bir fikriniz mi var? [GitHub’da bildirin](../../issues). Katkıda bulunmak için [CONTRIBUTING](CONTRIBUTING.md) sayfasına bakın (İngilizce). Orbit, [MIT lisansı](LICENSE) altında yayımlanan açık kaynaklı bir projedir.
+Orbit’i [Yasine8710](https://github.com/Yasine8710/orbit) oluşturdu; bu çatalın bakımını [buihuynhhung](https://github.com/buihuynhhung) yapıyor. [MIT lisansı](LICENSE) altında açık kaynaktır.

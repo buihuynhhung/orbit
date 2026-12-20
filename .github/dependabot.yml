@@ -1,0 +1,25 @@
+# Keeps the GitHub Actions (pinned by commit) and the Rust crates up to date with one grouped pull request each a week.
+# Every merged update goes through CI and, like any code change on main, makes a new release (release.yml).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Updated"
+  - package-ecosystem: cargo
+    directory: /src
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      crates-minor:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "Updated"

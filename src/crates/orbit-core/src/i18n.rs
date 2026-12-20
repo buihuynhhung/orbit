@@ -267,8 +267,8 @@ mod tests {
             let t = table(l);
             // The update sentence has no translation in these four; only Linux words it (linux.json).
             let linux = cfg!(target_os = "linux") as usize;
-            assert_eq!(t.exact.len(), 374 + linux, "{:?}", l);
-            assert_eq!(t.patterns.len(), 30, "{:?}", l);
+            assert_eq!(t.exact.len(), 422 + linux, "{:?}", l);
+            assert_eq!(t.patterns.len(), 37, "{:?}", l);
         }
     }
 
@@ -276,8 +276,8 @@ mod tests {
     fn persian_table_covers_all_base_keys_and_extras() {
         let ar = table(UiLang::Ar);
         let fa = table(UiLang::Fa);
-        assert_eq!(fa.exact.len(), 394);
-        assert_eq!(fa.patterns.len(), 30);
+        assert_eq!(fa.exact.len(), 442);
+        assert_eq!(fa.patterns.len(), 37);
         for key in ar.exact.keys() {
             assert!(fa.exact.contains_key(key), "missing base key in fa: {key}");
         }
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(resolve_ui_lang("zh", "en-US"), lang);
         assert!(!lang.is_rtl());
         assert!(UI_LANGS.contains(&(lang.code(), "简体中文")));
-        assert_eq!(table(lang).exact.len(), 394);
+        assert_eq!(table(lang).exact.len(), 442);
         for key in table(UiLang::Fa).exact.keys() {
             assert!(table(lang).exact.contains_key(key), "missing zh key: {key}");
         }
@@ -323,6 +323,40 @@ mod tests {
             tr(lang, "Restart to install Orbit 1.2.3", &[]),
             "重启以安装 Orbit 1.2.3"
         );
+    }
+
+    #[test]
+    fn fork_strings_are_translated_in_every_language() {
+        // The companion, Share what I am working in, Show my screen and the busy-model message (FK-02 to FK-09).
+        for l in [
+            UiLang::Fr,
+            UiLang::Es,
+            UiLang::De,
+            UiLang::Ar,
+            UiLang::Fa,
+            UiLang::Tr,
+            UiLang::Zh,
+        ] {
+            for key in [
+                "Companion",
+                "Run commands without asking",
+                "Show my screen",
+                "Selected text",
+                "Typed. Check it, then press Enter.",
+            ] {
+                assert_ne!(tr(l, key, &[]), key, "{l:?}: {key}");
+            }
+            let typed = tr(l, "Type into Command Prompt", &[]);
+            assert!(
+                typed.contains("Command Prompt") && typed != "Type into Command Prompt",
+                "{l:?}"
+            );
+            let busy = tr(l, "The model is busy right now (503). Try again in a moment or pick another model in Settings.", &[]);
+            assert!(
+                busy.contains("503") && !busy.starts_with("The model"),
+                "{l:?}"
+            );
+        }
     }
 
     #[test]
