@@ -307,6 +307,10 @@
           <div class="ctl"><input id="autorun" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
         </div>
         <div class="row">
+          <span class="name" id="l-companionkey">Open the companion panel<small>Ask about the window you are in without the mouse. Press it again to close the panel</small></span>
+          <div class="ctl"><button id="companionShortcut" class="keys" type="button" aria-labelledby="l-companionkey"></button><button id="companion-reset" class="link" type="button">Reset</button></div>
+        </div>
+        <div class="row">
           <label class="name" for="seewindow">Let the companion see the window<small>When you ask in the companion's panel, send a picture of the window you are in, and the buttons and text Orbit can read in it, with the question, so it can answer about what is on screen. Never while a password box has focus. Off by default</small></label>
           <div class="ctl"><input id="seewindow" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
         </div>
@@ -801,6 +805,7 @@
     voiceShortcut: { el: $("voiceShortcut"), last: "", pending: "", rec: false },
     agentShortcut: { el: $("agentShortcut"), last: "", pending: "", rec: false },
     chatShortcut: { el: $("chatShortcut"), last: "", pending: "", rec: false },
+    companionShortcut: { el: $("companionShortcut"), last: "", pending: "", rec: false },
   };
   const cand = (k) => sc[k].pending || sc[k].last;
   const PRETTY = { Control: "Ctrl", Super: "Win", Up: "↑", Down: "↓", Left: "←", Right: "→" };
@@ -1270,6 +1275,7 @@
       voiceShortcut: cand("voiceShortcut"),
       agentShortcut: cand("agentShortcut"),
       chatShortcut: cand("chatShortcut"),
+      companionShortcut: cand("companionShortcut"),
       provider,
       model: $("model").value,
       customUrl: urlToSave(),
@@ -1568,6 +1574,7 @@
   bindCapture("voiceShortcut", "voice-reset");
   bindCapture("agentShortcut", "agent-reset");
   bindCapture("chatShortcut", "chat-reset");
+  bindCapture("companionShortcut", "companion-reset");
 
   // API key
   async function saveKey() {

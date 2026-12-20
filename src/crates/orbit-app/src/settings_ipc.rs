@@ -108,6 +108,16 @@ impl App {
         {
             return "The chat shortcut is unavailable (another app may use it).".into();
         }
+        if next.companion {
+            if !self
+                .bind_key("companion", &next.companion_shortcut, Target::Companion)
+                .is_empty()
+            {
+                return "The companion shortcut is unavailable (another app may use it).".into();
+            }
+        } else {
+            self.unbind_key("companion");
+        }
         self.apply_theme(next);
         self.sync_mouse_hook(next);
         let _ = self.proxy.send_event(Ev::VoiceEnable(next.voice_commands));

@@ -208,6 +208,8 @@ pub struct Settings {
     /// Fork (FK-10): each companion panel question carries a picture of the window the user is in. Off by default; turned
     /// on after a notice. Never with a password box in focus.
     pub companion_see_window: bool,
+    /// Fork (FK-10 step 5): opens the companion's panel over the app in front, without the mouse.
+    pub companion_shortcut: String,
 }
 
 impl Default for Settings {
@@ -261,6 +263,7 @@ impl Default for Settings {
             share_context: false,
             companion_auto_run: false,
             companion_see_window: false,
+            companion_shortcut: "Alt+Shift+Space".into(),
         }
     }
 }
@@ -270,6 +273,7 @@ const FALLBACK_TRANSLATE: &str = "Control+Alt+Shift+T";
 const FALLBACK_VOICE: &str = "Control+Alt+Shift+M";
 const FALLBACK_AGENT: &str = "Control+Alt+Shift+A";
 const FALLBACK_CHAT: &str = "Alt+Shift+Q";
+const FALLBACK_COMPANION: &str = "Control+Alt+Shift+Space";
 
 /// The key a shortcut moves to when its default is taken: by another of Orbit's own shortcuts (`migrate_settings`), or
 /// on Linux by the desktop (Ubuntu opens a terminal with Ctrl+Alt+T). `None` for the ring, which has no fallback.
@@ -280,6 +284,7 @@ pub fn fallback_shortcut(role: &str) -> Option<&'static str> {
         "voice" => FALLBACK_VOICE,
         "agent" => FALLBACK_AGENT,
         "chat" => FALLBACK_CHAT,
+        "companion" => FALLBACK_COMPANION,
         _ => return None,
     })
 }
@@ -757,6 +762,27 @@ pub fn validate_settings(input: &Value) -> Result<Settings, String> {
         return Err("That shortcut is used by the result popup.".into());
     }
 
+    let companion_sc = shortcut_field(o, "companionShortcut", &d.companion_shortcut);
+    if !is_accelerator(&companion_sc) {
+        return Err("Companion shortcut needs a modifier (Ctrl, Alt or Win) plus a key.".into());
+    }
+    let companion_n = normalize_accelerator(&companion_sc);
+    if [
+        &shortcut_norm,
+        &speak_n,
+        &translate_n,
+        &voice_n,
+        &agent_n,
+        &chat_n,
+    ]
+    .contains(&&companion_n)
+    {
+        return Err("The seven shortcuts must be different.".into());
+    }
+    if in_popup(&companion_n) {
+        return Err("That shortcut is used by the result popup.".into());
+    }
+
     let voice = str_trim(o.get("voice"));
     if len16(&voice) > 120 || voice.chars().any(|c| c <= '\u{1f}') {
         return Err("Voice name is invalid.".into());
@@ -957,6 +983,7 @@ pub fn validate_settings(input: &Value) -> Result<Settings, String> {
         share_context: flag("shareContext", d.share_context),
         companion_auto_run: flag("companionAutoRun", d.companion_auto_run),
         companion_see_window: flag("companionSeeWindow", d.companion_see_window),
+        companion_shortcut: companion_sc,
     })
 }
 
@@ -1030,6 +1057,7 @@ pub fn migrate_settings(file: &Value) -> Settings {
     let vo = [("voiceShortcut", FALLBACK_VOICE)];
     let ag = [("agentShortcut", FALLBACK_AGENT)];
     let ch = [("chatShortcut", FALLBACK_CHAT)];
+    let co = [("companionShortcut", FALLBACK_COMPANION)];
     let cat = |parts: &[&[(&'static str, &'static str)]]| -> Vec<(&'static str, &'static str)> {
         parts.iter().flat_map(|p| p.iter().copied()).collect()
     };
@@ -1045,7 +1073,16 @@ pub fn migrate_settings(file: &Value) -> Settings {
         cat(&[&sp, &tr, &vo]),
     ];
     for t in &base {
-        for extra in [cat(&[]), cat(&[&ch]), cat(&[&ag]), cat(&[&ag, &ch])] {
+        for extra in [
+            cat(&[]),
+            cat(&[&co]),
+            cat(&[&ch]),
+            cat(&[&ch, &co]),
+            cat(&[&ag]),
+            cat(&[&ag, &co]),
+            cat(&[&ag, &ch]),
+            cat(&[&ag, &ch, &co]),
+        ] {
             let mut cand = raw.clone();
             for (k, v) in t.iter().chain(extra.iter()) {
                 cand[*k] = Value::String((*v).into());
@@ -1075,6 +1112,7 @@ mod tests {
             ("voice", "voiceShortcut"),
             ("agent", "agentShortcut"),
             ("chat", "chatShortcut"),
+            ("companion", "companionShortcut"),
         ] {
             v[key] = json!(fallback_shortcut(role).unwrap());
             assert!(validate_settings(&v).is_ok(), "{role}");
@@ -1099,6 +1137,34 @@ mod tests {
         assert!(!validate_settings(&v).unwrap().companion_auto_run);
         v["companionAutoRun"] = json!(true);
         assert!(validate_settings(&v).unwrap().companion_auto_run);
+    }
+
+    #[test]
+    fn companion_shortcut_is_checked_like_the_others() {
+        assert_eq!(Settings::default().companion_shortcut, "Alt+Shift+Space");
+        let mut v = valid();
+        v["companionShortcut"] = json!("Control+Alt+Space");
+        assert_eq!(
+            validate_settings(&v).unwrap_err(),
+            "The seven shortcuts must be different."
+        );
+        v["companionShortcut"] = json!("K");
+        assert!(validate_settings(&v).is_err());
+        v["companionShortcut"] = json!("Control+Alt+K");
+        assert_eq!(
+            validate_settings(&v).unwrap().companion_shortcut,
+            "Control+Alt+K"
+        );
+        // A file from before has none: the default fills it. One that took the default key moves the new one aside.
+        let mut old = valid();
+        old.as_object_mut().unwrap().remove("companionShortcut");
+        assert_eq!(migrate_settings(&old).companion_shortcut, "Alt+Shift+Space");
+        old["chatShortcut"] = json!("Alt+Shift+Space");
+        let m = migrate_settings(&old);
+        assert_eq!(
+            (m.chat_shortcut.as_str(), m.companion_shortcut.as_str()),
+            ("Alt+Shift+Space", "Control+Alt+Shift+Space")
+        );
     }
 
     #[test]
