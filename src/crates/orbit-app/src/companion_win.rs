@@ -54,6 +54,20 @@ fn window_png(hwnd: isize, hide: &[(i32, i32, i32, i32)]) -> Option<String> {
         .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
 }
 
+/// FK-10: the buttons and text UI Automation reads in that window, as lines for the model. None when it reads too little
+/// (Linux, or an app that tells assistive programs nothing). Never saved or logged.
+fn window_words(shared: &pipeline::Shared, hwnd: isize) -> Option<String> {
+    let rect = sys::keys::window_rect(hwnd)?;
+    let items: Vec<orbit_core::companion::SeenItem> = shared
+        .capture
+        .uia
+        .window_text(hwnd, std::time::Duration::from_millis(2000))
+        .into_iter()
+        .map(|c| (c.kind, c.name, c.rect))
+        .collect();
+    orbit_core::companion::window_text(&items, rect)
+}
+
 /// The app the panel opened over.
 #[derive(Clone)]
 pub struct Target {
@@ -540,19 +554,33 @@ impl App {
                 self.companion_thinking(true);
                 self.rt.spawn(async move {
                     if let Some(hwnd) = see {
-                        let png = tokio::task::spawn_blocking(move || window_png(hwnd, &hide))
-                            .await
-                            .ok()
-                            .flatten();
-                        if let (Some(data), Some(last)) = (png, messages.last_mut()) {
-                            last.attachments
-                                .get_or_insert_with(Vec::new)
-                                .push(Attachment {
+                        let s = shared.clone();
+                        let (png, text) = tokio::task::spawn_blocking(move || {
+                            (window_png(hwnd, &hide), window_words(&s, hwnd))
+                        })
+                        .await
+                        .unwrap_or_default();
+                        if let Some(last) = messages.last_mut() {
+                            let mut files = vec![];
+                            if let Some(data) = png {
+                                files.push(Attachment {
                                     kind: AttachmentKind::Image,
                                     name: "window.png".into(),
                                     mime: "image/png".into(),
                                     data,
                                 });
+                            }
+                            if let Some(data) = text {
+                                files.push(Attachment {
+                                    kind: AttachmentKind::Text,
+                                    name: "window.txt".into(),
+                                    mime: "text/plain".into(),
+                                    data,
+                                });
+                            }
+                            if !files.is_empty() {
+                                last.attachments.get_or_insert_with(Vec::new).extend(files);
+                            }
                         }
                     }
                     pipeline::run_chat(shared, id, messages, ctx, ChatTo::Companion).await;

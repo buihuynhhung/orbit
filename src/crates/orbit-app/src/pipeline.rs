@@ -725,14 +725,11 @@ pub async fn run_chat(
     }
     if to == ChatTo::Companion {
         req.system = format!("{}\n\n{}", req.system, orbit_core::companion::TYPE_HINT);
-        // FK-10: the panel added the window's picture to this question.
+        // FK-10: the panel added the window's picture or text to this question.
         if messages
             .last()
             .and_then(|m| m.attachments.as_ref())
-            .is_some_and(|f| {
-                f.iter()
-                    .any(|a| a.kind == orbit_core::chat::AttachmentKind::Image)
-            })
+            .is_some_and(|f| f.iter().any(|a| a.name.starts_with("window.")))
         {
             req.system = format!("{}\n\n{}", req.system, orbit_core::companion::SEE_HINT);
         }
