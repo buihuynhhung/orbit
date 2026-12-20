@@ -70,6 +70,7 @@
     chatSend: (id, messages) => send("chat-send", id, messages),
     chatStop: () => send("chat-stop"),
     chatScreen: () => send("chat-screen"),
+    chatAct: (task) => send("chat-act", task),
     onChatAttach: on("chat-attach"),
     chatDictate: () => send("chat-dictate"),
     chatDictateStop: () => send("chat-dictate-stop"),

@@ -785,3 +785,93 @@ mod tests {
         );
     }
 }
+
+/// Fork: a typed or spoken task that only opens one app ("open Notepad", "mở Notepad") runs without the model: Start, the
+/// name, Enter. Anything longer ("open Notepad and type...") goes to the full computer-control loop. Returns the app name.
+pub fn quick_open(task: &str) -> Option<String> {
+    const VERBS: [&str; 9] = [
+        "open ",
+        "launch ",
+        "start ",
+        "run ",
+        "mở ",
+        "chạy ",
+        "bật ",
+        "khởi động ",
+        "mo ",
+    ];
+    const FILLER: [&str; 6] = [
+        "the app ",
+        "app ",
+        "ứng dụng ",
+        "phần mềm ",
+        "chương trình ",
+        "ung dung ",
+    ];
+    const MORE: [&str; 8] = [
+        " and ",
+        " then ",
+        " rồi ",
+        " và ",
+        " sau đó ",
+        ",",
+        ";",
+        "\n",
+    ];
+    let t = task.trim().trim_end_matches(['.', '!']).trim();
+    let lower = t.to_lowercase();
+    let verb = VERBS.iter().find(|v| lower.starts_with(*v))?;
+    if MORE.iter().any(|m| lower.contains(m)) {
+        return None;
+    }
+    // Same number of characters off the original, so the name keeps its casing.
+    let mut name: String = t.chars().skip(verb.chars().count()).collect();
+    if let Some(f) = FILLER.iter().find(|f| name.to_lowercase().starts_with(*f)) {
+        name = name.chars().skip(f.chars().count()).collect();
+    }
+    let name = name.trim().trim_matches('"').trim().to_string();
+    let words = name.split_whitespace().count();
+    if name.is_empty() || words > 4 || name.chars().count() > 40 {
+        return None;
+    }
+    if name
+        .chars()
+        .any(|c| c.is_control() || "<>|&^%$`".contains(c))
+    {
+        return None;
+    }
+    Some(name)
+}
+
+#[cfg(test)]
+mod quick_open_tests {
+    use super::quick_open;
+
+    #[test]
+    fn one_app_opens_directly() {
+        assert_eq!(quick_open("open Notepad").as_deref(), Some("Notepad"));
+        assert_eq!(quick_open("Mở Notepad").as_deref(), Some("Notepad"));
+        assert_eq!(
+            quick_open("mở ứng dụng Máy tính").as_deref(),
+            Some("Máy tính")
+        );
+        assert_eq!(
+            quick_open("chạy Visual Studio Code.").as_deref(),
+            Some("Visual Studio Code")
+        );
+        assert_eq!(quick_open("launch \"Spotify\"").as_deref(), Some("Spotify"));
+    }
+
+    #[test]
+    fn anything_more_goes_to_the_full_loop() {
+        assert_eq!(quick_open("open Notepad and type hello"), None);
+        assert_eq!(quick_open("mở Notepad rồi gõ xin chào"), None);
+        assert_eq!(
+            quick_open("open the settings page in chrome for wifi passwords now"),
+            None
+        );
+        assert_eq!(quick_open("write a mail"), None);
+        assert_eq!(quick_open("open "), None);
+        assert_eq!(quick_open("open calc & del"), None);
+    }
+}

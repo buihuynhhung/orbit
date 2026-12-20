@@ -60,6 +60,48 @@ impl App {
         self.agent.ctrl.is_some()
     }
 
+    /// Fork: a task typed in the chat (or the companion). Opening one app needs no model and no switch; anything more is the
+    /// full computer-control loop, which stays behind the Computer control switch and its plan approval.
+    pub(crate) fn run_task(&mut self, target: &EventLoopWindowTarget<Ev>, task: String) {
+        let task = task.trim().to_string();
+        if task.is_empty() {
+            return;
+        }
+        if let Some(name) = orbit_core::agent::quick_open(&task) {
+            if self.agent_busy() {
+                return self.start_agent(target, task); // says it is already running
+            }
+            println!("action=quick-open chars={}", name.chars().count()); // never the name
+            let shared = self.shared.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(250)); // the chat steps aside first
+                let err = open_app(&name);
+                if !err.is_empty() {
+                    shared.send(Ev::ShowPopup(
+                        Popup::Notice {
+                            action: "Computer control".into(),
+                            message: format!("Could not open {name}: {err}"),
+                        },
+                        None,
+                    ));
+                }
+            });
+            return;
+        }
+        if !self.shared.store.load_settings().agent_control {
+            return self.show_popup(
+                target,
+                Popup::Notice {
+                    action: "Computer control".into(),
+                    message: "Opening one app works now. For longer tasks, turn on Computer control in Settings, under Voice."
+                        .into(),
+                },
+                None,
+            );
+        }
+        self.start_agent(target, task);
+    }
+
     /// Runs one spoken task.
     pub(crate) fn start_agent(&mut self, target: &EventLoopWindowTarget<Ev>, task: String) {
         if self.agent_busy() {

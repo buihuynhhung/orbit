@@ -78,7 +78,7 @@
     background: var(--panel); color: var(--ink); font: 400 15px/1.5 var(--font); box-shadow: inset 0 0 0 1px var(--edge); unicode-bidi: plaintext; text-align: start;
   }
   textarea::placeholder { color: var(--ink-2); }
-  #send, #stop { height: 44px; padding: 0 20px; }
+  #send, #stop, #act { height: 44px; padding: 0 20px; }
   .round { width: 44px; height: 44px; padding: 0; justify-content: center; flex: none; }
   .round svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   #mic.rec { background: var(--danger); color: #fff; box-shadow: 0 0 0 calc(var(--lvl, 0) * 10px) color-mix(in srgb, var(--danger) 30%, transparent); transition: box-shadow 80ms linear; }
@@ -123,6 +123,7 @@
     <button id="screen" class="round" type="button" title="Show my screen" aria-label="Show my screen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
     <textarea id="input" rows="1" maxlength="20000" placeholder="Message Orbit" aria-label="Message"></textarea>
     <button id="mic" class="round" type="button" title="Speak" aria-label="Speak"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <button id="act" type="button" title="Do it on my computer (open an app, or a longer task with Computer control on)">Do it</button>
     <button id="send" class="primary" type="submit">Send</button>
     <button id="stop" type="button" hidden>Stop</button>
   </form>
@@ -393,6 +394,14 @@
   $("attach").onclick = () => $("pick").click();
   // Fork: a picture of the screen the chat was on, added like an attached image (removable before sending).
   $("screen").onclick = () => { note(""); window.orbit.chatScreen(); };
+  // Fork: the typed text is a task for the computer (open an app, or computer control), not a chat message.
+  $("act").onclick = () => {
+    const task = input.value.trim();
+    if (!task) return note("Type what to do, for example: open Notepad");
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+    window.orbit.chatAct(task);
+  };
   window.orbit.onChatAttach((f) => {
     if (!f || f.error) return note((f && f.error) || "Could not capture the screen.");
     if (pending.length >= LIMIT.files) return note("You can attach up to 5 files.");

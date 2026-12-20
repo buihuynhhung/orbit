@@ -1700,6 +1700,14 @@ impl App {
         let a = &msg["a"];
         match ch {
             "chat-screen" => self.chat_screen(),
+            "chat-act" => {
+                // Fork: the chat's Do it button. The chat steps aside so the task works on the app behind it.
+                let task = a[0].as_str().unwrap_or("").to_string();
+                if let Some(c) = self.chat.as_ref() {
+                    c.hide();
+                }
+                self.run_task(target, task);
+            }
             "chat-info" => {
                 if let (Some(id), Some(c)) = (msg["id"].as_u64(), self.chat.as_ref()) {
                     c.resolve(id, &pipeline::chat_info(&self.shared.store));
