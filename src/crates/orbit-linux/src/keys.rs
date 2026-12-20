@@ -268,6 +268,25 @@ pub fn restore_foreground(window: isize) {
     let _ = x.conn.flush();
 }
 
+/// Fork (FK-10): where a window is on the screen (left, top, right, bottom), as `orbit_win::keys::window_rect`. None
+/// without X11 (Wayland hides other windows' places) or when the window is gone or unmapped.
+pub fn window_rect(window: isize) -> Option<(i32, i32, i32, i32)> {
+    let (x, w) = (x()?, u32::try_from(window).ok().filter(|w| *w != 0)?);
+    let attrs = x.conn.get_window_attributes(w).ok()?.reply().ok()?;
+    if attrs.map_state != x11rb::protocol::xproto::MapState::VIEWABLE {
+        return None;
+    }
+    let g = x.conn.get_geometry(w).ok()?.reply().ok()?;
+    let at = x
+        .conn
+        .translate_coordinates(w, x.root, 0, 0)
+        .ok()?
+        .reply()
+        .ok()?;
+    let (l, t) = (at.dst_x as i32, at.dst_y as i32);
+    (g.width > 0 && g.height > 0).then_some((l, t, l + g.width as i32, t + g.height as i32))
+}
+
 /// Whether Orbit's own window is in front. Used only by the floating selection button, which is Windows only.
 pub fn foreground_is_self() -> bool {
     false

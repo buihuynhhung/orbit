@@ -31,7 +31,7 @@
     companionPanelClose: () => send("companion-panel-close"),
     companionPanelSize: (h) => send("companion-panel-size", h),
     companionType: () => send("companion-type"),
-    companionAsk: (id, messages) => send("companion-ask", id, messages),
+    companionAsk: (id, messages, see) => send("companion-ask", id, messages, see),
     companionStop: () => send("companion-stop"),
     companionCopy: (text) => send("companion-copy", text),
     companionContinue: (messages) => send("companion-continue", messages),
@@ -302,7 +302,16 @@
     let history = [];
     let live = null;
     let turn = 0;
-    let target = null; // the app the panel opened over: { app, blocked }
+    let target = null; // the app the panel opened over: { app, blocked, browser, see }
+    // FK-10: with "Let the companion see the window" on, each question carries a picture of that window. The chip says so;
+    // its × keeps the picture back until the panel opens again.
+    let seeOff = false;
+    const seeChip = document.getElementById("p-see");
+    const seeOn = () => !!(target && target.see) && !seeOff;
+    const syncSee = () => {
+      seeChip.hidden = !seeOn();
+      if (target) document.getElementById("p-see-t").textContent = "Looking at " + target.app;
+    };
     let typeBtn = null;
     // A command in an answer gets a button that types it into that app (never with Enter: the user checks it and runs it).
     // With "Run commands without asking" on, Rust runs it at once (`auto`) and the row says so; a risky one waits (`held`).
@@ -431,7 +440,7 @@
       syncEmpty();
       measure();
       toBottom();
-      window.orbit.companionAsk(live.id, history);
+      window.orbit.companionAsk(live.id, history, seeOn());
     };
     const undo = () => {
       if (!live) return;
@@ -450,6 +459,11 @@
         e.preventDefault();
         window.orbit.companionPanelClose();
       }
+    });
+    document.getElementById("p-see-x").addEventListener("click", () => {
+      seeOff = true;
+      syncSee();
+      measure();
     });
     document.getElementById("p-stop").addEventListener("click", () => window.orbit.companionStop());
     document.getElementById("p-close").addEventListener("click", () => window.orbit.companionPanelClose());
@@ -547,7 +561,11 @@
         bubble.classList.toggle("below", !!l.below);
         panel.classList.toggle("below", !!l.below);
       }
-      if (p.target !== undefined) target = p.target;
+      if (p.target !== undefined) {
+        target = p.target;
+        seeOff = false;
+        syncSee();
+      }
       if (p.panel !== undefined) {
         const was = panelOpen;
         panelOpen = !!p.panel;

@@ -725,6 +725,17 @@ pub async fn run_chat(
     }
     if to == ChatTo::Companion {
         req.system = format!("{}\n\n{}", req.system, orbit_core::companion::TYPE_HINT);
+        // FK-10: the panel added the window's picture to this question.
+        if messages
+            .last()
+            .and_then(|m| m.attachments.as_ref())
+            .is_some_and(|f| {
+                f.iter()
+                    .any(|a| a.kind == orbit_core::chat::AttachmentKind::Image)
+            })
+        {
+            req.system = format!("{}\n\n{}", req.system, orbit_core::companion::SEE_HINT);
+        }
     }
     let (s2, c2) = (shared.clone(), ctrl.clone());
     let mut on_partial = move |so_far: &str| {

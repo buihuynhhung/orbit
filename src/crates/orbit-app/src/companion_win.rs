@@ -3,12 +3,15 @@
 use crate::overlay::{Overlay, Win};
 use crate::pipeline::{self, ChatTo};
 use crate::{clipboard, context_now, platform, sys, App, Ev, RingSource};
+use orbit_core::chat::{Attachment, AttachmentKind};
 use orbit_core::companion::{
     app_label, command_to_type, frame, is_browser, link_to_open, panel_height, place,
     risky_command, valid_command, valid_image, valid_link, valid_saying, Rect, AUTO, BUBBLE_H,
-    BUBBLE_W, PANEL_MAX_MESSAGES, PANEL_W,
+    BUBBLE_W, PANEL_MAX_MESSAGES, PANEL_W, SEE_MAX_SIDE,
 };
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use tao::event_loop::EventLoopWindowTarget;
 
 const HTML: &str = include_str!("../../../ui/companion/companion.html");
@@ -35,6 +38,20 @@ pub struct CompanionState {
     pub ctx: Option<String>,
     /// That app's window, for a command or a link from the panel.
     pub target: Option<Target>,
+    /// FK-10: no password box had focus in that window when the panel opened, so its picture may go with a question.
+    /// False until checked, and while unknown.
+    pub see_ok: Arc<AtomicBool>,
+}
+
+/// FK-10: the picture of the window the panel opened over, as base64 PNG for the model. Orbit's own windows (`hide`) are
+/// painted grey. Never saved or logged.
+fn window_png(hwnd: isize, hide: &[(i32, i32, i32, i32)]) -> Option<String> {
+    use base64::Engine;
+    let shots = sys::shots::capture_all();
+    let shot =
+        orbit_core::shot::window_shot(&shots, sys::keys::window_rect(hwnd), hide, SEE_MAX_SIDE)?;
+    shot.to_png()
+        .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
 }
 
 /// The app the panel opened over.
@@ -369,11 +386,22 @@ impl App {
                     browser: is_browser(&exe),
                 })
         };
-        let target = self
-            .companion
-            .target
-            .as_ref()
-            .map(|t| json!({"app": t.app, "blocked": t.blocked, "browser": t.browser}));
+        // FK-10: the window's picture goes with a question only if no password box has focus there. UI Automation can
+        // take a moment, so it is asked off this thread; until it answers, nothing is sent.
+        let see = self.shared.store.load_settings().companion_see_window
+            && self.companion.target.is_some();
+        let ok = Arc::new(AtomicBool::new(false));
+        self.companion.see_ok = ok.clone();
+        if see {
+            let shared = self.shared.clone();
+            self.rt.spawn_blocking(move || {
+                ok.store(!shared.capture.uia.password_focused(), Ordering::SeqCst);
+            });
+        }
+        let target =
+            self.companion.target.as_ref().map(
+                |t| json!({"app": t.app, "blocked": t.blocked, "browser": t.browser, "see": see}),
+            );
         self.companion.saying = None;
         self.companion.panel = Some(orbit_core::companion::PANEL_MIN_H);
         if let Some(w) = self.companion.win.as_mut() {
@@ -490,17 +518,45 @@ impl App {
                     );
                 }
             }
-            Some(messages) => {
+            Some(mut messages) => {
                 let shared = self.shared.clone();
                 let ctx = self.companion.ctx.clone();
+                // FK-10: the page's chip says the window goes with the question (the user can take it off).
+                let see = (a[2].as_bool() == Some(true)
+                    && self.shared.store.load_settings().companion_see_window
+                    && self.companion.see_ok.load(Ordering::SeqCst))
+                .then(|| self.companion.target.as_ref().map(|t| t.hwnd))
+                .flatten();
+                let hide: Vec<(i32, i32, i32, i32)> = self
+                    .companion
+                    .win
+                    .as_ref()
+                    .map(|w| {
+                        let (x, y, w, h) = w.bounds();
+                        (x, y, x + w as i32, y + h as i32)
+                    })
+                    .into_iter()
+                    .collect();
                 self.companion_thinking(true);
-                self.rt.spawn(pipeline::run_chat(
-                    shared,
-                    id,
-                    messages,
-                    ctx,
-                    ChatTo::Companion,
-                ));
+                self.rt.spawn(async move {
+                    if let Some(hwnd) = see {
+                        let png = tokio::task::spawn_blocking(move || window_png(hwnd, &hide))
+                            .await
+                            .ok()
+                            .flatten();
+                        if let (Some(data), Some(last)) = (png, messages.last_mut()) {
+                            last.attachments
+                                .get_or_insert_with(Vec::new)
+                                .push(Attachment {
+                                    kind: AttachmentKind::Image,
+                                    name: "window.png".into(),
+                                    mime: "image/png".into(),
+                                    data,
+                                });
+                        }
+                    }
+                    pipeline::run_chat(shared, id, messages, ctx, ChatTo::Companion).await;
+                });
             }
         }
     }
