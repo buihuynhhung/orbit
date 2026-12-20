@@ -8,6 +8,9 @@ bin=$(realpath "$1"); out=$(realpath -m "$2")
 repo=$(cd "$(dirname "$0")/.." && pwd)
 version=$(tr -d '\r' < "$repo/src/crates/orbit-app/Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
 name=orbit-rs
+# The repository the packages link to and AppImage updates come from: this one on GitHub Actions, upstream otherwise.
+repo_slug=${GITHUB_REPOSITORY:-Yasine8710/orbit}
+owner=${repo_slug%%/*}; project=${repo_slug#*/}
 # The machine's arch, so run this where the binary was built: x86_64 or aarch64 (Raspberry Pi, #82).
 arch=$(uname -m)
 case $arch in
@@ -36,13 +39,13 @@ cat > "$deb/DEBIAN/control" <<EOF
 Package: $name
 Version: $version
 Architecture: $debarch
-Maintainer: Orbit <https://github.com/Yasine8710/orbit/issues>
+Maintainer: Orbit <https://github.com/$repo_slug/issues>
 Installed-Size: $kb
 Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1
 Recommends: tesseract-ocr, speech-dispatcher, gnome-shell-extension-appindicator | plasma-workspace
 Section: utils
 Priority: optional
-Homepage: https://github.com/Yasine8710/orbit
+Homepage: https://github.com/$repo_slug
 Description: AI at your cursor
  Select text in any app, press a shortcut and pick an action from a ring at
  your cursor: translate, explain, rewrite, summarize and more.
@@ -57,7 +60,7 @@ Version: $version
 Release: 1
 Summary: AI at your cursor
 License: MIT
-URL: https://github.com/Yasine8710/orbit
+URL: https://github.com/$repo_slug
 Requires: webkit2gtk4.1, gtk3, libayatana-appindicator-gtk3
 Recommends: tesseract, speech-dispatcher
 AutoReqProv: no
@@ -81,12 +84,12 @@ curl -sSfL -o "$tool" https://github.com/AppImage/appimagetool/releases/download
 echo "$toolsum  $tool" | sha256sum -c --quiet
 chmod +x "$tool"
 app=$work/Orbit.AppDir; cp -a "$root" "$app"
-{ cat "$repo/data/linux/$name.desktop"; printf 'X-AppImage-Name=Orbit\nX-AppImage-Version=%s\nX-AppImage-Arch=%s\nX-AppImage-Homepage=https://github.com/Yasine8710/orbit\nX-AppImage-UpdateURL=https://github.com/Yasine8710/orbit\n' "$version" "$arch"; } > "$app/$name.desktop"
+{ cat "$repo/data/linux/$name.desktop"; printf 'X-AppImage-Name=Orbit\nX-AppImage-Version=%s\nX-AppImage-Arch=%s\nX-AppImage-Homepage=https://github.com/%s\nX-AppImage-UpdateURL=https://github.com/%s\n' "$version" "$arch" "$repo_slug" "$repo_slug"; } > "$app/$name.desktop"
 cp "$root/usr/share/icons/hicolor/256x256/apps/$name.png" "$app/$name.png"
 printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/%s" "$@"\n' "$name" > "$app/AppRun"; chmod +x "$app/AppRun"
 # Update information for AppImageUpdate and AppImage managers (#79). latest-all: the Linux beta is a pre-release,
 # and plain `latest` skips pre-releases. appimagetool writes the .zsync next to the AppImage; upload both.
-update="gh-releases-zsync|Yasine8710|orbit|latest-all|Orbit-*-$arch.AppImage.zsync"
+update="gh-releases-zsync|$owner|$project|latest-all|Orbit-*-$arch.AppImage.zsync"
 (cd "$out" && ARCH=$arch "$tool" --appimage-extract-and-run --no-appstream -u "$update" "$app" "Orbit-$version-$arch.AppImage" >/dev/null 2>&1)
 test -s "$out/Orbit-$version-$arch.AppImage.zsync"
 
