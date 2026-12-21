@@ -7,7 +7,7 @@
 
 <h1 align="center">Orbit Companion</h1>
 
-<p align="center">Developed from <a href="https://github.com/Yasine8710/orbit">Orbit by Yasine8710</a>. Website and user guide: <a href="https://orbit-companion-lime.vercel.app/en/">orbit-companion-lime.vercel.app</a>.</p>
+<p align="center">Developed from <a href="https://github.com/Yasine8710/orbit">Orbit by Yasine8710</a>. Website and user guide: <a href="https://orbitcompanion.vercel.app/en/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
   <a href="../../releases/latest/download/Orbit-Companion-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Download Orbit Companion for Windows"></picture></a>
@@ -29,7 +29,7 @@
 
 Select it where it is, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> and pick what you want. The answer opens next to your pointer. Orbit Companion, Orbit for short, works in your browser, your email, your documents, almost anywhere you can select text. It is a small native app written in Rust, free, with no account, and it talks to the AI you choose: Gemini, OpenAI, Anthropic, Ollama on your own PC, or any OpenAI-compatible server.
 
-<a href="https://orbit-companion-lime.vercel.app/en/#orbit"><img src="media/orbit-demo.gif" width="100%" alt="Orbit in use: text is selected, the ring opens and the answer appears beside it"></a>
+<a href="https://orbitcompanion.vercel.app/en/#orbit"><img src="media/orbit-demo.gif" width="100%" alt="Orbit in use: text is selected, the ring opens and the answer appears beside it"></a>
 
 > [!NOTE]
 > Orbit Companion is developed from [Orbit by Yasine8710](https://github.com/Yasine8710/orbit), as a fork of that repository. It keeps every upstream feature and adds a desktop companion that can see the window you ask about, screen sharing in the chat and a few safety changes, listed under [What this fork adds](#what-this-fork-adds). Installers here are built by GitHub Actions from this code.

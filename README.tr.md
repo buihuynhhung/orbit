@@ -25,7 +25,7 @@
 
 Metni olduğu yerde seçin, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> tuşlarına basın ve istediğiniz işlemi seçin. Yanıt imlecinizin yanında açılır. Orbit tarayıcınızda, e-postalarınızda, belgelerinizde ve metin seçebildiğiniz hemen her yerde çalışır. Rust ile yazılmış küçük, yerel bir uygulamadır; ücretsizdir, hesap gerektirmez ve seçtiğiniz yapay zekâyla çalışır: Gemini, OpenAI, Anthropic, kendi bilgisayarınızda Ollama veya OpenAI uyumlu herhangi bir sunucu.
 
-<a href="https://orbit-companion-lime.vercel.app/en/#orbit"><img src="media/orbit-demo.gif" width="100%" alt="Orbit’te metin seçiliyor, halka açılıyor ve yanıt yanında beliriyor"></a>
+<a href="https://orbitcompanion.vercel.app/en/#orbit"><img src="media/orbit-demo.gif" width="100%" alt="Orbit’te metin seçiliyor, halka açılıyor ve yanıt yanında beliriyor"></a>
 
 > [!NOTE]
 > Bu depo [Yasine8710/orbit](https://github.com/Yasine8710/orbit) projesinin bir çatalıdır (fork). Asıl projedeki tüm özellikleri korur; masaüstü arkadaşı, sohbette ekran paylaşımı ve birkaç güvenlik değişikliği ekler ([Bu çatalın ekledikleri](#bu-çatalın-ekledikleri)). Buradaki yükleyiciler bu koddan GitHub Actions ile derlenir.
