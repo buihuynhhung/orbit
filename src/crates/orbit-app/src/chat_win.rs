@@ -30,7 +30,7 @@ impl ChatWin {
         ui_lang: orbit_core::i18n::UiLang,
     ) -> ChatWin {
         let window = crate::platform::with_app_icon(WindowBuilder::new())
-            .with_title(orbit_core::i18n::tr(ui_lang, "Orbit chat", &[]))
+            .with_title(orbit_core::i18n::tr(ui_lang, "Orbit Companion chat", &[]))
             .with_inner_size(LogicalSize::new(MAX_W, MAX_H))
             .with_min_inner_size(LogicalSize::new(MIN_W, MIN_H))
             .with_visible(false)

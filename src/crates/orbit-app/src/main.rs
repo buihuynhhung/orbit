@@ -1832,7 +1832,7 @@ impl App {
         self.tray_settings
             .set_text(orbit_core::i18n::tr(next, "Settings...", &[]));
         self.tray_quit
-            .set_text(orbit_core::i18n::tr(next, "Quit Orbit", &[]));
+            .set_text(orbit_core::i18n::tr(next, "Quit Orbit Companion", &[]));
         let enabled = self.shared.store.load_settings().companion;
         self.refresh_tray_companion_text(enabled);
         self.ring_hide();
@@ -2036,9 +2036,9 @@ fn main() {
     #[cfg(windows)]
     if wry::webview_version().is_err() {
         if sys::dialog::ask_yes_no(
-            "Orbit",
-            "Orbit needs the Microsoft WebView2 runtime, which is missing on this PC.",
-            "Open Microsoft's download page? Start Orbit again once it is installed.",
+            "Orbit Companion",
+            "Orbit Companion needs the Microsoft WebView2 runtime, which is missing on this PC.",
+            "Open Microsoft's download page? Start Orbit Companion again once it is installed.",
         ) {
             sys::shell::open_url("https://developer.microsoft.com/microsoft-edge/webview2/");
         }
@@ -2075,7 +2075,7 @@ fn main() {
         None,
     );
     let quit = tray_icon::menu::MenuItem::new(
-        orbit_core::i18n::tr(ui_lang, "Quit Orbit", &[]),
+        orbit_core::i18n::tr(ui_lang, "Quit Orbit Companion", &[]),
         true,
         None,
     );
@@ -2109,7 +2109,7 @@ fn main() {
     let companion_id = companion_item.id().clone();
     let tutorial_id = tutorial_item.id().clone();
     let tray = tray_icon::TrayIconBuilder::new()
-        .with_tooltip("Orbit")
+        .with_tooltip("Orbit Companion")
         .with_icon(tray_icon())
         .with_menu(Box::new(menu))
         .build()

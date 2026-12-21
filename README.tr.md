@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest/download/Orbit-RS-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Orbit’i Windows için indirin"></picture></a>
+  <a href="../../releases/latest/download/Orbit-Companion-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Orbit’i Windows için indirin"></picture></a>
 </p>
 
 <p align="center">
@@ -84,7 +84,7 @@ Gerekçeleriyle tam liste [documentation/01-vision-and-scope.md](documentation/0
 
 ### Windows 10 veya 11
 
-1. **[Orbit’i indirin](../../releases/latest/download/Orbit-RS-Setup.exe)** ve dosyayı açın. Dosya boyutu 5 MB’tan küçüktür.
+1. **[Orbit Companion’ı indirin](../../releases/latest/download/Orbit-Companion-Setup.exe)** ve dosyayı açın. Dosya boyutu 5 MB’tan küçüktür.
 2. Yükleyici henüz dijital olarak imzalanmadığı için Windows “Windows bilgisayarınızı korudu” uyarısı gösterebilir. **Ek bilgi** seçeneğine, ardından **Yine de çalıştır** düğmesine tıklayın.
 3. Saatin yanındaki Orbit simgesine çift tıklayın. **Yapay zekâ sağlayıcısı** (AI provider) bölümünü açıp bir sağlayıcı seçin.
 
@@ -94,7 +94,7 @@ Gerekçeleriyle tam liste [documentation/01-vision-and-scope.md](documentation/0
 | **Ollama** | Bilgisayarınızda Ollama kurulu olmalı. Anahtar gerekmez | Ücretsizdir, çevrimdışı çalışır |
 | **Özel** | LM Studio veya OpenRouter gibi OpenAI uyumlu bir sunucunun adresi | Sunucuya göre değişir |
 
-Kurmak istemiyor musunuz? [Son sürümden](../../releases/latest) `Orbit-Portable-<sürüm>.zip` dosyasını indirin, istediğiniz bir klasöre açın ve `orbit.exe` dosyasını çalıştırın. Ayarlar, geçmiş ve anahtarlar yanındaki `data` klasöründe kalır.
+Kurmak istemiyor musunuz? [Son sürümden](../../releases/latest) `Orbit-Companion-Portable-<sürüm>.zip` dosyasını indirin, istediğiniz bir klasöre açın ve `orbit.exe` dosyasını çalıştırın. Ayarlar, geçmiş ve anahtarlar yanındaki `data` klasöründe kalır.
 
 ### Linux
 
@@ -156,7 +156,7 @@ cargo build --release -p orbit-app
 cargo build --release -p orbit-setup   # Windows yükleyicisi
 ```
 
-Yükleyici `src/target/release/Orbit-RS-Setup.exe` konumunda oluşturulur. Taşınabilir ZIP için `orbit-app` derlendikten sonra deponun kök dizininde `python scripts/portable_zip.py` komutunu çalıştırın. Orbit’in nasıl çalıştığını [belgelerden](documentation/) öğrenebilirsiniz.
+Yükleyici `src/target/release/Orbit-Companion-Setup.exe` konumunda oluşturulur. Taşınabilir ZIP için `orbit-app` derlendikten sonra deponun kök dizininde `python scripts/portable_zip.py` komutunu çalıştırın. Orbit’in nasıl çalıştığını [belgelerden](documentation/) öğrenebilirsiniz.
 
 ## Sık sorulan sorular
 

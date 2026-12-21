@@ -38,7 +38,11 @@ impl SettingsWin {
         // Orbit's own no-Mica branch is used instead: a solid ground that follows the theme.
         let mica = false;
         let window = crate::platform::with_app_icon(WindowBuilder::new())
-            .with_title(orbit_core::i18n::tr(ui_lang, "Orbit settings", &[]))
+            .with_title(orbit_core::i18n::tr(
+                ui_lang,
+                "Orbit Companion settings",
+                &[],
+            ))
             .with_inner_size(LogicalSize::new(W, H))
             .with_resizable(false)
             .with_minimizable(false)

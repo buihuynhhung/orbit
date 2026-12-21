@@ -10,5 +10,5 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("Orbit-RS-Setup is the Windows installer; on Linux install the AppImage or the .deb package.");
+    eprintln!("Orbit-Companion-Setup is the Windows installer; on Linux install the AppImage or the .deb package.");
 }

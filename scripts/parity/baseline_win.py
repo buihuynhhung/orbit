@@ -19,7 +19,7 @@ PORT = 18081
 VK = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10, "space": 0x20, "esc": 0x1B, "tab": 0x09, "down": 0x28,
       "right": 0x27, "1": 0x31, "9": 0x39, "q": 0x51}
 TARGET_TITLE = "orbit-parity-target"
-SETTINGS_TITLE = "Orbit settings"
+SETTINGS_TITLE = "Orbit Companion settings"
 EXE_NAME = "orbit.exe"
 TARGET = r'''
 import tkinter as tk
@@ -195,7 +195,7 @@ def shoot(exe, p, env, d, style):
             key("1"); time.sleep(2.0); grab(p.pid, d / "card.png")
             close_all(p.pid)
             key("alt", "q"); wait(lambda: windows(p.pid)); time.sleep(1.0)
-            grab(p.pid, d / "chat.png", "Orbit chat"); key("alt", "q"); time.sleep(0.5)
+            grab(p.pid, d / "chat.png", "Orbit Companion chat"); key("alt", "q"); time.sleep(0.5)
             subprocess.Popen([exe], env=env).wait(10)  # second launch opens Settings
             show_settings(); key("tab")
             for i in range(6):

@@ -39,7 +39,7 @@ cat > "$deb/DEBIAN/control" <<EOF
 Package: $name
 Version: $version
 Architecture: $debarch
-Maintainer: Orbit <https://github.com/$repo_slug/issues>
+Maintainer: Orbit Companion <https://github.com/$repo_slug/issues>
 Installed-Size: $kb
 Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1
 Recommends: tesseract-ocr, speech-dispatcher, gnome-shell-extension-appindicator | plasma-workspace
@@ -83,15 +83,15 @@ tool=$work/appimagetool
 curl -sSfL -o "$tool" https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$arch.AppImage
 echo "$toolsum  $tool" | sha256sum -c --quiet
 chmod +x "$tool"
-app=$work/Orbit.AppDir; cp -a "$root" "$app"
-{ cat "$repo/data/linux/$name.desktop"; printf 'X-AppImage-Name=Orbit\nX-AppImage-Version=%s\nX-AppImage-Arch=%s\nX-AppImage-Homepage=https://github.com/%s\nX-AppImage-UpdateURL=https://github.com/%s\n' "$version" "$arch" "$repo_slug" "$repo_slug"; } > "$app/$name.desktop"
+app=$work/OrbitCompanion.AppDir; cp -a "$root" "$app"
+{ cat "$repo/data/linux/$name.desktop"; printf 'X-AppImage-Name=Orbit Companion\nX-AppImage-Version=%s\nX-AppImage-Arch=%s\nX-AppImage-Homepage=https://github.com/%s\nX-AppImage-UpdateURL=https://github.com/%s\n' "$version" "$arch" "$repo_slug" "$repo_slug"; } > "$app/$name.desktop"
 cp "$root/usr/share/icons/hicolor/256x256/apps/$name.png" "$app/$name.png"
 printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/%s" "$@"\n' "$name" > "$app/AppRun"; chmod +x "$app/AppRun"
 # Update information for AppImageUpdate and AppImage managers (#79). latest-all: the Linux beta is a pre-release,
 # and plain `latest` skips pre-releases. appimagetool writes the .zsync next to the AppImage; upload both.
-update="gh-releases-zsync|$owner|$project|latest-all|Orbit-*-$arch.AppImage.zsync"
-(cd "$out" && ARCH=$arch "$tool" --appimage-extract-and-run --no-appstream -u "$update" "$app" "Orbit-$version-$arch.AppImage" >/dev/null 2>&1)
-test -s "$out/Orbit-$version-$arch.AppImage.zsync"
+update="gh-releases-zsync|$owner|$project|latest-all|Orbit-Companion-*-$arch.AppImage.zsync"
+(cd "$out" && ARCH=$arch "$tool" --appimage-extract-and-run --no-appstream -u "$update" "$app" "Orbit-Companion-$version-$arch.AppImage" >/dev/null 2>&1)
+test -s "$out/Orbit-Companion-$version-$arch.AppImage.zsync"
 
 # .tar.gz
 tgz=$work/$name-$version-$arch; mkdir -p "$tgz"; cp -a "$root/usr" "$tgz/"

@@ -94,7 +94,7 @@ pub fn bind(id: u32, mods: u16, keysym: u32) -> Result<(), String> {
         gio::glib::shell_quote(&exe).to_string_lossy()
     );
     for (k, v) in [
-        ("name", "Orbit"),
+        ("name", "Orbit Companion"),
         ("command", &command),
         ("binding", &accel),
     ] {

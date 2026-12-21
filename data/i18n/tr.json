@@ -867,8 +867,8 @@
    "Sesli okumayı durdur"
   ],
   [
-   "Quit Orbit",
-   "Orbit’ten çık"
+   "Quit Orbit Companion",
+   "Orbit Companion’dan çık"
   ],
   [
    "Welcome to Orbit",
@@ -1163,8 +1163,8 @@
    "Orbit bildirim alanında çalışır"
   ],
   [
-   "Orbit runs quietly in the background. Double-click its icon in the tray to open Settings, or right-click it for the menu: Open chat, Show tutorial, Quit Orbit and more. It checks for updates by itself and asks before restarting.",
-   "Orbit arka planda sessizce çalışır. Ayarlar’ı açmak için bildirim alanındaki simgesine çift tıklayın. Sohbeti aç, Tanıtımı göster, Orbit’ten çık gibi seçenekler için sağ tıklayın. Orbit güncellemeleri otomatik olarak denetler ve yeniden başlatmadan önce size sorar."
+   "Orbit runs quietly in the background. Double-click its icon in the tray to open Settings, or right-click it for the menu: Open chat, Show tutorial, Quit Orbit Companion and more. It checks for updates by itself and asks before restarting.",
+   "Orbit arka planda sessizce çalışır. Ayarlar’ı açmak için bildirim alanındaki simgesine çift tıklayın. Sohbeti aç, Tanıtımı göster, Orbit Companion’dan çık gibi seçenekler için sağ tıklayın. Orbit güncellemeleri otomatik olarak denetler ve yeniden başlatmadan önce size sorar."
   ],
   [
    "One last thing: your API key",
@@ -1303,12 +1303,12 @@
    "Silinen işlemler:"
   ],
   [
-   "Orbit settings",
-   "Orbit ayarları"
+   "Orbit Companion settings",
+   "Orbit Companion ayarları"
   ],
   [
-   "Orbit chat",
-   "Orbit sohbeti"
+   "Orbit Companion chat",
+   "Orbit Companion sohbeti"
   ],
   [
    "go",

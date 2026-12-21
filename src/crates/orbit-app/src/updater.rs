@@ -290,7 +290,7 @@ impl App {
         use orbit_core::i18n::tr;
         let lang = self.ui_lang;
         let _ = self.tray_menu.remove(&self.tray_update);
-        let mut tip = "Orbit".to_string();
+        let mut tip = "Orbit Companion".to_string();
         if let Some(r) = self.upd.available.clone() {
             let v = [("version", r.version.as_str())];
             let (text, enabled) = match self.upd.state {

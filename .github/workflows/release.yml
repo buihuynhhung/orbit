@@ -68,8 +68,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item src/target/release/Orbit-RS-Setup.exe out/
-          Copy-Item src/target/release/Orbit-Portable-*.zip out/
+          Copy-Item src/target/release/Orbit-Companion-Setup.exe out/
+          Copy-Item src/target/release/Orbit-Companion-Portable-*.zip out/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-windows
@@ -143,13 +143,13 @@ jobs:
           tag="v$VERSION"
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           cat > notes.md <<NOTES
-          Orbit $VERSION, built from this fork's \`main\` at ${GITHUB_SHA::7} by GitHub Actions ([run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})).
+          Orbit Companion $VERSION, built from this fork's \`main\` at ${GITHUB_SHA::7} by GitHub Actions ([run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})).
 
-          **Windows:** \`Orbit-RS-Setup.exe\` installs Orbit; \`Orbit-Portable-$VERSION.zip\` runs without installing. The files are not signed, so Windows may say it "protected your PC": click **More info**, then **Run anyway**.
+          **Windows:** \`Orbit-Companion-Setup.exe\` installs Orbit Companion; \`Orbit-Companion-Portable-$VERSION.zip\` runs without installing. The files are not signed, so Windows may say it "protected your PC": click **More info**, then **Run anyway**.
 
           **Linux:** \`.deb\` (Ubuntu, Debian, Mint), \`.rpm\` (Fedora, openSUSE), AppImage or \`.tar.gz\`, for x86_64 and aarch64.
 
-          Orbit does not update itself in this fork: install a newer release the same way. \`SHA256SUMS\` lists every file's checksum.
+          Orbit Companion does not update itself: install a newer release the same way. \`SHA256SUMS\` lists every file's checksum.
           NOTES
           sed -i 's/^          //' notes.md
-          gh release create "$tag" dist/* --verify-tag --title "Orbit $VERSION" --notes-file notes.md --generate-notes
+          gh release create "$tag" dist/* --verify-tag --title "Orbit Companion $VERSION" --notes-file notes.md --generate-notes

@@ -6,7 +6,7 @@ license.workspace = true
 build = "build.rs"
 
 [[bin]]
-name = "Orbit-RS-Setup"
+name = "Orbit-Companion-Setup"
 path = "src/main.rs"
 
 [target.'cfg(windows)'.build-dependencies]
