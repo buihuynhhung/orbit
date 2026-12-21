@@ -36,7 +36,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item src/target/release/orbit.exe out/
-          Copy-Item src/target/release/Orbit-RS-Setup.exe out/
+          Copy-Item src/target/release/Orbit-Companion-Setup.exe out/
           Get-FileHash out/*.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content out/SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

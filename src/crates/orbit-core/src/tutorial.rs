@@ -123,7 +123,7 @@ pub fn build_steps(k: &TourKeys, lang: UiLang) -> Vec<TutorialStep> {
         step(
             Scene::Tray,
             t("Orbit lives in the tray"),
-            t("Orbit runs quietly in the background. Double-click its icon in the tray to open Settings, or right-click it for the menu: Open chat, Show tutorial, Quit Orbit and more. It checks for updates by itself and asks before restarting."),
+            t("Orbit runs quietly in the background. Double-click its icon in the tray to open Settings, or right-click it for the menu: Open chat, Show tutorial, Quit Orbit Companion and more. It checks for updates by itself and asks before restarting."),
         ),
         step(
             Scene::Settings,

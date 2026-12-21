@@ -29,7 +29,7 @@ pub(crate) fn program() -> Option<PathBuf> {
 
 fn entry(exe: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Orbit\nComment=AI at your cursor\nExec={}\nIcon=orbit-rs\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=Orbit Companion\nComment=AI at your cursor\nExec={}\nIcon=orbit-rs\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
         exec_quote(&exe.display().to_string())
     )
 }

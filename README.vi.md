@@ -5,8 +5,12 @@
   </picture>
 </p>
 
+<h1 align="center">Orbit Companion</h1>
+
+<p align="center">Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>.</p>
+
 <p align="center">
-  <a href="../../releases/latest/download/Orbit-RS-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Tải Orbit cho Windows"></picture></a>
+  <a href="../../releases/latest/download/Orbit-Companion-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Tải Orbit Companion cho Windows"></picture></a>
 </p>
 
 <p align="center">
@@ -23,12 +27,12 @@
 
 ### Thôi copy chữ vào chatbot.
 
-Bôi đen đoạn chữ ngay tại chỗ, bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> rồi chọn việc cần làm. Câu trả lời hiện ngay cạnh con trỏ. Orbit chạy trong trình duyệt, email, tài liệu, gần như mọi nơi bạn bôi đen được chữ. Đây là ứng dụng gốc nhỏ gọn viết bằng Rust, miễn phí, không cần tài khoản, và dùng AI bạn chọn: Gemini, OpenAI, Anthropic, Ollama chạy ngay trên máy, hoặc bất kỳ máy chủ nào tương thích OpenAI.
+Bôi đen đoạn chữ ngay tại chỗ, bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> rồi chọn việc cần làm. Câu trả lời hiện ngay cạnh con trỏ. Orbit Companion (gọi tắt Orbit) chạy trong trình duyệt, email, tài liệu, gần như mọi nơi bạn bôi đen được chữ. Đây là ứng dụng gốc nhỏ gọn viết bằng Rust, miễn phí, không cần tài khoản, và dùng AI bạn chọn: Gemini, OpenAI, Anthropic, Ollama chạy ngay trên máy, hoặc bất kỳ máy chủ nào tương thích OpenAI.
 
 <a href="https://orbit-sandy-two-36.vercel.app/#tour"><img src="media/orbit-demo.gif" width="100%" alt="Orbit khi dùng: bôi đen chữ, vòng menu mở ra và câu trả lời hiện bên cạnh"></a>
 
 > [!NOTE]
-> Repo này là bản fork của [Yasine8710/orbit](https://github.com/Yasine8710/orbit). Bản fork giữ đủ mọi tính năng gốc và thêm nhân vật đồng hành nhìn được cửa sổ bạn đang hỏi, gửi ảnh màn hình trong chat và vài thay đổi an toàn, xem ở [Bản fork thêm gì](#bản-fork-thêm-gì). Bộ cài ở đây do GitHub Actions build từ chính mã nguồn này.
+> Orbit Companion phát triển từ [Orbit của Yasine8710](https://github.com/Yasine8710/orbit), là bản fork của repo đó. Bản fork giữ đủ mọi tính năng gốc và thêm nhân vật đồng hành nhìn được cửa sổ bạn đang hỏi, gửi ảnh màn hình trong chat và vài thay đổi an toàn, xem ở [Bản fork thêm gì](#bản-fork-thêm-gì). Bộ cài ở đây do GitHub Actions build từ chính mã nguồn này.
 
 **Mục lục:** [Tính năng](#một-câu-năm-kết-quả) · [Bản fork thêm gì](#bản-fork-thêm-gì) · [Cài đặt](#cài-đặt) · [Phím tắt](#phím-tắt) · [Quyền riêng tư](#dữ-liệu-nào-rời-khỏi-máy) · [Phát hành](#phát-hành-và-phiên-bản) · [Tự build](#tự-build-từ-mã-nguồn) · [Hỏi đáp](#hỏi-đáp)
 
@@ -104,7 +108,7 @@ Danh sách đầy đủ kèm lý do có trong [documentation/01-vision-and-scope
 
 ### Windows 10 hoặc 11
 
-1. **[Tải Orbit](../../releases/latest/download/Orbit-RS-Setup.exe)** rồi mở file. Dưới 5 MB.
+1. **[Tải Orbit Companion](../../releases/latest/download/Orbit-Companion-Setup.exe)** rồi mở file. Dưới 5 MB.
 2. Nếu Windows báo "Windows protected your PC", bấm **More info**, rồi **Run anyway**. Bộ cài chưa được ký số.
 3. Bấm đúp biểu tượng Orbit cạnh đồng hồ, mở **AI provider** và kết nối một AI:
 
@@ -114,7 +118,7 @@ Danh sách đầy đủ kèm lý do có trong [documentation/01-vision-and-scope
 | **Ollama** | Cài Ollama trên máy, không cần key | Miễn phí, chạy offline |
 | **Custom** | Địa chỉ máy chủ tương thích OpenAI bất kỳ, như LM Studio hay OpenRouter | Tùy máy chủ |
 
-Không muốn cài? Tải `Orbit-Portable-<phiên bản>.zip` ở [bản phát hành mới nhất](../../releases/latest), giải nén ở đâu cũng được rồi chạy `orbit.exe`. Cài đặt, lịch sử và key nằm trong thư mục `data` ngay cạnh đó.
+Không muốn cài? Tải `Orbit-Companion-Portable-<phiên bản>.zip` ở [bản phát hành mới nhất](../../releases/latest), giải nén ở đâu cũng được rồi chạy `orbit.exe`. Cài đặt, lịch sử và key nằm trong thư mục `data` ngay cạnh đó.
 
 ### Linux
 
@@ -165,7 +169,9 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 
 Mỗi thay đổi về mã được đưa vào `main` sẽ tự phát hành: GitHub Actions chạy test, build bộ cài Windows, bản portable và các gói Linux, tăng phiên bản (1.0.12, rồi 1.0.13, cứ thế), commit phiên bản mới vào `main` và đăng bản phát hành gắn tag `v<phiên bản>` kèm danh sách pull request đã gộp và file `SHA256SUMS`. Chỉ sửa tài liệu thì không phát hành. Muốn tăng số minor hoặc major, chạy tay workflow **release** trong [tab Actions](../../actions/workflows/release.yml) và chọn phần cần tăng.
 
-Bản fork không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
+Orbit Companion không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
+
+Các bản phát hành đến v1.0.19 còn mang tên cũ là Orbit, file `Orbit-RS-Setup.exe`. Cài Orbit Companion đè lên bản cũ sẽ thay đúng chỗ đó: cài đặt, key và lịch sử vẫn giữ nguyên, lối tắt trong Start menu được đổi tên.
 
 ## Tự build từ mã nguồn
 
@@ -178,7 +184,7 @@ cargo build --release -p orbit-app
 cargo build --release -p orbit-setup   # bộ cài Windows
 ```
 
-Bộ cài nằm ở `src/target/release/Orbit-RS-Setup.exe`. Để tạo bản portable, chạy `python scripts/portable_zip.py` ở thư mục gốc repo sau khi build `orbit-app`. Thư mục [documentation](documentation/) giải thích Orbit hoạt động bên trong thế nào, bắt đầu từ [kiến trúc](documentation/03-architecture.md).
+Bộ cài nằm ở `src/target/release/Orbit-Companion-Setup.exe`. Để tạo bản portable, chạy `python scripts/portable_zip.py` ở thư mục gốc repo sau khi build `orbit-app`. Thư mục [documentation](documentation/) giải thích Orbit hoạt động bên trong thế nào, bắt đầu từ [kiến trúc](documentation/03-architecture.md).
 
 ## Hỏi đáp
 
@@ -228,4 +234,4 @@ Gặp lỗi hay có ý tưởng? [Mở issue](../../issues). Muốn giúp? Đọ
 
 ## Ghi công và giấy phép
 
-Orbit do [Yasine8710](https://github.com/Yasine8710/orbit) tạo ra; bản fork này do [buihuynhhung](https://github.com/buihuynhhung) duy trì. Mã nguồn mở theo [giấy phép MIT](LICENSE).
+Orbit Companion phát triển từ Orbit do [Yasine8710](https://github.com/Yasine8710/orbit) tạo ra, và do [buihuynhhung](https://github.com/buihuynhhung) duy trì. Mã nguồn mở theo [giấy phép MIT](LICENSE).

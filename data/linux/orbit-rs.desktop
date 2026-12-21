@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Orbit
+Name=Orbit Companion
 GenericName=AI assistant
 Comment=AI at your cursor: select text, press a shortcut, pick an action
 Exec=orbit-rs

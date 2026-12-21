@@ -5,8 +5,12 @@
   </picture>
 </p>
 
+<h1 align="center">Orbit Companion</h1>
+
+<p align="center">Developed from <a href="https://github.com/Yasine8710/orbit">Orbit by Yasine8710</a>.</p>
+
 <p align="center">
-  <a href="../../releases/latest/download/Orbit-RS-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Download Orbit for Windows"></picture></a>
+  <a href="../../releases/latest/download/Orbit-Companion-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Download Orbit Companion for Windows"></picture></a>
 </p>
 
 <p align="center">
@@ -23,12 +27,12 @@
 
 ### Stop copying text into a chatbot.
 
-Select it where it is, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> and pick what you want. The answer opens next to your pointer. Orbit works in your browser, your email, your documents, almost anywhere you can select text. It is a small native app written in Rust, free, with no account, and it talks to the AI you choose: Gemini, OpenAI, Anthropic, Ollama on your own PC, or any OpenAI-compatible server.
+Select it where it is, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> and pick what you want. The answer opens next to your pointer. Orbit Companion, Orbit for short, works in your browser, your email, your documents, almost anywhere you can select text. It is a small native app written in Rust, free, with no account, and it talks to the AI you choose: Gemini, OpenAI, Anthropic, Ollama on your own PC, or any OpenAI-compatible server.
 
 <a href="https://orbit-sandy-two-36.vercel.app/#tour"><img src="media/orbit-demo.gif" width="100%" alt="Orbit in use: text is selected, the ring opens and the answer appears beside it"></a>
 
 > [!NOTE]
-> This repository is a fork of [Yasine8710/orbit](https://github.com/Yasine8710/orbit). It keeps every upstream feature and adds a desktop companion that can see the window you ask about, screen sharing in the chat and a few safety changes, listed under [What this fork adds](#what-this-fork-adds). Installers here are built by GitHub Actions from this code.
+> Orbit Companion is developed from [Orbit by Yasine8710](https://github.com/Yasine8710/orbit), as a fork of that repository. It keeps every upstream feature and adds a desktop companion that can see the window you ask about, screen sharing in the chat and a few safety changes, listed under [What this fork adds](#what-this-fork-adds). Installers here are built by GitHub Actions from this code.
 
 **Contents:** [Features](#one-sentence-five-results) · [What this fork adds](#what-this-fork-adds) · [Install](#install) · [Shortcuts](#shortcuts) · [Privacy](#what-leaves-your-pc) · [Releases](#releases-and-versions) · [Build](#build-from-source) · [Questions](#questions)
 
@@ -104,7 +108,7 @@ The full list, with the reasons, is in [documentation/01-vision-and-scope.md](do
 
 ### Windows 10 or 11
 
-1. **[Download Orbit](../../releases/latest/download/Orbit-RS-Setup.exe)** and open the file. It is under 5 MB.
+1. **[Download Orbit Companion](../../releases/latest/download/Orbit-Companion-Setup.exe)** and open the file. It is under 5 MB.
 2. If Windows says it "protected your PC", click **More info**, then **Run anyway**. The installer is not signed yet.
 3. Double-click the Orbit icon next to the clock, open **AI provider**, and connect an AI:
 
@@ -114,7 +118,7 @@ The full list, with the reasons, is in [documentation/01-vision-and-scope.md](do
 | **Ollama** | Ollama installed on your PC, no key | Free, works offline |
 | **Custom** | The address of any OpenAI-compatible server, such as LM Studio or OpenRouter | Depends on the server |
 
-Prefer not to install? Download `Orbit-Portable-<version>.zip` from the [latest release](../../releases/latest), unzip it anywhere and run `orbit.exe`. Settings, history and keys stay in the `data` folder next to it.
+Prefer not to install? Download `Orbit-Companion-Portable-<version>.zip` from the [latest release](../../releases/latest), unzip it anywhere and run `orbit.exe`. Settings, history and keys stay in the `data` folder next to it.
 
 ### Linux
 
@@ -165,7 +169,9 @@ You can change them in Settings.
 
 Every change to the code that lands on `main` is released by itself: GitHub Actions runs the tests, builds the Windows installer and portable zip and the Linux packages, raises the version (1.0.12, then 1.0.13, and so on), commits it to `main` and publishes a release tagged `v<version>` with a list of the merged pull requests and a `SHA256SUMS` file. Changes to documentation alone do not make a release. To raise the minor or major number instead, run the **release** workflow by hand in the [Actions tab](../../actions/workflows/release.yml) and pick the part to raise.
 
-This fork does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
+Orbit Companion does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
+
+Releases up to v1.0.19 carry the old name, Orbit, and the file `Orbit-RS-Setup.exe`. Installing Orbit Companion over one of them replaces it in place: settings, keys and history stay, and the Start menu shortcut is renamed.
 
 ## Build from source
 
@@ -178,7 +184,7 @@ cargo build --release -p orbit-app
 cargo build --release -p orbit-setup   # Windows installer
 ```
 
-The installer lands in `src/target/release/Orbit-RS-Setup.exe`. For the portable zip, run `python scripts/portable_zip.py` from the repository root after building `orbit-app`. The [documentation](documentation/) explains how Orbit works inside, starting with the [architecture](documentation/03-architecture.md).
+The installer lands in `src/target/release/Orbit-Companion-Setup.exe`. For the portable zip, run `python scripts/portable_zip.py` from the repository root after building `orbit-app`. The [documentation](documentation/) explains how Orbit works inside, starting with the [architecture](documentation/03-architecture.md).
 
 ## Questions
 
@@ -228,4 +234,4 @@ Something broken, or an idea? [Open an issue](../../issues). Want to help? Read 
 
 ## Credits and license
 
-Orbit was created by [Yasine8710](https://github.com/Yasine8710/orbit); this fork is maintained by [buihuynhhung](https://github.com/buihuynhhung). Open source under the [MIT license](LICENSE).
+Orbit Companion is developed from Orbit, created by [Yasine8710](https://github.com/Yasine8710/orbit), and is maintained by [buihuynhhung](https://github.com/buihuynhhung). Open source under the [MIT license](LICENSE).
