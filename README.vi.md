@@ -7,7 +7,7 @@
 
 <h1 align="center">Orbit Companion</h1>
 
-<p align="center">Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>.</p>
+<p align="center">Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>. Trang giới thiệu và hướng dẫn sử dụng: <a href="https://orbitcompanion.vercel.app/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
   <a href="../../releases/latest/download/Orbit-Companion-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Tải Orbit Companion cho Windows"></picture></a>
@@ -29,7 +29,7 @@
 
 Bôi đen đoạn chữ ngay tại chỗ, bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> rồi chọn việc cần làm. Câu trả lời hiện ngay cạnh con trỏ. Orbit Companion (gọi tắt Orbit) chạy trong trình duyệt, email, tài liệu, gần như mọi nơi bạn bôi đen được chữ. Đây là ứng dụng gốc nhỏ gọn viết bằng Rust, miễn phí, không cần tài khoản, và dùng AI bạn chọn: Gemini, OpenAI, Anthropic, Ollama chạy ngay trên máy, hoặc bất kỳ máy chủ nào tương thích OpenAI.
 
-<a href="https://orbit-sandy-two-36.vercel.app/#tour"><img src="media/orbit-demo.gif" width="100%" alt="Orbit khi dùng: bôi đen chữ, vòng menu mở ra và câu trả lời hiện bên cạnh"></a>
+<a href="https://orbitcompanion.vercel.app/#orbit"><img src="media/orbit-demo.gif" width="100%" alt="Orbit khi dùng: bôi đen chữ, vòng menu mở ra và câu trả lời hiện bên cạnh"></a>
 
 > [!NOTE]
 > Orbit Companion phát triển từ [Orbit của Yasine8710](https://github.com/Yasine8710/orbit), là bản fork của repo đó. Bản fork giữ đủ mọi tính năng gốc và thêm nhân vật đồng hành nhìn được cửa sổ bạn đang hỏi, gửi ảnh màn hình trong chat và vài thay đổi an toàn, xem ở [Bản fork thêm gì](#bản-fork-thêm-gì). Bộ cài ở đây do GitHub Actions build từ chính mã nguồn này.
