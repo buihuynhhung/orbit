@@ -1,7 +1,7 @@
 name: release
 # Fork: publishes a GitHub release of this repository from main, built on GitHub's runners: the Windows installer and portable
 # zip, and the Linux .deb, .rpm, AppImage and .tar.gz for x86_64 and arm64, with one SHA256SUMS.
-# Runs by itself on every push to main that changes code (docs, media and Markdown alone do not release), and by hand (Run
+# Runs by itself on every push to main that changes code (docs, media, the product site and Markdown alone do not release), and by hand (Run
 # workflow) to pick a minor or major bump. The version is the next patch after the highest of orbit-app/Cargo.toml and the
 # existing tags (scripts/set_version.py); it is written before building, so the app, the installer and the file names carry
 # it, and committed to main as "Released: version X" once the release is published, with the tag vX on that commit.
@@ -15,6 +15,7 @@ on:
       - "documentation/**"
       - "knowledge/**"
       - "media/**"
+      - "src/site/**"
       - "METADATA/**"
       - "results/**"
       - ".github/ISSUE_TEMPLATE/**"
