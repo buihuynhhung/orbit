@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn sử dụng Orbit Companion</title>
+<meta name="description" content="Cài Orbit Companion trên Windows hoặc Linux, kết nối AI, dùng với chữ bôi đen và hỏi nhân vật về cửa sổ đang mở.">
+<link rel="alternate" hreflang="vi" href="/huong-dan/">
+<link rel="alternate" hreflang="en" href="/en/guide/">
+<link rel="icon" href="../img/icon.png">
+<link rel="stylesheet" href="../style.css">
+<script src="../site.js" defer></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../img/icon.png" alt="">Orbit Companion</a>
+    <nav class="links">
+      <a class="hide-sm" href="../#demo">Xem demo</a>
+      <a class="hide-sm" href="../#hoi-dap">Hỏi đáp</a>
+      <a class="lang" href="../en/guide/" hreflang="en">EN</a>
+      <a class="btn primary" data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Tải về</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="page-head">
+    <p class="eyebrow">Hướng dẫn sử dụng</p>
+    <h1>Từ lúc tải về tới câu hỏi đầu tiên</h1>
+    <p class="sub">Khoảng 5 phút. Đọc lần lượt, hoặc nhảy tới phần bạn cần ở mục lục.</p>
+  </div>
+  <div class="guide">
+      <nav class="toc" aria-label="Mục lục hướng dẫn">
+        <a href="#cai-windows">1. Cài trên Windows</a>
+        <a href="#cai-linux">2. Cài trên Linux</a>
+        <a href="#ket-noi-ai">3. Kết nối AI</a>
+        <a href="#dung-chu">4. Dùng với chữ bôi đen</a>
+        <a href="#dung-nhan-vat">5. Dùng nhân vật</a>
+        <a href="#phim-tat">6. Phím tắt</a>
+        <a href="#rieng-tu">7. Dữ liệu nào rời khỏi máy</a>
+        <a href="#cap-nhat">8. Lên bản mới</a>
+        <a href="#hoi-dap">9. Hỏi đáp</a>
+      </nav>
+      <article>
+        <h2 id="cai-windows">1. Cài trên Windows 10 hoặc 11</h2>
+        <ol>
+          <li>Bấm <a data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Tải cho Windows</a> rồi mở file vừa tải. Khoảng 5 MB.</li>
+          <li>Nếu Windows báo <i>"Windows protected your PC"</i>, bấm <b>More info</b>, rồi <b>Run anyway</b>. Bộ cài chưa được ký số nên Windows hỏi lại.</li>
+          <li>Biểu tượng Orbit xuất hiện cạnh đồng hồ và nhân vật robot ngồi ở góc màn hình.</li>
+        </ol>
+        <p>Không muốn cài? Tải <a data-download="portable" href="https://github.com/buihuynhhung/orbit/releases/latest">bản portable (.zip)</a>, giải nén ở đâu cũng được rồi chạy <code>orbit.exe</code>. Cài đặt, lịch sử và key nằm trong thư mục <code>data</code> ngay cạnh đó.</p>
+
+        <h2 id="cai-linux">2. Cài trên Linux</h2>
+        <p>Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản khác qua AppImage. Tải <code>.deb</code>, <code>.rpm</code>, AppImage hoặc <code>.tar.gz</code> ở <a href="https://github.com/buihuynhhung/orbit/releases/latest">bản phát hành mới nhất</a>, cho x86_64 hoặc aarch64.</p>
+        <p>Với AppImage: chuột phải file, <b>Properties &gt; Permissions</b>, bật <i>Allow executing file as program</i>, rồi bấm đúp để chạy.</p>
+        <div class="note">Trên Linux nhân vật chỉ nhận ảnh cửa sổ, không đọc được tên nút, nên khung cam dựa vào vị trí nút mà AI thấy trong ảnh.</div>
+
+        <h2 id="ket-noi-ai">3. Kết nối một AI</h2>
+        <p>Bấm đúp biểu tượng Orbit cạnh đồng hồ, mở <b>AI provider</b> và chọn một:</p>
+        <table>
+          <tr><th></th><th>Cần gì</th><th>Chi phí</th></tr>
+          <tr><td><b>Gemini</b>, <b>OpenAI</b> hoặc <b>Anthropic</b></td><td>API key lấy từ trang của họ</td><td>Có thể tính phí theo mức dùng</td></tr>
+          <tr><td><b>Ollama</b></td><td>Cài Ollama trên máy, không cần key</td><td>Miễn phí, chạy offline</td></tr>
+          <tr><td><b>Custom</b></td><td>Địa chỉ máy chủ tương thích OpenAI, như LM Studio hay OpenRouter</td><td>Tùy máy chủ</td></tr>
+        </table>
+        <p>Để nhân vật nhìn được cửa sổ, hãy chọn model đọc được ảnh (Gemini, GPT hay Claude bản mới đều được).</p>
+
+        <h2 id="dung-chu">4. Dùng với chữ bôi đen</h2>
+        <ol>
+          <li>Bôi đen một đoạn chữ ở bất kỳ ứng dụng nào.</li>
+          <li>Bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd>. Vòng menu mở ngay tại con trỏ.</li>
+          <li>Chọn <b>Fix</b>, <b>Translate</b>, <b>Rewrite</b>… Câu trả lời hiện bên cạnh.</li>
+          <li>Thích kết quả? <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> thay đoạn chữ gốc, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> copy, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd> hỏi tiếp.</li>
+        </ol>
+        <p>Không có chữ để chọn? Chọn <b>Screen text</b> trong vòng menu rồi kéo khung quanh chữ trên màn hình, hoặc bấm <kbd>Alt</kbd> <kbd>Q</kbd> để mở chat.</p>
+
+        <h2 id="dung-nhan-vat">5. Dùng nhân vật đồng hành</h2>
+        <p><b>Bật cho nhân vật nhìn cửa sổ</b> (làm một lần):</p>
+        <ol>
+          <li>Mở <b>Settings &gt; General</b>, kéo xuống mục <b>Companion</b>. Ở đây cũng đổi được nhân vật (Robot, Cat, Girl hoặc ảnh của bạn) và kích thước.</li>
+          <li>Bật <b>Let the companion see the window</b>. Orbit giải thích những gì sẽ được gửi và hỏi lại trước khi bật.</li>
+        </ol>
+        <p><b>Hỏi về cửa sổ đang mở:</b></p>
+        <ol>
+          <li>Mở ứng dụng bạn cần hỏi, ví dụ Control Panel hay Zalo, cho nó nằm phía trước.</li>
+          <li>Bấm vào nhân vật, hoặc bấm <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd>. Chip <i>Looking at Zalo</i> cho biết nó đang nhìn cửa sổ nào; bấm × trên chip nếu không muốn gửi ảnh lần này.</li>
+          <li>Gõ câu hỏi rồi Enter.</li>
+        </ol>
+        <table>
+          <tr><th>Bạn hỏi</th><th>Nhân vật làm</th></tr>
+          <tr><td>"Bấm cái nào để ra quản lý user?" ở Control Panel</td><td>Nói tên nút và vẽ khung cam quanh nút đó vài giây. <b>Show me where</b> vẽ lại khung.</td></tr>
+          <tr><td>"Bạn A hỏi vậy nên trả lời thế nào?" trong nhóm Zalo</td><td>Viết sẵn câu trả lời. <b>Insert into Zalo</b> dán nó vào ô nhập tin; bạn đọc lại rồi tự bấm gửi.</td></tr>
+          <tr><td>"Lỗi này nghĩa là gì?" trên ứng dụng bất kỳ</td><td>Đọc thông báo trong cửa sổ và giải thích.</td></tr>
+          <tr><td>"Xóa thư mục temp" khi đang mở Command Prompt</td><td>Đưa lệnh kèm nút <b>Type into Command Prompt</b>. Lệnh nguy hiểm có dòng cảnh báo và chờ bạn bấm.</td></tr>
+          <tr><td>"Shopee tìm máy cạo râu"</td><td>Đưa link kèm nút <b>Open in Chrome</b> (hoặc trình duyệt bạn đang dùng).</td></tr>
+        </table>
+        <img src="../img/open-link.webp" width="900" height="668" loading="lazy" alt="Khung chat mở kết quả tìm máy cạo râu trên Shopee bằng nút Open in Chrome, giao diện sáng và tối">
+        <img class="narrow" src="../img/auto-run.webp" width="450" height="690" loading="lazy" alt="Khung chat đưa lệnh rd /s /q %TEMP% kèm cảnh báo lệnh này có thể xóa nên chờ bạn bấm">
+        <p><b>Run commands without asking</b> (trong Settings &gt; General, mục Companion, tắt sẵn): lệnh trong câu trả lời được gõ và chạy luôn, link được mở luôn. Lệnh xóa, đổi hệ thống hay nối nhiều lệnh vẫn luôn chờ bạn bấm.</p>
+            <p><b>Thao tác với nhân vật:</b> bấm để mở khung chat, bấm đúp để mở cửa sổ chat đầy đủ, kéo để di chuyển, chuột phải để ẩn (biểu tượng cạnh đồng hồ hiện lại). Trong khung chat có <b>Selected text</b> để làm việc với đoạn chữ đang bôi đen và <b>Continue in chat</b> để hỏi tiếp ở cửa sổ lớn.</p>
+
+        <h2 id="phim-tat">6. Phím tắt</h2>
+        <table>
+          <tr><th>Phím</th><th>Tác dụng</th></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd></td><td>Mở vòng menu trên đoạn chữ đã bôi đen</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd></td><td>Thay đoạn chữ bằng câu trả lời</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd></td><td>Copy câu trả lời</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd></td><td>Hỏi tiếp</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd></td><td>Dịch và đọc to</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd></td><td>Đọc to đoạn đã chọn</td></tr>
+          <tr><td><kbd>Alt</kbd> <kbd>Q</kbd></td><td>Mở chat</td></tr>
+          <tr><td><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd></td><td>Mở hoặc đóng khung chat của nhân vật</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Đóng</td></tr>
+        </table>
+        <p>Đổi phím nào cũng được trong Settings.</p>
+
+        <h2 id="rieng-tu">7. Dữ liệu nào rời khỏi máy</h2>
+        <table>
+          <tr><th>Gì</th><th>Đi đâu</th></tr>
+          <tr><td><b>Đoạn chữ của bạn</b></td><td>Gửi tới AI bạn chọn, chỉ khi bạn chọn một hành động. Dùng Ollama thì ở lại trên máy.</td></tr>
+          <tr><td><b>API key</b></td><td>Ở trên máy, được mã hóa. Chỉ gửi tới đúng AI của nó.</td></tr>
+          <tr><td><b>Cửa sổ bạn hỏi nhân vật</b></td><td>Tắt sẵn. Khi bật, ảnh cửa sổ đó (và trên Windows cả tên nút, chữ trong đó) gửi tới AI kèm mỗi câu hỏi. Không gửi khi ô mật khẩu đang được chọn, không lưu lại.</td></tr>
+          <tr><td><b>Screen text</b></td><td>Ảnh không bị gửi đi, Orbit đọc chữ ngay trên máy.</td></tr>
+          <tr><td><b>Theo dõi</b></td><td>Không có. Orbit Companion không bao giờ tự kiểm tra cập nhật.</td></tr>
+        </table>
+
+        <h2 id="cap-nhat">8. Lên bản mới</h2>
+        <p>Orbit Companion không tự cập nhật. Khi có bản mới, tải bộ cài và cài đè lên bản cũ, cài đặt và key vẫn giữ nguyên. Với bản portable, thay file <code>orbit.exe</code>.</p>
+
+        <h2 id="hoi-dap">9. Hỏi đáp</h2>
+        <details><summary>Bấm phím tắt mà không có gì xảy ra.</summary><p>Bôi đen chữ trước đã. Orbit không đọc được chữ trong ứng dụng chạy quyền administrator.</p></details>
+    <details><summary>Bấm Insert into mà không thấy gì.</summary><p>Bấm lại vào cửa sổ bạn vừa hỏi trước đã: Orbit chỉ dán vào cửa sổ đó khi nó đang ở phía trước, và Windows không cho dán vào ứng dụng chạy quyền administrator.</p></details>
+    <details><summary>Gemini báo "The model is busy right now".</summary><p>Model đang quá tải phía Google. Orbit đã tự hỏi lại sau 2 và 5 giây; đợi một lát hoặc chọn model khác trong AI provider.</p></details>
+    <details><summary>Orbit Companion khác Orbit gốc thế nào?</summary><p>Giữ đủ mọi tính năng của <a href="https://github.com/Yasine8710/orbit">Orbit</a> do Yasine8710 tạo ra, và thêm nhân vật đồng hành nhìn được cửa sổ, nút Show my screen trong chat, tự hỏi lại khi model bận, và tắt tự cập nhật ngầm.</p></details>
+    <details><summary>Tôi đang dùng Orbit bản gốc. Chuyển sang được không?</summary><p>Được. Thoát Orbit cũ rồi chạy bộ cài mới. Hai bản dùng chung thư mục cài đặt, nên key và cài đặt vẫn còn.</p></details>
+    <details><summary>Có mất tiền không?</summary><p>Orbit Companion miễn phí và mã nguồn mở (MIT). Bạn chỉ trả cho nhà cung cấp AI nếu dùng key trả phí; dùng Ollama trên máy thì hoàn toàn miễn phí.</p></details>
+      </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Orbit Companion, phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit</a> của Yasine8710 · Giấy phép <a href="https://github.com/buihuynhhung/orbit/blob/main/LICENSE">MIT</a></span>
+    <span><a href="../">Trang chủ</a> · <a href="https://github.com/buihuynhhung/orbit">Mã nguồn</a> · <a href="https://github.com/buihuynhhung/orbit/issues">Báo lỗi</a> · <a href="../en/guide/" hreflang="en">English</a></span>
+  </div>
+</footer>
+</body>
+</html>

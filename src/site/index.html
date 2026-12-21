@@ -3,245 +3,259 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Orbit Companion: trợ lý AI nhìn được cửa sổ bạn đang mở</title>
-<meta name="description" content="Orbit Companion là trợ lý AI miễn phí cho Windows và Linux. Bôi đen chữ để sửa, dịch, viết lại; hỏi nhân vật đồng hành về cửa sổ đang mở, nó chỉ đúng nút cần bấm và viết sẵn câu trả lời Zalo.">
+<title>Orbit Companion: hỏi về bất cứ thứ gì trên màn hình</title>
+<meta name="description" content="Orbit Companion là nhân vật nhỏ ở góc màn hình. Nó nhìn cửa sổ bạn đang mở, chỉ đúng nút cần bấm và viết sẵn câu trả lời Zalo. Miễn phí cho Windows và Linux.">
 <link rel="alternate" hreflang="vi" href="/">
 <link rel="alternate" hreflang="en" href="/en/">
 <link rel="icon" href="img/icon.png">
 <meta property="og:title" content="Orbit Companion">
-<meta property="og:description" content="Trợ lý AI ngay tại con trỏ, cùng một nhân vật nhỏ nhìn được cửa sổ bạn đang mở.">
+<meta property="og:description" content="Hỏi về bất cứ thứ gì trên màn hình. Nhân vật nhỏ ở góc màn hình nhìn cửa sổ bạn đang mở và trả lời ngay tại đó.">
 <meta property="og:image" content="img/panel-light.webp">
 <link rel="stylesheet" href="style.css">
-<script src="download.js" defer></script>
+<script src="site.js" defer></script>
 </head>
 <body>
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#"><img src="img/icon.png" alt="">Orbit Companion</a>
+    <a class="brand" href="./"><img src="img/icon.png" alt="">Orbit Companion</a>
     <nav class="links">
-      <a href="#tinh-nang">Tính năng</a>
-      <a href="#huong-dan">Hướng dẫn</a>
-      <a href="#hoi-dap">Hỏi đáp</a>
-      <a href="https://github.com/buihuynhhung/orbit">GitHub</a>
-      <a class="lang" href="en/" hreflang="en">English</a>
+      <a class="hide-sm" href="#demo">Xem demo</a>
+      <a class="hide-sm" href="huong-dan/">Hướng dẫn</a>
+      <a class="hide-sm" href="#hoi-dap">Hỏi đáp</a>
+      <a class="lang" href="en/" hreflang="en">EN</a>
+      <a class="btn primary" data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Tải về</a>
     </nav>
   </div>
 </header>
 
 <main>
-<div class="hero wrap">
-  <h1>Trợ lý AI <span>nhìn được</span><br>cửa sổ bạn đang mở</h1>
-  <p class="lead">Bôi đen chữ ở đâu cũng được để sửa, dịch, viết lại. Hoặc hỏi nhân vật nhỏ ở góc màn hình: nó xem cửa sổ bạn đang dùng, chỉ đúng nút cần bấm và viết sẵn câu trả lời cho bạn.</p>
-  <div class="btn-row">
-    <a class="btn primary" data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.1 10.4 4v7.2H3zm0 13.8 7.4 1.1v-7.1H3zm8.3 1.2L21 21.5v-8.6h-9.7zm0-16.2v7.3H21V2.5z"/></svg>
-      Tải cho Windows
-    </a>
-    <a class="btn" data-download="linux" href="https://github.com/buihuynhhung/orbit/releases/latest">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
-      Linux (AppImage)
-    </a>
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">Miễn phí · Mã nguồn mở · Không cần tài khoản</p>
+      <h1>Hỏi về bất cứ thứ gì <em>trên màn hình.</em></h1>
+      <p class="lead">Một người bạn nhỏ ở góc màn hình. Nó nhìn cửa sổ bạn đang mở, chỉ đúng nút cần bấm và viết sẵn câu trả lời. Còn bấm hay gửi, luôn là bạn.</p>
+      <div class="btn-row">
+        <a class="btn primary" data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.1 10.4 4v7.2H3zm0 13.8 7.4 1.1v-7.1H3zm8.3 1.2L21 21.5v-8.6h-9.7zm0-16.2v7.3H21V2.5z"/></svg>
+          Tải cho Windows
+        </a>
+        <a class="btn" href="#demo">Xem cách hoạt động</a>
+      </div>
+      <p class="release-note" data-release>Windows 10, 11 và Linux</p>
+      <p class="based-on">Có cả bản <a data-download="linux" href="https://github.com/buihuynhhung/orbit/releases/latest">Linux (AppImage)</a>. Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>.</p>
+    </div>
+    <div class="mascot" aria-hidden="true">
+      <div class="bubble"><b>Good morning!</b><span>Click me to ask anything.</span></div>
+      <img src="img/char-robot-happy.webp" width="159" height="203" alt="">
+    </div>
   </div>
-  <p class="release-note" data-release>Miễn phí, mã nguồn mở, không cần tài khoản. Windows 10, 11 và Linux.</p>
-  <p class="based-on">Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>.</p>
-  <picture class="shot">
-    <source media="(prefers-color-scheme: dark)" srcset="img/panel-dark.webp">
-    <img src="img/panel-light.webp" width="1600" height="543" alt="Khung chat của nhân vật robot trả lời câu hỏi Carpe diem nghĩa là gì, ngay phía trên nhân vật">
-  </picture>
 </div>
+
+<section id="demo" class="alt">
+  <div class="wrap">
+    <div class="center">
+      <p class="eyebrow">Thử ngay ở đây</p>
+      <h2>Hỏi ngay trên cửa sổ đang mở</h2>
+      <p class="sub">Bấm vào nhân vật hoặc nhấn <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd>. Khung chat mở ngay trên ứng dụng bạn đang dùng và đã thấy những gì trên đó. Bấm nút xanh trong từng ví dụ để xem nó làm gì.</p>
+    </div>
+
+    <div class="demo-tabs" role="tablist" aria-label="Ví dụ">
+      <button role="tab" id="tab-cp" aria-controls="scene-cp" aria-selected="true">Control Panel</button>
+      <button role="tab" id="tab-zalo" aria-controls="scene-zalo" aria-selected="false" tabindex="-1">Zalo</button>
+      <button role="tab" id="tab-cmd" aria-controls="scene-cmd" aria-selected="false" tabindex="-1">Command Prompt</button>
+      <button role="tab" id="tab-web" aria-controls="scene-web" aria-selected="false" tabindex="-1">Trình duyệt</button>
+    </div>
+
+    <div class="scene" id="scene-cp" role="tabpanel" aria-labelledby="tab-cp">
+      <div class="win" aria-hidden="true">
+        <div class="win-bar"><i></i><i></i><i></i><span>Control Panel</span></div>
+        <div class="win-body">
+          <div class="cp-grid">
+            <div class="cp-item"><span class="ic"></span><div><b>System and Security</b><small>Review your computer's status</small></div></div>
+            <div class="cp-item target"><span class="ic"></span><div><b>User Accounts</b><small>Change account type</small></div></div>
+            <div class="cp-item"><span class="ic"></span><div><b>Network and Internet</b><small>View network status</small></div></div>
+            <div class="cp-item"><span class="ic"></span><div><b>Appearance</b><small>Change the theme</small></div></div>
+            <div class="cp-item"><span class="ic"></span><div><b>Hardware and Sound</b><small>View devices and printers</small></div></div>
+            <div class="cp-item"><span class="ic"></span><div><b>Clock and Region</b><small>Change date and time</small></div></div>
+            <div class="cp-item"><span class="ic"></span><div><b>Programs</b><small>Uninstall a program</small></div></div>
+            <div class="cp-item"><span class="ic"></span><div><b>Ease of Access</b><small>Optimize visual display</small></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel-wrap">
+        <div class="panel">
+          <div class="panel-head">Orbit <small>Looking at Control Panel</small></div>
+          <div class="p-user">Bấm cái nào để quản lý tài khoản người dùng?</div>
+          <div class="p-bot">Bấm <b>User Accounts</b>. Mình đã khoanh khung cam quanh nút đó.</div>
+          <button class="p-action" data-act="frame">Show me where</button>
+        </div>
+        <img src="img/char-robot.webp" width="153" height="196" alt="">
+      </div>
+      <p class="scene-caption">Nó đọc tên các nút trong cửa sổ, nói đúng nút cần bấm và khoanh khung cam quanh nút đó vài giây. Nó không bao giờ tự bấm thay bạn.</p>
+    </div>
+
+    <div class="scene" id="scene-zalo" role="tabpanel" aria-labelledby="tab-zalo" hidden>
+      <div class="win" aria-hidden="true">
+        <div class="win-bar"><i></i><i></i><i></i><span>Zalo · Nhóm lớp 12A</span></div>
+        <div class="win-body">
+          <div class="chat-list">
+            <div class="chat-msg"><small>Minh</small>Thứ bảy này họp lớp ở quán cũ nhé, ai đi được thì báo mình trước thứ năm.</div>
+            <div class="chat-msg"><small>Lan</small>Mình đi được nha!</div>
+            <div class="chat-msg"><small>Minh</small>Còn ai nữa không mọi người?</div>
+          </div>
+        </div>
+        <div class="chat-input">Nhập tin nhắn…</div>
+      </div>
+      <div class="panel-wrap">
+        <div class="panel">
+          <div class="panel-head">Orbit <small>Looking at Zalo</small></div>
+          <div class="p-user">Mình bận đến 7 giờ, trả lời Minh sao cho khéo?</div>
+          <div class="p-bot">Bạn có thể trả lời:<q>Mình đi được nhé Minh, nhưng chắc tới trễ chút, khoảng 7 rưỡi mình có mặt.</q></div>
+          <button class="p-action" data-act="insert" data-text="Mình đi được nhé Minh, nhưng chắc tới trễ chút, khoảng 7 rưỡi mình có mặt." data-done="Inserted. Check it, then press Enter.">Insert into Zalo</button>
+        </div>
+        <img src="img/char-robot.webp" width="153" height="196" alt="">
+      </div>
+      <p class="scene-caption">Nó đọc cuộc trò chuyện, viết sẵn câu trả lời và dán vào ô nhập tin khi bạn bấm. Nó không bao giờ bấm Enter: bạn đọc lại rồi tự gửi.</p>
+    </div>
+
+    <div class="scene" id="scene-cmd" role="tabpanel" aria-labelledby="tab-cmd" hidden>
+      <div class="win term" aria-hidden="true">
+        <div class="win-bar"><i></i><i></i><i></i><span>Command Prompt</span></div>
+        <div class="win-body">Microsoft Windows [Version 10.0.26100]<br>(c) Microsoft Corporation. All rights reserved.<br><br>C:\Users\you&gt;<span class="typed"></span><span class="caret"></span></div>
+      </div>
+      <div class="panel-wrap">
+        <div class="panel">
+          <div class="panel-head">Orbit <small>Looking at Command Prompt</small></div>
+          <div class="p-user">Gõ giúp mình lệnh dọn ổ cứng</div>
+          <div class="p-bot">Lệnh này mở Disk Cleanup:<code>cleanmgr</code></div>
+          <button class="p-action" data-act="type" data-text="cleanmgr" data-done="Typed. Check it, then press Enter.">Type into Command Prompt</button>
+        </div>
+        <img src="img/char-robot.webp" width="153" height="196" alt="">
+      </div>
+      <p class="scene-caption">Nó gõ lệnh vào đúng cửa sổ đó và chờ bạn bấm Enter. Lệnh có thể xóa hay đổi hệ thống luôn có dòng cảnh báo và chờ bạn.</p>
+    </div>
+
+    <div class="scene" id="scene-web" role="tabpanel" aria-labelledby="tab-web" hidden>
+      <div class="win browser" aria-hidden="true">
+        <div class="win-bar"><i></i><i></i><i></i><span class="url">Tab mới</span></div>
+        <div class="win-body page"><p>Trang trống</p></div>
+      </div>
+      <div class="panel-wrap">
+        <div class="panel">
+          <div class="panel-head">Orbit <small>Looking at Chrome</small></div>
+          <div class="p-user">Shopee tìm máy cạo râu</div>
+          <div class="p-bot">Mở kết quả tìm "máy cạo râu" trên Shopee:<code>shopee.vn/search?keyword=máy cạo râu</code></div>
+          <button class="p-action" data-act="open" data-url="shopee.vn/search?keyword=máy cạo râu" data-page="Kết quả tìm máy cạo râu đã mở trong tab mới." data-done="Opened in Chrome.">Open in Chrome</button>
+        </div>
+        <img src="img/char-robot.webp" width="153" height="196" alt="">
+      </div>
+      <p class="scene-caption">Câu trả lời có link thì một nút mở nó trong tab mới của trình duyệt bạn đang dùng.</p>
+    </div>
+  </div>
+</section>
 
 <section id="tinh-nang">
   <div class="wrap">
-    <h2>Nhân vật đồng hành biết bạn đang làm gì</h2>
-    <p class="sub">Một robot, chú mèo, cô gái hoặc ảnh của riêng bạn ngồi ở góc màn hình. Bấm vào là khung chat mở ngay phía trên, ứng dụng bạn đang dùng vẫn giữ focus.</p>
-
-    <div class="grid">
-      <div class="card">
-        <div class="ico" aria-hidden="true">👁</div>
-        <h3>Nhìn cửa sổ bạn hỏi</h3>
-        <p>Mỗi câu hỏi kèm ảnh cửa sổ phía sau khung chat, và trên Windows kèm tên các nút, link, chữ đọc được trong đó. Câu trả lời gọi tên nút đúng như trên màn hình.</p>
-      </div>
-      <div class="card">
-        <div class="ico orange" aria-hidden="true">▢</div>
-        <h3>Khung cam chỉ nút cần bấm</h3>
-        <p>Hỏi "bấm cái nào để…", nhân vật vẽ khung cam quanh đúng nút đó vài giây. <b>Show me where</b> vẽ lại. Nó không bao giờ tự bấm thay bạn.</p>
-      </div>
-      <div class="card">
-        <div class="ico" aria-hidden="true">💬</div>
-        <h3>Insert into Zalo</h3>
-        <p>Hỏi "trả lời bạn A thế nào?" trong nhóm Zalo, nó viết sẵn câu trả lời và dán vào ô nhập tin. Không bao giờ bấm Enter: bạn đọc lại rồi tự gửi.</p>
-      </div>
-      <div class="card">
-        <div class="ico" aria-hidden="true">⌨</div>
-        <h3>Mở bằng <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd></h3>
-        <p>Khung chat mở ngay trên ứng dụng phía trước, con trỏ nằm sẵn trong ô nhập. Bấm lần nữa để đóng. Không cần chạm chuột.</p>
-      </div>
-      <div class="card">
-        <div class="ico orange" aria-hidden="true">›_</div>
-        <h3>Gõ lệnh vào Command Prompt</h3>
-        <p>Hỏi một lệnh khi đang mở cửa sổ dòng lệnh, nút <b>Type into Command Prompt</b> gõ lệnh đó cho bạn. Lệnh xóa, format, registry luôn chờ bạn bấm.</p>
-      </div>
-      <div class="card">
-        <div class="ico" aria-hidden="true">↗</div>
-        <h3>Mở web giúp bạn</h3>
-        <p>"Shopee tìm máy cạo râu": câu trả lời có link thì nút <b>Open in Chrome</b> mở nó trong tab mới của trình duyệt bạn đang dùng.</p>
-      </div>
+    <div class="center">
+      <p class="eyebrow">Vì sao dùng thấy yên tâm</p>
+      <h2>Giúp nhiều, nhưng không làm thay bạn</h2>
     </div>
-
-    <div class="feature">
-      <img src="img/type-into.webp" width="900" height="626" loading="lazy" alt="Khung chat trả lời bằng lệnh cleanmgr kèm nút Type into Command Prompt, giao diện sáng và tối">
-      <div>
-        <h3>Không làm gì sau lưng bạn</h3>
-        <p>Nhân vật chỉ gợi ý, bạn là người bấm. Nó không tự bấm nút, không tự gửi tin nhắn, không bấm Enter trừ khi bạn bật <i>Run commands without asking</i>, và kể cả khi đó, lệnh có thể xóa hay đổi hệ thống vẫn chờ bạn.</p>
-        <p>Không gửi gì khi ô mật khẩu đang được chọn, và ảnh cửa sổ không bao giờ được lưu lại.</p>
+    <div class="points">
+      <div class="point">
+        <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M8 21h8"/></svg></div>
+        <h3>Không phải rời ứng dụng</h3>
+        <p>Khung chat mở ngay trên cửa sổ bạn đang dùng, ứng dụng đó vẫn giữ con trỏ. Không cần chụp màn hình, không cần copy sang chatbot.</p>
       </div>
-    </div>
-
-    <div class="feature flip">
-      <img src="img/moods-light.webp" width="1200" height="277" loading="lazy" alt="Nhân vật chào Good morning dưới dạng robot và cô gái, cùng các trạng thái vui, buồn và ngủ">
-      <div>
-        <h3>Có cảm xúc, có tính cách</h3>
-        <p>Nhân vật cười khi trả lời xong, buồn khi gặp lỗi, ngủ gật sau 5 phút và chào theo giờ trong ngày. Bấm đúp mở cửa sổ chat đầy đủ, kéo để di chuyển, chuột phải để ẩn.</p>
+      <div class="point">
+        <div class="ico o" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V5a2 2 0 0 1 4 0v6m0-2a2 2 0 0 1 4 0v4a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-3l-2-4a2 2 0 0 1 3-2l2 2"/></svg></div>
+        <h3>Bạn luôn là người bấm</h3>
+        <p>Nó chỉ nút, gõ sẵn lệnh, dán sẵn tin nhắn. Nó không tự bấm nút, không tự gửi tin và không bấm Enter khi bạn chưa cho phép.</p>
+      </div>
+      <div class="point">
+        <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>Riêng tư từ đầu</h3>
+        <p>Việc cho nhân vật nhìn cửa sổ tắt sẵn và hỏi lại trước khi bật. Không gửi gì khi ô mật khẩu đang được chọn, ảnh không bao giờ được lưu.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section id="orbit">
+<section class="alt">
   <div class="wrap">
-    <h2>Và mọi thứ Orbit vẫn làm</h2>
-    <p class="sub">Bôi đen chữ ở trình duyệt, email, tài liệu, gần như ở đâu cũng được, bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> rồi chọn việc cần làm. Câu trả lời mở ngay cạnh con trỏ.</p>
-    <div class="demo">
+    <div class="center">
+      <p class="eyebrow">Có cảm xúc, có tính cách</p>
+      <h2>Chọn bạn đồng hành của bạn</h2>
+      <p class="sub">Nó cười khi trả lời xong, buồn khi gặp lỗi, ngủ gật khi bạn bận và chào theo giờ trong ngày. Kéo để di chuyển, chuột phải để ẩn.</p>
+    </div>
+    <div class="cast">
+      <figure><div class="stage"><img src="img/char-robot-happy.webp" width="159" height="203" alt="Robot đang cười"></div><figcaption>Robot</figcaption></figure>
+      <figure><div class="stage"><img src="img/char-cat.webp" width="150" height="190" alt="Chú mèo cam"></div><figcaption>Mèo</figcaption></figure>
+      <figure><div class="stage"><img src="img/char-girl.webp" width="154" height="209" alt="Cô gái tóc đen"></div><figcaption>Cô gái</figcaption></figure>
+      <figure><div class="stage"><img src="img/char-robot-sleep.webp" width="177" height="202" alt="Robot đang ngủ gật"></div><figcaption>Ngủ gật<small>sau 5 phút</small></figcaption></figure>
+      <figure><div class="stage own" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></div><figcaption>Ảnh của bạn<small>PNG, GIF động, WebP</small></figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="center">
+      <p class="eyebrow">Và cả bộ công cụ Orbit</p>
+      <h2>Bôi đen chữ ở đâu, AI ở ngay đó</h2>
+      <p class="sub">Bôi đen chữ trong trình duyệt, email, tài liệu, bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> và chọn việc cần làm. Câu trả lời mở cạnh con trỏ.</p>
+    </div>
+    <div class="tools">
       <video src="img/demo.mp4" poster="img/demo-poster.jpg" width="720" height="404" autoplay muted loop playsinline preload="none" aria-label="Bôi đen chữ, vòng menu mở ra và câu trả lời hiện bên cạnh"></video>
-    </div>
-    <div class="grid four" style="margin-top:28px">
-      <div class="card"><h3>Sửa, dịch, viết lại</h3><p>Fix, Translate (111 ngôn ngữ), Rewrite, Simplify, Explain, Summarize, Synonyms, Examples, và bốn hành động của riêng bạn.</p></div>
-      <div class="card"><h3>Thay tại chỗ khi bạn muốn</h3><p><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> đặt câu trả lời vào chỗ đoạn chữ. Orbit không đổi gì cho tới khi bạn bấm.</p></div>
-      <div class="card"><h3>Đọc chữ trong ảnh</h3><p><b>Screen text</b>: kéo khung quanh chữ trong ảnh hay video, Orbit đọc ngay trên máy.</p></div>
-      <div class="card"><h3>AI bạn chọn</h3><p>Gemini, OpenAI, Anthropic, Ollama chạy offline trên máy, hoặc bất kỳ máy chủ tương thích OpenAI nào.</p></div>
+      <ul>
+        <li><b>Sửa, dịch, viết lại</b><span>Fix, Translate sang 111 ngôn ngữ, Rewrite, Simplify, Explain, Summarize, và bốn hành động của riêng bạn.</span></li>
+        <li><b>Thay tại chỗ khi bạn muốn</b><span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> đặt câu trả lời vào chỗ đoạn chữ cũ. Không bấm thì không gì thay đổi.</span></li>
+        <li><b>Đọc chữ trong ảnh</b><span>Kéo khung quanh chữ trong ảnh hay video, Orbit đọc ngay trên máy.</span></li>
+        <li><b>AI bạn chọn</b><span>Gemini, OpenAI, Anthropic, Ollama chạy offline trên máy, hoặc máy chủ tương thích OpenAI bất kỳ.</span></li>
+      </ul>
     </div>
   </div>
 </section>
 
-<section id="huong-dan">
+<section id="bat-dau" class="alt">
   <div class="wrap">
-    <h2>Hướng dẫn sử dụng</h2>
-    <p class="sub">Từ lúc tải về tới câu hỏi đầu tiên cho nhân vật, khoảng 5 phút.</p>
-    <div class="guide">
-      <nav class="toc" aria-label="Mục lục hướng dẫn">
-        <a href="#cai-windows">1. Cài trên Windows</a>
-        <a href="#cai-linux">2. Cài trên Linux</a>
-        <a href="#ket-noi-ai">3. Kết nối AI</a>
-        <a href="#dung-chu">4. Dùng với chữ bôi đen</a>
-        <a href="#dung-nhan-vat">5. Dùng nhân vật</a>
-        <a href="#phim-tat">6. Phím tắt</a>
-        <a href="#rieng-tu">7. Dữ liệu nào rời khỏi máy</a>
-        <a href="#cap-nhat">8. Lên bản mới</a>
-      </nav>
-      <article>
-        <h3 id="cai-windows">1. Cài trên Windows 10 hoặc 11</h3>
-        <ol>
-          <li>Bấm <a data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Tải cho Windows</a> rồi mở file vừa tải. Khoảng 5 MB.</li>
-          <li>Nếu Windows báo <i>"Windows protected your PC"</i>, bấm <b>More info</b>, rồi <b>Run anyway</b>. Bộ cài chưa được ký số nên Windows hỏi lại.</li>
-          <li>Biểu tượng Orbit xuất hiện cạnh đồng hồ và nhân vật robot ngồi ở góc màn hình.</li>
-        </ol>
-        <p>Không muốn cài? Tải <a data-download="portable" href="https://github.com/buihuynhhung/orbit/releases/latest">bản portable (.zip)</a>, giải nén ở đâu cũng được rồi chạy <code>orbit.exe</code>. Cài đặt, lịch sử và key nằm trong thư mục <code>data</code> ngay cạnh đó.</p>
-
-        <h3 id="cai-linux">2. Cài trên Linux</h3>
-        <p>Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản khác qua AppImage. Tải <code>.deb</code>, <code>.rpm</code>, AppImage hoặc <code>.tar.gz</code> ở <a href="https://github.com/buihuynhhung/orbit/releases/latest">bản phát hành mới nhất</a>, cho x86_64 hoặc aarch64.</p>
-        <p>Với AppImage: chuột phải file, <b>Properties &gt; Permissions</b>, bật <i>Allow executing file as program</i>, rồi bấm đúp để chạy.</p>
-        <div class="note">Trên Linux nhân vật chỉ nhận ảnh cửa sổ, không đọc được tên nút, nên khung cam dựa vào vị trí nút mà AI thấy trong ảnh.</div>
-
-        <h3 id="ket-noi-ai">3. Kết nối một AI</h3>
-        <p>Bấm đúp biểu tượng Orbit cạnh đồng hồ, mở <b>AI provider</b> và chọn một:</p>
-        <table>
-          <tr><th></th><th>Cần gì</th><th>Chi phí</th></tr>
-          <tr><td><b>Gemini</b>, <b>OpenAI</b> hoặc <b>Anthropic</b></td><td>API key lấy từ trang của họ</td><td>Có thể tính phí theo mức dùng</td></tr>
-          <tr><td><b>Ollama</b></td><td>Cài Ollama trên máy, không cần key</td><td>Miễn phí, chạy offline</td></tr>
-          <tr><td><b>Custom</b></td><td>Địa chỉ máy chủ tương thích OpenAI, như LM Studio hay OpenRouter</td><td>Tùy máy chủ</td></tr>
-        </table>
-        <p>Để nhân vật nhìn được cửa sổ, hãy chọn model đọc được ảnh (Gemini, GPT hay Claude bản mới đều được).</p>
-
-        <h3 id="dung-chu">4. Dùng với chữ bôi đen</h3>
-        <ol>
-          <li>Bôi đen một đoạn chữ ở bất kỳ ứng dụng nào.</li>
-          <li>Bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd>. Vòng menu mở ngay tại con trỏ.</li>
-          <li>Chọn <b>Fix</b>, <b>Translate</b>, <b>Rewrite</b>… Câu trả lời hiện bên cạnh.</li>
-          <li>Thích kết quả? <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> thay đoạn chữ gốc, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> copy, <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd> hỏi tiếp.</li>
-        </ol>
-        <p>Không có chữ để chọn? Chọn <b>Screen text</b> trong vòng menu rồi kéo khung quanh chữ trên màn hình, hoặc bấm <kbd>Alt</kbd> <kbd>Q</kbd> để mở chat.</p>
-
-        <h3 id="dung-nhan-vat">5. Dùng nhân vật đồng hành</h3>
-        <p><b>Bật cho nhân vật nhìn cửa sổ</b> (làm một lần):</p>
-        <ol>
-          <li>Mở <b>Settings &gt; General</b>, kéo xuống mục <b>Companion</b>. Ở đây cũng đổi được nhân vật (Robot, Cat, Girl hoặc ảnh của bạn) và kích thước.</li>
-          <li>Bật <b>Let the companion see the window</b>. Orbit giải thích những gì sẽ được gửi và hỏi lại trước khi bật.</li>
-        </ol>
-        <p><b>Hỏi về cửa sổ đang mở:</b></p>
-        <ol>
-          <li>Mở ứng dụng bạn cần hỏi, ví dụ Control Panel hay Zalo, cho nó nằm phía trước.</li>
-          <li>Bấm vào nhân vật, hoặc bấm <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd>. Chip <i>Looking at Zalo</i> cho biết nó đang nhìn cửa sổ nào; bấm × trên chip nếu không muốn gửi ảnh lần này.</li>
-          <li>Gõ câu hỏi rồi Enter.</li>
-        </ol>
-        <table>
-          <tr><th>Bạn hỏi</th><th>Nhân vật làm</th></tr>
-          <tr><td>"Bấm cái nào để ra quản lý user?" ở Control Panel</td><td>Nói tên nút và vẽ khung cam quanh nút đó vài giây. <b>Show me where</b> vẽ lại khung.</td></tr>
-          <tr><td>"Bạn A hỏi vậy nên trả lời thế nào?" trong nhóm Zalo</td><td>Viết sẵn câu trả lời. <b>Insert into Zalo</b> dán nó vào ô nhập tin; bạn đọc lại rồi tự bấm gửi.</td></tr>
-          <tr><td>"Lỗi này nghĩa là gì?" trên ứng dụng bất kỳ</td><td>Đọc thông báo trong cửa sổ và giải thích.</td></tr>
-          <tr><td>"Xóa thư mục temp" khi đang mở Command Prompt</td><td>Đưa lệnh kèm nút <b>Type into Command Prompt</b>. Lệnh nguy hiểm có dòng cảnh báo và chờ bạn bấm.</td></tr>
-          <tr><td>"Shopee tìm máy cạo râu"</td><td>Đưa link kèm nút <b>Open in Chrome</b> (hoặc trình duyệt bạn đang dùng).</td></tr>
-        </table>
-        <img src="img/open-link.webp" width="900" height="668" loading="lazy" style="width:min(560px, 100%);border-radius:16px;border:1px solid var(--line)" alt="Khung chat mở kết quả tìm máy cạo râu trên Shopee bằng nút Open in Chrome, giao diện sáng và tối">
-        <div class="feature" style="margin-top:20px">
-          <img class="tall" src="img/auto-run.webp" width="450" height="690" loading="lazy" alt="Khung chat đưa lệnh rd /s /q %TEMP% kèm cảnh báo lệnh này có thể xóa nên chờ bạn bấm">
-          <div>
-            <p><b>Run commands without asking</b> (trong Settings &gt; General, mục Companion, tắt sẵn): lệnh trong câu trả lời được gõ và chạy luôn, link được mở luôn. Lệnh xóa, đổi hệ thống hay nối nhiều lệnh vẫn luôn chờ bạn bấm.</p>
-            <p><b>Thao tác với nhân vật:</b> bấm để mở khung chat, bấm đúp để mở cửa sổ chat đầy đủ, kéo để di chuyển, chuột phải để ẩn (biểu tượng cạnh đồng hồ hiện lại). Trong khung chat có <b>Selected text</b> để làm việc với đoạn chữ đang bôi đen và <b>Continue in chat</b> để hỏi tiếp ở cửa sổ lớn.</p>
-          </div>
-        </div>
-
-        <h3 id="phim-tat">6. Phím tắt</h3>
-        <table>
-          <tr><th>Phím</th><th>Tác dụng</th></tr>
-          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd></td><td>Mở vòng menu trên đoạn chữ đã bôi đen</td></tr>
-          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd></td><td>Thay đoạn chữ bằng câu trả lời</td></tr>
-          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd></td><td>Copy câu trả lời</td></tr>
-          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd></td><td>Hỏi tiếp</td></tr>
-          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd></td><td>Dịch và đọc to</td></tr>
-          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd></td><td>Đọc to đoạn đã chọn</td></tr>
-          <tr><td><kbd>Alt</kbd> <kbd>Q</kbd></td><td>Mở chat</td></tr>
-          <tr><td><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd></td><td>Mở hoặc đóng khung chat của nhân vật</td></tr>
-          <tr><td><kbd>Esc</kbd></td><td>Đóng</td></tr>
-        </table>
-        <p>Đổi phím nào cũng được trong Settings.</p>
-
-        <h3 id="rieng-tu">7. Dữ liệu nào rời khỏi máy</h3>
-        <table>
-          <tr><th>Gì</th><th>Đi đâu</th></tr>
-          <tr><td><b>Đoạn chữ của bạn</b></td><td>Gửi tới AI bạn chọn, chỉ khi bạn chọn một hành động. Dùng Ollama thì ở lại trên máy.</td></tr>
-          <tr><td><b>API key</b></td><td>Ở trên máy, được mã hóa. Chỉ gửi tới đúng AI của nó.</td></tr>
-          <tr><td><b>Cửa sổ bạn hỏi nhân vật</b></td><td>Tắt sẵn. Khi bật, ảnh cửa sổ đó (và trên Windows cả tên nút, chữ trong đó) gửi tới AI kèm mỗi câu hỏi. Không gửi khi ô mật khẩu đang được chọn, không lưu lại.</td></tr>
-          <tr><td><b>Screen text</b></td><td>Ảnh không bị gửi đi, Orbit đọc chữ ngay trên máy.</td></tr>
-          <tr><td><b>Theo dõi</b></td><td>Không có. Orbit Companion không bao giờ tự kiểm tra cập nhật.</td></tr>
-        </table>
-
-        <h3 id="cap-nhat">8. Lên bản mới</h3>
-        <p>Orbit Companion không tự cập nhật. Khi có bản mới, tải bộ cài và cài đè lên bản cũ, cài đặt và key vẫn giữ nguyên. Với bản portable, thay file <code>orbit.exe</code>.</p>
-      </article>
+    <div class="center">
+      <p class="eyebrow">Khoảng 5 phút</p>
+      <h2>Bắt đầu trong 3 bước</h2>
     </div>
+    <div class="steps">
+      <div class="step"><h3>Tải và cài</h3><p>Mở bộ cài khoảng 5 MB. Nếu Windows hỏi, bấm <b>More info</b> rồi <b>Run anyway</b>. Nhân vật xuất hiện ở góc màn hình.</p></div>
+      <div class="step"><h3>Kết nối một AI</h3><p>Bấm đúp biểu tượng Orbit cạnh đồng hồ, mở <b>AI provider</b> và dán API key Gemini, OpenAI hay Anthropic, hoặc dùng Ollama miễn phí.</p></div>
+      <div class="step"><h3>Cho nhân vật nhìn cửa sổ</h3><p>Trong <b>Settings &gt; General</b>, bật <b>Let the companion see the window</b>. Rồi mở ứng dụng bất kỳ và hỏi.</p></div>
+    </div>
+    <p class="more"><a href="huong-dan/">Xem hướng dẫn sử dụng đầy đủ →</a></p>
   </div>
 </section>
 
 <section id="hoi-dap">
   <div class="wrap">
-    <h2>Hỏi đáp</h2>
-    <details><summary>Bấm phím tắt mà không có gì xảy ra.</summary><p>Bôi đen chữ trước đã. Orbit không đọc được chữ trong ứng dụng chạy quyền administrator.</p></details>
-    <details><summary>Bấm Insert into mà không thấy gì.</summary><p>Bấm lại vào cửa sổ bạn vừa hỏi trước đã: Orbit chỉ dán vào cửa sổ đó khi nó đang ở phía trước, và Windows không cho dán vào ứng dụng chạy quyền administrator.</p></details>
-    <details><summary>Gemini báo "The model is busy right now".</summary><p>Model đang quá tải phía Google. Orbit đã tự hỏi lại sau 2 và 5 giây; đợi một lát hoặc chọn model khác trong AI provider.</p></details>
-    <details><summary>Orbit Companion khác Orbit gốc thế nào?</summary><p>Giữ đủ mọi tính năng của <a href="https://github.com/Yasine8710/orbit">Orbit</a> do Yasine8710 tạo ra, và thêm nhân vật đồng hành nhìn được cửa sổ, nút Show my screen trong chat, tự hỏi lại khi model bận, và tắt tự cập nhật ngầm.</p></details>
-    <details><summary>Tôi đang dùng Orbit bản gốc. Chuyển sang được không?</summary><p>Được. Thoát Orbit cũ rồi chạy bộ cài mới. Hai bản dùng chung thư mục cài đặt, nên key và cài đặt vẫn còn.</p></details>
-    <details><summary>Có mất tiền không?</summary><p>Orbit Companion miễn phí và mã nguồn mở (MIT). Bạn chỉ trả cho nhà cung cấp AI nếu dùng key trả phí; dùng Ollama trên máy thì hoàn toàn miễn phí.</p></details>
+    <h2 class="center">Hỏi đáp</h2>
+    <div class="faq">
+      <details><summary>Có mất tiền không?</summary><p>Orbit Companion miễn phí và mã nguồn mở (MIT). Bạn chỉ trả cho nhà cung cấp AI nếu dùng key trả phí; Ollama chạy trên máy thì hoàn toàn miễn phí.</p></details>
+      <details><summary>Ảnh màn hình của tôi có bị gửi đi không?</summary><p>Chỉ khi bạn bật <i>Let the companion see the window</i>, và chỉ ảnh cửa sổ bạn đang hỏi, gửi tới AI bạn chọn kèm câu hỏi. Không gửi khi ô mật khẩu đang được chọn, không lưu lại. Bấm × trên chip <i>Looking at…</i> để không gửi lần đó.</p></details>
+      <details><summary>Nó có tự bấm hay tự gửi tin nhắn không?</summary><p>Không. Nó chỉ khoanh nút, gõ sẵn lệnh hoặc dán sẵn tin nhắn khi bạn bấm nút trong khung chat. Enter và nút Gửi luôn để bạn bấm.</p></details>
+      <details><summary>Chạy được trên máy nào?</summary><p>Windows 10, 11 và Linux (Ubuntu 22.04 trở lên, Debian 12, Fedora 40, và các bản khác qua AppImage). Trên Linux nhân vật nhận ảnh cửa sổ nhưng không đọc được tên nút.</p></details>
+      <details><summary>Khác gì Orbit bản gốc?</summary><p>Giữ đủ mọi tính năng của <a href="https://github.com/Yasine8710/orbit">Orbit</a> do Yasine8710 tạo ra, và thêm nhân vật đồng hành nhìn được cửa sổ, chia sẻ màn hình trong chat, tự hỏi lại khi model bận. Đang dùng Orbit gốc thì cài đè lên, key và cài đặt vẫn giữ nguyên.</p></details>
+    </div>
+    <p class="more"><a href="huong-dan/#hoi-dap">Thêm câu hỏi trong hướng dẫn →</a></p>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap">
+    <div class="box">
+      <img src="img/char-robot-happy.webp" width="159" height="203" alt="">
+      <h2>Có thêm một người bạn trên màn hình</h2>
+      <p>Miễn phí, không cần tài khoản, cài trong một phút.</p>
+      <a class="btn" data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Tải Orbit Companion</a>
+      <p class="release-note" data-release>Windows 10, 11 và Linux</p>
+    </div>
   </div>
 </section>
 </main>
@@ -249,7 +263,7 @@
 <footer>
   <div class="wrap">
     <span>Orbit Companion, phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit</a> của Yasine8710 · Giấy phép <a href="https://github.com/buihuynhhung/orbit/blob/main/LICENSE">MIT</a></span>
-    <span><a href="https://github.com/buihuynhhung/orbit">Mã nguồn</a> · <a href="https://github.com/buihuynhhung/orbit/issues">Báo lỗi</a> · <a href="https://github.com/buihuynhhung/orbit/releases">Các bản phát hành</a> · <a href="en/" hreflang="en">English</a></span>
+    <span><a href="huong-dan/">Hướng dẫn</a> · <a href="https://github.com/buihuynhhung/orbit">Mã nguồn</a> · <a href="https://github.com/buihuynhhung/orbit/issues">Báo lỗi</a> · <a href="https://github.com/buihuynhhung/orbit/releases">Các bản phát hành</a> · <a href="en/" hreflang="en">English</a></span>
   </div>
 </footer>
 </body>
