@@ -28,7 +28,7 @@ Bôi đen đoạn chữ ngay tại chỗ, bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <
 <a href="https://orbit-sandy-two-36.vercel.app/#tour"><img src="media/orbit-demo.gif" width="100%" alt="Orbit khi dùng: bôi đen chữ, vòng menu mở ra và câu trả lời hiện bên cạnh"></a>
 
 > [!NOTE]
-> Repo này là bản fork của [Yasine8710/orbit](https://github.com/Yasine8710/orbit). Bản fork giữ đủ mọi tính năng gốc và thêm nhân vật đồng hành trên màn hình, gửi ảnh màn hình trong chat và vài thay đổi an toàn, xem ở [Bản fork thêm gì](#bản-fork-thêm-gì). Bộ cài ở đây do GitHub Actions build từ chính mã nguồn này.
+> Repo này là bản fork của [Yasine8710/orbit](https://github.com/Yasine8710/orbit). Bản fork giữ đủ mọi tính năng gốc và thêm nhân vật đồng hành nhìn được cửa sổ bạn đang hỏi, gửi ảnh màn hình trong chat và vài thay đổi an toàn, xem ở [Bản fork thêm gì](#bản-fork-thêm-gì). Bộ cài ở đây do GitHub Actions build từ chính mã nguồn này.
 
 **Mục lục:** [Tính năng](#một-câu-năm-kết-quả) · [Bản fork thêm gì](#bản-fork-thêm-gì) · [Cài đặt](#cài-đặt) · [Phím tắt](#phím-tắt) · [Quyền riêng tư](#dữ-liệu-nào-rời-khỏi-máy) · [Phát hành](#phát-hành-và-phiên-bản) · [Tự build](#tự-build-từ-mã-nguồn) · [Hỏi đáp](#hỏi-đáp)
 
@@ -62,17 +62,35 @@ Ngoài ra còn <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 
 ## Bản fork thêm gì
 
-**Nhân vật đồng hành trên màn hình.** Một nhân vật nhỏ (robot, mèo, cô gái hoặc ảnh của riêng bạn) ngồi ở góc màn hình. Bấm vào nó, khung chat mở ngay phía trên mà không giành focus của ứng dụng bạn đang dùng. Nó cười khi trả lời xong, buồn khi gặp lỗi, ngủ gật sau 5 phút và chào theo giờ trong ngày. Bấm đúp mở cửa sổ chat đầy đủ, kéo để di chuyển, chuột phải để ẩn.
+### Nhân vật đồng hành trên màn hình
+
+Một nhân vật nhỏ (robot, mèo, cô gái hoặc ảnh của riêng bạn) ngồi ở góc màn hình. Bấm vào nó, khung chat mở ngay phía trên mà không giành focus của ứng dụng bạn đang dùng. Nó cười khi trả lời xong, buồn khi gặp lỗi, ngủ gật sau 5 phút và chào theo giờ trong ngày. Bấm đúp mở cửa sổ chat đầy đủ, kéo để di chuyển, chuột phải để ẩn.
 
 <img src="media/readme/companion-moods.png" width="100%" alt="Nhân vật chào Good morning dưới dạng robot và cô gái, cùng các trạng thái vui, buồn và ngủ">
 
-**Nhìn cửa sổ bạn đang hỏi.** Bật *Let the companion see the window*, mỗi câu hỏi trong khung chat sẽ kèm ảnh cửa sổ bạn đang mở, nên hỏi "bấm cái nào để ra quản lý user" ở Control Panel hay "bạn A hỏi vậy nên trả lời thế nào" trong nhóm chat đều được trả lời theo đúng màn hình. Nó khoanh khung quanh nút cần bấm, và bản nháp trả lời chat có nút **Insert into Zalo** để đưa vào ô nhập cho bạn tự gửi. Bấm **Alt+Shift+Space** (đổi được trong Settings) để mở khung chat và gõ ngay. Chip *Looking at* báo điều đó, bấm × để không gửi ảnh. Không gửi gì khi ô mật khẩu đang được chọn.
+### Hỏi về cửa sổ bạn đang mở
 
-**Gõ lệnh giúp bạn.** Đang mở cửa sổ dòng lệnh mà hỏi khung chat một lệnh, nó sẽ hiện nút **Type into Command Prompt**. Orbit gõ lệnh vào cửa sổ đó và không bao giờ bấm Enter, trừ khi bạn bật *Run commands without asking*; lệnh nguy hiểm (xóa, format, registry, tắt máy, pipe…) luôn chờ bạn bấm. Câu trả lời có link sẽ có nút **Open in** trình duyệt.
+Bật *Let the companion see the window* trong **Settings > General**, mục Companion (tắt sẵn, Orbit hỏi lại trước khi bật). Từ đó, mỗi câu hỏi trong khung chat của nhân vật sẽ kèm ảnh cửa sổ mà khung chat mở phía trên, và trên Windows kèm cả tên các nút, link và chữ Orbit đọc được trong cửa sổ đó qua UI Automation. Nhân vật trả lời theo đúng những gì đang có trên màn hình, gọi tên nút đúng như chữ ghi trên đó.
+
+| Bạn hỏi | Nhân vật |
+|---|---|
+| "Bấm cái nào để ra quản lý user?" ở Control Panel | Nói tên nút và vẽ khung cam quanh nút đó vài giây. Nút **Show me where** vẽ lại khung. Nó không bao giờ tự bấm. |
+| "Bạn A hỏi vậy nên trả lời thế nào?" trong nhóm Zalo | Viết sẵn câu trả lời và hiện nút **Insert into Zalo** để dán vào ô nhập tin. Orbit không bao giờ bấm Enter, bạn đọc lại rồi tự gửi. |
+| "Lỗi này nghĩa là gì?" trên ứng dụng bất kỳ | Đọc thông báo trong cửa sổ và giải thích, bạn không cần tự chụp màn hình. |
+
+Bấm <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> để mở khung chat ngay trên ứng dụng phía trước, con trỏ nằm sẵn trong ô nhập; bấm lần nữa để đóng. Đổi phím khác trong **Settings > General**.
+
+Chip *Looking at Zalo* trong khung chat cho biết nó đang nhìn cửa sổ nào; bấm × để không gửi ảnh và chữ cho tới lần mở khung chat sau. Không gửi gì khi ô mật khẩu đang được chọn, Orbit không bao giờ đọc ô mật khẩu hay nội dung bạn gõ trong ô nhập, và ảnh không bao giờ được lưu lại. Trên Linux nhân vật chỉ nhận ảnh, nên khung cam dựa vào vị trí nút mà model đọc được trong ảnh.
+
+### Gõ lệnh và mở link giúp bạn
+
+Đang mở cửa sổ dòng lệnh mà hỏi khung chat một lệnh, nó sẽ hiện nút **Type into Command Prompt**. Orbit gõ lệnh vào cửa sổ đó và không bao giờ bấm Enter, trừ khi bạn bật *Run commands without asking*; lệnh nguy hiểm (xóa, format, registry, tắt máy, pipe…) luôn chờ bạn bấm. Câu trả lời có link sẽ có nút **Open in** trình duyệt.
 
 <img src="media/readme/companion-type-into.png" width="100%" alt="Khung chat của nhân vật trả lời bằng lệnh cleanmgr kèm nút Type into Command Prompt, giao diện sáng và tối">
 
-| Cũng mới | Làm gì |
+### Cũng mới
+
+| Tính năng | Làm gì |
 |---|---|
 | **Show my screen** | Nút trong chat đính ảnh màn hình vào tin nhắn kế tiếp, gỡ được trước khi gửi. |
 | **Share what I am working in** | Tắt sẵn. Khi bật, tên ứng dụng và tiêu đề cửa sổ phía trước được gửi kèm mỗi yêu cầu để câu trả lời sát việc bạn đang làm. |
@@ -113,6 +131,7 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> | Dịch và đọc to |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd> | Đọc to đoạn đã chọn |
 | <kbd>Alt</kbd> <kbd>Q</kbd> | Mở chat |
+| <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | Mở hoặc đóng khung chat của nhân vật (khi nhân vật đang bật) |
 | <kbd>Esc</kbd> | Đóng |
 
 Đổi được trong Settings.
@@ -127,6 +146,7 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 | **Giọng nói** | Tắt sẵn. Khi bạn giữ phím tắt, âm thanh được gửi tới Google Gemini để chuyển thành chữ. |
 | **Điều khiển máy tính** | Thử nghiệm, tắt sẵn. Trong lúc chạy, nó gửi ảnh màn hình tới Google Gemini. |
 | **Bạn đang làm gì** | Tắt sẵn. Nếu bật Share what I am working in, tên ứng dụng và tiêu đề cửa sổ phía trước được gửi tới AI kèm mỗi yêu cầu và tin nhắn. |
+| **Cửa sổ bạn hỏi nhân vật** | Tắt sẵn. Nếu bật Let the companion see the window, ảnh cửa sổ đó, và trên Windows cả tên nút và chữ đọc được trong đó, được gửi tới AI kèm mỗi câu hỏi trong khung chat. Không gửi khi ô mật khẩu đang được chọn, không lưu lại. |
 | **Màn hình trong chat** | Chỉ khi bạn bấm Show my screen rồi Send. Ảnh gửi tới AI bạn chọn. |
 | **Theo dõi** | Không có. Bản fork này không bao giờ kiểm tra cập nhật. |
 
@@ -167,6 +187,14 @@ Bộ cài nằm ở `src/target/release/Orbit-RS-Setup.exe`. Để tạo bản p
 <br>
 
 Bôi đen chữ trước đã. Orbit không đọc được chữ trong ứng dụng chạy quyền administrator.
+
+</details>
+
+<details>
+<summary><b>Bấm Insert into mà không thấy gì.</b></summary>
+<br>
+
+Bấm lại vào cửa sổ bạn vừa hỏi trước đã: Orbit chỉ dán vào cửa sổ đó khi nó đang ở phía trước, và Windows không cho dán vào ứng dụng chạy quyền administrator.
 
 </details>
 

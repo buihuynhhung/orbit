@@ -28,7 +28,7 @@ Select it where it is, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> and
 <a href="https://orbit-sandy-two-36.vercel.app/#tour"><img src="media/orbit-demo.gif" width="100%" alt="Orbit in use: text is selected, the ring opens and the answer appears beside it"></a>
 
 > [!NOTE]
-> This repository is a fork of [Yasine8710/orbit](https://github.com/Yasine8710/orbit). It keeps every upstream feature and adds a desktop companion, screen sharing in the chat and a few safety changes, listed under [What this fork adds](#what-this-fork-adds). Installers here are built by GitHub Actions from this code.
+> This repository is a fork of [Yasine8710/orbit](https://github.com/Yasine8710/orbit). It keeps every upstream feature and adds a desktop companion that can see the window you ask about, screen sharing in the chat and a few safety changes, listed under [What this fork adds](#what-this-fork-adds). Installers here are built by GitHub Actions from this code.
 
 **Contents:** [Features](#one-sentence-five-results) · [What this fork adds](#what-this-fork-adds) · [Install](#install) · [Shortcuts](#shortcuts) · [Privacy](#what-leaves-your-pc) · [Releases](#releases-and-versions) · [Build](#build-from-source) · [Questions](#questions)
 
@@ -62,17 +62,35 @@ There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 
 ## What this fork adds
 
-**A companion on your desktop.** A small character (robot, cat, girl or a picture of your own) sits in a corner of the screen. Click it and a chat panel opens right above it, without taking focus from the app you are in. It smiles when an answer is done, droops on an error, falls asleep after 5 minutes and greets you by the time of day. Double-click opens the full chat, drag moves it, right-click hides it.
+### A companion on your desktop
+
+A small character (robot, cat, girl or a picture of your own) sits in a corner of the screen. Click it and a chat panel opens right above it, without taking focus from the app you are in. It smiles when an answer is done, droops on an error, falls asleep after 5 minutes and greets you by the time of day. Double-click opens the full chat, drag moves it, right-click hides it.
 
 <img src="media/readme/companion-moods.png" width="100%" alt="The companion greeting with Good morning, as a robot and as a girl, and its happy, sad and asleep moods">
 
-**It can see the window you ask about.** Turn on *Let the companion see the window* and every question in the panel carries a picture of the window you are in, so "which one do I click to open user accounts?" in Control Panel or "how should I answer this?" in a group chat gets an answer about what is on your screen. It frames the button it tells you to click, and a suggested reply to a chat gets **Insert into Zalo**, which puts it in the message box for you to send. Press **Alt+Shift+Space** (changeable in Settings) to open the panel and type at once. A *Looking at* chip shows it; its × keeps the picture back. Nothing is sent while a password box has focus.
+### Ask about the window you are in
 
-**It can type for you.** Ask the panel for a command while a terminal is open and it shows a **Type into Command Prompt** button. Orbit types the command into that window and never presses Enter unless you turn on *Run commands without asking*; risky commands (delete, format, registry, shutdown, pipes and the like) always wait for your click. A link in an answer gets **Open in your browser**.
+Turn on *Let the companion see the window* in **Settings > General**, under Companion (off by default, and Orbit asks before it turns on). From then on, each question you ask in the panel goes with a picture of the window the panel opened over and, on Windows, the names of the buttons, links and text Orbit reads in it with UI Automation. The companion answers about what is on your screen, using the words written there.
+
+| You ask | The companion |
+|---|---|
+| "Which one do I click to manage user accounts?" in Control Panel | Names the button and draws an orange frame around it for a few seconds. **Show me where** draws it again. It never clicks for you. |
+| "How should I answer A?" in a Zalo group chat | Writes a reply and shows **Insert into Zalo**, which pastes it into the message box. Orbit never presses Enter, so you read it and send it yourself. |
+| "What does this error mean?" over any app | Reads the message in the window and explains it, without a screenshot from you. |
+
+Press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> to open the panel over the app in front with the cursor already in its box, and again to close it. You can pick another key in **Settings > General**.
+
+A *Looking at Zalo* chip in the panel names the window it sees; its × keeps the picture and text back until the panel opens again. Nothing is sent while a password box has focus, Orbit never reads a password box or what you typed in a box, and the picture is never saved. On Linux the companion gets the picture alone, so the frame comes from where the model reads the button in the picture.
+
+### Type and open for you
+
+Ask the panel for a command while a terminal is open and it shows a **Type into Command Prompt** button. Orbit types the command into that window and never presses Enter unless you turn on *Run commands without asking*; risky commands (delete, format, registry, shutdown, pipes and the like) always wait for your click. A link in an answer gets **Open in your browser**.
 
 <img src="media/readme/companion-type-into.png" width="100%" alt="The companion panel answering with the cleanmgr command and a Type into Command Prompt button, in light and dark themes">
 
-| Also new | What it does |
+### Also new
+
+| Feature | What it does |
 |---|---|
 | **Show my screen** | A button in the chat attaches a picture of your screen to the next message, and you can remove it before sending. |
 | **Share what I am working in** | Off by default. When on, the name of the app and the title of the window in front go with each request, so answers fit what you are doing. |
@@ -113,6 +131,7 @@ Ubuntu 22.04 or newer, Debian 12, Linux Mint 21 and Fedora 40, and other distros
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> | Translate and read aloud |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd> | Read the selection aloud |
 | <kbd>Alt</kbd> <kbd>Q</kbd> | Open the chat |
+| <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> | Open or close the companion's panel (while the companion is on) |
 | <kbd>Esc</kbd> | Close |
 
 You can change them in Settings.
@@ -127,6 +146,7 @@ You can change them in Settings.
 | **Your voice** | Off by default. While you hold the shortcut, the audio goes to Google Gemini to become text. |
 | **Computer control** | Experimental and off by default. It sends pictures of your screen to Google Gemini while it works. |
 | **What you are working in** | Off by default. If you turn on Share what I am working in, the name of the app and the title of the window in front go to your AI with each request and chat message. |
+| **The window you ask the companion about** | Off by default. If you turn on Let the companion see the window, a picture of that window, and on Windows the button names and text read in it, go to your AI with each panel question. Never while a password box has focus, never saved. |
 | **Your screen in the chat** | Only when you press Show my screen and then Send. The picture goes to the AI you chose. |
 | **Tracking** | None. This fork never checks for updates. |
 
@@ -167,6 +187,14 @@ The installer lands in `src/target/release/Orbit-RS-Setup.exe`. For the portable
 <br>
 
 Select some text first. Orbit can't read text in apps that run as administrator.
+
+</details>
+
+<details>
+<summary><b>Insert into does nothing.</b></summary>
+<br>
+
+Click back into the window you asked about first: Orbit only pastes into it while it is in front again, and Windows keeps it from pasting into apps run as administrator.
 
 </details>
 
