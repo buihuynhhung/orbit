@@ -1392,7 +1392,7 @@
   };
   $("seewindow").onchange = () => {
     // A picture of the window can show mails, chats or documents: say what goes where, and leave it off unless the user agrees.
-    if ($("seewindow").checked && !confirm("Let the companion see the window?\n\nEach time you ask in the companion's panel, Orbit will send your AI provider a picture of the window you are in, and the buttons and text it can read there, with your question. It can show mails, chats or documents that are open there. Nothing is sent while a password box has focus, and the × on \"Looking at\" keeps it back for that panel.\n\nYou can turn this off again here at any time.")) {
+    if ($("seewindow").checked && !confirm("Let the companion see the window?\n\nOrbit can send your AI provider a picture of the window and its readable buttons and text. This may include emails, chats or documents. Each question goes without window attachments if Orbit cannot verify the active window, visibility or password focus, including on Wayland. The × on \"Looking at\" keeps it back for that panel.\n\nYou can turn this off again here at any time.")) {
       $("seewindow").checked = false;
       return;
     }

@@ -108,6 +108,8 @@
       await ctx.resume();
       if (my === attempt) window.rec.ready(id);
     } catch (e) {
+      // A cancelled resume may reject after another recording has taken over.
+      if (my !== attempt) return;
       stream.getTracks().forEach((t) => t.stop());
       shut();
       window.rec.fail(id, "error");

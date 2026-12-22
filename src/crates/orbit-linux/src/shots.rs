@@ -17,6 +17,42 @@ pub fn capture_all() -> Vec<Shot> {
         .collect()
 }
 
+/// Read the authorized X11 drawable directly. Never request a portal desktop image here.
+pub fn capture_window(hwnd: isize) -> Option<Shot> {
+    if crate::wayland::active() {
+        return None;
+    }
+    let x = x()?;
+    let (left, top, right, bottom) = crate::keys::window_rect(hwnd)?;
+    let width = u16::try_from(right - left).ok()?;
+    let height = u16::try_from(bottom - top).ok()?;
+    if u32::from(width) * u32::from(height) > 32_000_000 {
+        return None;
+    }
+    let reply = x
+        .conn
+        .get_image(
+            ImageFormat::Z_PIXMAP,
+            u32::try_from(hwnd).ok()?,
+            0,
+            0,
+            width,
+            height,
+            !0,
+        )
+        .ok()?
+        .reply()
+        .ok()?;
+    Some(Shot {
+        x: left,
+        y: top,
+        width: width.into(),
+        height: height.into(),
+        scale: 1.0,
+        rgba: to_rgba(&reply.data, width.into(), height.into(), reply.depth)?,
+    })
+}
+
 /// The primary monitor, whole.
 pub fn capture_primary() -> Option<Shot> {
     let (a, _) = screen::primary();

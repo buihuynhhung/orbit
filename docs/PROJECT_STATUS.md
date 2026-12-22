@@ -1,0 +1,99 @@
+# Orbit Companion project status
+
+**Snapshot · 2026-12-22 · `main` · `6c8fc9e` · local tag `v1.0.22`**
+
+The Windows release binaries and portable archive built locally. At the audited commit the filtered Windows workspace run passed 286 tests and failed two in `orbit-providers`. See the [local P0 #4 results](#provider-fixture-verification) for the working tree. Two desktop probes were deliberately excluded. Linux, live services and interactive behavior were outside this run.
+
+This report distinguishes current source, local checks and historical evidence. [Architecture](ARCHITECTURE.md) explains the code paths. [Development](DEVELOPMENT.md) contains reproduction steps. [Roadmap](ROADMAP.md) contains proposals only.
+
+## Baseline and history
+
+`git describe --tags --exact-match` returned `v1.0.22`. The checkout had 157 commits reachable from HEAD and a clean working tree before documentation work. [App](../src/crates/orbit-app/Cargo.toml) and [setup](../src/crates/orbit-setup/Cargo.toml) both declare `1.0.22`. The version commit changes only those manifests, [Cargo.lock](../src/Cargo.lock) and [CLAUDE.md](../CLAUDE.md). Its parent is `10d698a`, a funding metadata change. This matches the [release path filters](../.github/workflows/release.yml). Remote Actions status and published asset contents were not queried.
+
+| Local Git evidence | What changed |
+|---|---|
+| `5718bba`, `672517a` | Rust source imported, then the OpenAI-compatible Custom provider added. |
+| `90a09e5`, `9f704f8`, `cfff057` | Linux X11, GNOME Wayland and later GNOME Wayland control. |
+| `8f01bb2`, `181d457`, `900b3ff` | Fork disables upstream updates, adds the companion and makes foreground context opt-in. |
+| `b2873fe`, `23a7842` through `36d512e` | Automatic releases, then window images, UI Automation text, highlighting, reply insertion and a panel shortcut. |
+| `e345994`, `c9d9ec2`, `6f3fc25` | Companion branding retained legacy install identities. Site-only changes excluded from releases. Web analytics added to site pages. |
+
+## Implemented in this tree
+
+Implementation means there is a source path. For prior manual coverage see the [parity ledger](../documentation/02-feature-parity-spec.md), especially sections 2.7–2.9. Its `done` and `wip` labels have different evidence levels from a signed `verified` result.
+
+| Area | Current implementation and limits | Evidence |
+|---|---|---|
+| Desktop | Tray, single instance, shortcuts, Ring, Stack, Arc and Dock, follow-up, copy, explicit replacement, tutorial and settings. Eight built-ins share 12 top-level slots with custom actions. Hiding built-ins frees slots. Screen tools are additional. | [main.rs](../src/crates/orbit-app/src/main.rs), [actions.rs](../src/crates/orbit-core/src/actions.rs), [settings.rs](../src/crates/orbit-core/src/settings.rs) |
+| Providers | Gemini by default, OpenAI, Anthropic, local Ollama and Custom. Per-action routing, streaming, cancellation, busy retries on the shared completion path and Ollama lifecycle/model downloads. | [pipeline.rs](../src/crates/orbit-app/src/pipeline.rs), [providers](../src/crates/orbit-providers/src/), [Ollama](../src/crates/orbit-providers/src/ollama.rs) |
+| Chat and companion | Session chat, attachments, screen button, Do it, companion skins, moods and panel. App/title sharing, window context and auto-run default off. The companion itself defaults on. The ledger marks FK-01–06 done on both targets, FK-07–09 in progress on both, FK-10 done on Windows and in progress on Linux. | [chat.rs](../src/crates/orbit-core/src/chat.rs), [companion_win.rs](../src/crates/orbit-app/src/companion_win.rs), [fork ledger](../documentation/02-feature-parity-spec.md#29-fork-features) |
+| Screen, audio and control | Region capture, local OCR, read aloud, Gemini transcription, chat dictation and experimental Gemini computer control. The control shortcut needs both voice and control enabled. A recognized single-app Do it request uses a separate local path. | [screen_tool.rs](../src/crates/orbit-app/src/screen_tool.rs), [speech.rs](../src/crates/orbit-app/src/speech.rs), [voice.rs](../src/crates/orbit-app/src/voice.rs), [settings_ipc.rs](../src/crates/orbit-app/src/settings_ipc.rs), [agent_run.rs](../src/crates/orbit-app/src/agent_run.rs) |
+| Localization and storage | Eight UI languages with Arabic and Persian RTL. The two language lists matched byte-for-byte and contain 111 translation targets. Local action history defaults off. Platform key storage is separate. | [i18n.rs](../src/crates/orbit-core/src/i18n.rs), [embedded list](../src/ui/languages.json), [data copy](../data/languages.json), [store.rs](../src/crates/orbit-app/src/store.rs) |
+| Distribution | Windows per-user setup and portable ZIP, Linux packages for x86_64 and aarch64, separate bilingual static site. In-app checks are disabled even though `Settings::default` retains `check_updates: true`. | [release.yml](../.github/workflows/release.yml), [updater.rs](../src/crates/orbit-app/src/updater.rs), [site](../src/site/) |
+
+## Local verification
+
+Windows `x86_64-pc-windows-msvc`, Rust and Cargo `1.100.1`, Python `3.12.14` and Node `25.2.1`. Cargo used the existing lockfile. Dependencies were fetched with registry access, then tests and release builds used `--offline`. No provider accounts or production data were supplied.
+
+| Check | Observed result |
+|---|---|
+| Workspace and format | `cargo metadata --locked --no-deps --format-version 1` returned seven members. `cargo fmt --all -- --check` passed. |
+| Clippy | `cargo clippy --locked --workspace --all-targets -- -D warnings` exited 0. Cargo separately warned that `orbit-core` is unused in [orbit-linux/Cargo.toml](../src/crates/orbit-linux/Cargo.toml) on Windows. Its [library](../src/crates/orbit-linux/src/lib.rs) is Linux-only. |
+| Original serial workspace run | Core 193/193, agent 22/22, app 5/5, providers 50/52, Windows 16/16 executed. Linux and setup ran zero tests on this target. Two Windows tests filtered. Exit 1. |
+| Windows release | Both sequential `cargo build --release --locked --offline` commands succeeded. `orbit.exe` was 5,397,504 bytes. `Orbit-Companion-Setup.exe` was 5,688,320 bytes and contained the exact app bytes. |
+| Portable | [portable_zip.py](../scripts/portable_zip.py) produced a 2,561,143-byte ZIP. CRC check passed. The executable matched the release binary and `portable.txt` was present and nonempty. Neither executable was launched. |
+| Other checks | [Mock server](../scripts/mock_openai_server.py) returned two model IDs and `Mock server says OK.` for streaming and non-streaming HTTP requests from a local Python client. The version preview returned `1.0.23` for patch with local tags. Tracked JSON and TOML including the lockfile parsed. Node parsed 24 standalone and inline scripts under `src/ui` and `src/site`. These checks do not exercise the webviews. |
+
+### Reproducing the failures
+
+From `src/` with dependencies cached and loopback permitted, the original check used the following options.
+
+```sh
+cargo test --workspace --no-fail-fast --locked --offline -- --test-threads=1 --skip the_real_screen_can_be_captured --skip the_foreground_app_can_be_read
+cargo test --locked --offline -p orbit-providers --lib -- --test-threads=1 --exact openai::tests::errors_map_like_orbit tts::tests::openai_returns_audio_bytes_and_maps_errors
+```
+
+The sandbox initially blocked local sockets and 29 provider tests failed. With loopback permitted, a parallel run had 12 provider failures. Two serial runs had three and two respectively. In the original workspace run [openai.rs](../src/crates/orbit-providers/src/openai.rs) returned `Network` for a simulated 418 instead of `Provider`. [tts.rs](../src/crates/orbit-providers/src/tts.rs) returned `Network` for a simulated 401 instead of `Auth`. Both failed again in isolation, this time on a simulated 403 and an empty audio response.
+
+### Provider fixture verification
+
+Before the fix, 11 of 52 tests failed in a default-parallel Windows run, including the OpenAI and TTS tests above. Both passed in isolation on that run. Three new regression cases reproduced early replies, logging incomplete bodies and a connection reset (Windows error 10054).
+
+[The test server](../src/crates/orbit-providers/src/testutil.rs) now reads the headers and the declared body before logging or replying, then shuts down its write side and briefly waits for peer closure. The old single read in `serve` could return after only part of the body. `serve_capture` treated early EOF as success. The adapters and their retry rules are unchanged.
+
+Framing alone did not resolve the Windows failures. IPv4 loopback still showed resets and a truncated request received an unexpected HTTP 400 absent from the fixture log. The source of that response is unknown. The fixture prefers IPv6 loopback and falls back to IPv4 if binding fails. Two in-memory stream tests isolate framing from host networking. A third test sends 32 concurrent requests over real loopback TCP, covering empty chunked and fixed-length 401 responses. These checks use no live service.
+
+**Working tree on Windows** (`x86_64-pc-windows-msvc`, rustc and Cargo `1.100.1`, locked and offline, loopback enabled)
+
+| Check | Result |
+|---|---|
+| Named OpenAI and TTS tests, separate processes | 1/1 each |
+| `cargo test --locked --offline -p orbit-providers --lib` | 5 consecutive default-parallel runs, 55/55 each |
+| Same command with `-- --test-threads=1` | 5 consecutive serial runs, 55/55 each |
+| Default-parallel workspace with the two desktop exclusions above | 304 passed, 0 failed, 1 ignored, 2 filtered |
+| P0 companion and dictation Node tests | 21/21 |
+
+No test retries were added. Format and workspace Clippy checks passed with the existing Linux manifest warning. Linux runs, an IPv4-only runner and an unfiltered workspace run on a disposable desktop remain unverified. This host had no installed WSL distribution or container runtime.
+
+The skipped [screen test](../src/crates/orbit-win/src/shots.rs) reads the real desktop and the [foreground test](../src/crates/orbit-win/src/input.rs) inspects the active process. Both need a controlled session.
+
+## Risks and technical debt
+
+The following findings come from code review unless a test is named. Possible user impact has not been reproduced on a live desktop.
+
+| Finding | Evidence and consequence |
+|---|---|
+| Window sharing can include more than the intended window | [companion_panel_open_then and companion_ask](../src/crates/orbit-app/src/companion_win.rs) cache a password check at open. Later captures use display pixels. [window_shot](../src/crates/orbit-core/src/shot.rs) explicitly tests whole-first-display fallback when bounds are unknown. [Windows bounds](../src/crates/orbit-win/src/keys.rs) can disappear on minimize. [Scope section 1.5](../documentation/01-vision-and-scope.md) describes this fallback on Wayland. Overlap or focus changes could expose unrelated content. |
+| Late panel actions may use a changed target | Capture starts before `run_chat` installs its token. `companion_chat_event` interprets completed text against mutable panel state. Target checks compare handles, and [Linux](../src/crates/orbit-linux/src/keys.rs) can return zero for unknown foreground. A late result after Stop, close or reopen deserves a regression test. See [companion_win.rs](../src/crates/orbit-app/src/companion_win.rs) and [pipeline.rs](../src/crates/orbit-app/src/pipeline.rs). |
+| Chat visibility and dictation can diverge | [main.rs](../src/crates/orbit-app/src/main.rs) cancels dictation for `chat-close`, while `toggle_chat` and `chat-act` hide directly. [screen_share.rs](../src/crates/orbit-app/src/screen_share.rs) also hides chat. [chat.html](../src/ui/chat/chat.html) resets the visible state on hide. [voice.rs](../src/crates/orbit-app/src/voice.rs) can stop and request transcription at the recording deadline. |
+| Privacy text can be stale | [First-run notice](../src/crates/orbit-core/src/first_run.rs) still describes daily downloads and no history. [Updates](../src/crates/orbit-app/src/updater.rs) are disabled and [history](../src/crates/orbit-app/src/store.rs) is optional. [Chat](../src/ui/chat/chat.html) reads its provider label once, while [run_chat](../src/crates/orbit-app/src/pipeline.rs) reloads settings per turn. The label could diverge from the recipient after a provider switch. |
+| Screenshot feedback ignores copy failure | [finish_tool](../src/crates/orbit-app/src/screen_tool.rs) discards `copied` and reports a successful copy even on false. Separately, [Windows clipboard](../src/crates/orbit-win/src/clipboard.rs) skips handle formats and returns an empty snapshot on lock failure. [Linux X selections](../src/crates/orbit-linux/src/xsel.rs) have size and time limits. Restoration is best effort. |
+| Settings persistence is partial | [apply_settings](../src/crates/orbit-app/src/settings_ipc.rs) changes runtime state before saving and has limited rollback. [Migration](../src/crates/orbit-core/src/settings.rs) constructs a typed object with no catch-all for unknown fields. [Store](../src/crates/orbit-app/src/store.rs) serializes it directly. Unknown fields can be lost despite the older [compatibility goal](../documentation/06-data-and-compatibility.md). |
+| Release checks can diverge | [release.yml](../.github/workflows/release.yml) has its own build jobs. It does not depend on the separate Windows and Linux check workflows. Linux release jobs build without tests. A tag is pushed before the release is created. Windows setup is unsigned. |
+
+## Historical evidence and open checks
+
+- [Phase 0](../results/phase0.md) and [benchmarks](../results/benchmarks.md) concern earlier builds. The GNOME Wayland report measured shortcut-to-ring at 60.2 and 90.4 ms versus 1.4 ms on its Windows baseline. Current performance is unknown.
+- The [original test design](../documentation/07-testing-and-parity.md) mentions golden files, recorded fixtures and signed screenshot comparisons. This tree has no `data/golden/` or `data/fixtures/`. Provider tests use inline responses. [Prior screenshots and numbers](../results/linux-parity/) do not establish signed parity for this revision.
+- The old Wayland F-70–75 rows predate `cfff057`. [input.rs](../src/crates/orbit-linux/src/input.rs) and [remote.rs](../src/crates/orbit-linux/src/remote.rs) contain GNOME support. [Linux UIA](../src/crates/orbit-linux/src/uia.rs) returns no companion window text. [Linux OCR](../src/crates/orbit-linux/src/ocr.rs) needs Tesseract and has no vision fallback. Avoid assuming full parity on KDE or other compositors.
+- No fresh Linux build, remote CI check, live UI, real provider, microphone, system speech, OCR, multi-monitor, clipboard, computer-control, install, upgrade or uninstall exercise was performed. No release was published. Keep these open until a dated run identifies the commit, platform, test data and outcome.

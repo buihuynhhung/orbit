@@ -651,7 +651,7 @@ impl Shared {
     }
 
     /// Starts a new chat turn: the previous one (in the same place) is cancelled.
-    fn begin_chat(&self, to: ChatTo) -> CancellationToken {
+    pub fn begin_chat(&self, to: ChatTo) -> CancellationToken {
         let t = CancellationToken::new();
         if let Some(old) = self.chat_slot(to).lock().unwrap().replace(t.clone()) {
             old.cancel();
@@ -711,14 +711,17 @@ pub async fn run_chat(
     messages: Vec<orbit_core::chat::ChatMessage>,
     context: Option<String>,
     to: ChatTo,
+    ctrl: CancellationToken,
 ) {
+    if ctrl.is_cancelled() {
+        return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
+    }
     let cfg = shared.store.load_settings();
     let model = cfg.model.clone();
     let provider = match build_provider(&shared.store, cfg.provider, &model) {
         Ok(p) => p,
         Err(e) => return chat_failure(&shared, id, &e, to),
     };
-    let ctrl = shared.begin_chat(to);
     let mut req = orbit_core::chat::build_chat_request(&messages);
     if let Some(n) = context {
         req.system = format!("{}\n\nContext: {n} The user may ask about it.", req.system);
@@ -743,6 +746,9 @@ pub async fn run_chat(
             ));
         }
     };
+    if ctrl.is_cancelled() {
+        return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
+    }
     match complete(provider.as_ref(), &req, &ctrl, Some(&mut on_partial)).await {
         Ok(text) => shared.send(Ev::Chat(
             to.channel("done"),

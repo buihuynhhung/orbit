@@ -70,10 +70,22 @@ impl Capture {
 
     /// Pastes `text` over the still-selected text in the focused app, then restores the clipboard.
     pub fn replace_selection(&self, text: &str) {
+        self.replace_selection_if(text, || true);
+    }
+
+    /// Recheck the destination after the potentially blocking clipboard operations.
+    pub fn replace_selection_if(&self, text: &str, current: impl Fn() -> bool) -> bool {
         let saved = clipboard::snapshot();
-        clipboard::set_text(text);
+        if !current() {
+            return false;
+        }
+        if !clipboard::set_text(text) || !current() {
+            clipboard::restore(&saved);
+            return false;
+        }
         keys::send_paste();
         std::thread::sleep(PASTE_SETTLE);
         clipboard::restore(&saved);
+        true
     }
 }

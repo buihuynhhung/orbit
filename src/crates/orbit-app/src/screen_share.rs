@@ -14,7 +14,7 @@ impl App {
         let p = c.window.outer_position().unwrap_or_default();
         let s = c.window.inner_size();
         let (cx, cy) = (p.x + s.width as i32 / 2, p.y + s.height as i32 / 2);
-        c.hide();
+        self.hide_chat();
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(350)); // the chat window must be gone from the picture

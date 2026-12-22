@@ -94,6 +94,11 @@ pub fn scroll(n: i32) {
 
 /// Unicode text, one key-down and key-up per UTF-16 unit; a newline is the Enter key, a carriage return is dropped.
 pub fn type_text(text: &str) {
+    type_text_if(text, || true);
+}
+
+/// A focus change or cancellation can occur between native input batches.
+pub fn type_text_if(text: &str, current: impl Fn() -> bool) -> bool {
     let mut events = vec![];
     for u in text.encode_utf16() {
         if u == 0x0d {
@@ -108,9 +113,13 @@ pub fn type_text(text: &str) {
         }
     }
     for chunk in events.chunks(200) {
+        if !current() {
+            return false;
+        }
         send(chunk);
         std::thread::sleep(Duration::from_millis(5));
     }
+    true
 }
 
 fn vk_of(key: &str) -> Option<u16> {

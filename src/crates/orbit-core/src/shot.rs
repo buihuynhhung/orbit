@@ -79,7 +79,7 @@ impl Shot {
 pub type Area = (i32, i32, i32, i32);
 
 /// Fork (FK-10): the picture of one window for the companion panel. Takes the display that holds most of `window` (the
-/// first display when the window is unknown), keeps only the window's part of it, paints Orbit's own windows in `hide`
+/// capture is refused when the window is unknown), keeps only the window's part of it, paints Orbit's own windows in `hide`
 /// grey so the panel and the character never reach the model, and shrinks it to `max_side`. None when nothing is left.
 pub fn window_shot(
     shots: &[Shot],
@@ -93,13 +93,11 @@ pub fn window_shot(
         (r.0 < r.2 && r.1 < r.3).then_some(r)
     };
     let size = |r: Area| (r.2 - r.0) as i64 * (r.3 - r.1) as i64;
-    let (shot, part) = match window {
-        Some(w) => shots
-            .iter()
-            .filter_map(|s| overlap(bounds(s), w).map(|r| (s, r)))
-            .max_by_key(|(_, r)| size(*r))?,
-        None => shots.first().map(|s| (s, bounds(s)))?,
-    };
+    let w = window?;
+    let (shot, part) = shots
+        .iter()
+        .filter_map(|s| overlap(bounds(s), w).map(|r| (s, r)))
+        .max_by_key(|(_, r)| size(*r))?;
     let mut out = shot.crop(
         (part.0 - shot.x) as u32,
         (part.1 - shot.y) as u32,
@@ -185,8 +183,11 @@ mod tests {
         // Off every display, or nothing captured: no picture.
         assert!(window_shot(&shots, Some((50, 0, 60, 5)), &[], 1600).is_none());
         assert!(window_shot(&[], None, &[], 1600).is_none());
-        // Unknown window: the first display, whole.
-        assert_eq!(window_shot(&shots, None, &[], 1600).unwrap().width, 20);
+    }
+
+    #[test]
+    fn unknown_window_never_shares_the_display() {
+        assert!(window_shot(&[display(0, 20)], None, &[], 1600).is_none());
     }
 
     #[test]

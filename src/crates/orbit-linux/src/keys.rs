@@ -287,6 +287,56 @@ pub fn window_rect(window: isize) -> Option<(i32, i32, i32, i32)> {
     (g.width > 0 && g.height > 0).then_some((l, t, l + g.width as i32, t + g.height as i32))
 }
 
+/// XWayland cannot account for native windows above an X11 client.
+pub fn visible_target(hwnd: isize, panel: isize) -> Option<orbit_core::shot::Area> {
+    use x11rb::protocol::xproto::{MapState, WindowClass};
+    if crate::wayland::active() {
+        return None;
+    }
+    let x = x()?;
+    let r = window_rect(hwnd)?;
+    // Window managers can reparent clients. Compare their outer frames in root stacking order.
+    let frame = |id: isize| {
+        let mut w = u32::try_from(id).ok()?;
+        for _ in 0..16 {
+            let parent = x.conn.query_tree(w).ok()?.reply().ok()?.parent;
+            if parent == x.root {
+                return Some(w);
+            }
+            w = parent;
+        }
+        None
+    };
+    let target = frame(hwnd)?;
+    let masked = frame(panel)?;
+    for w in x
+        .conn
+        .query_tree(x.root)
+        .ok()?
+        .reply()
+        .ok()?
+        .children
+        .into_iter()
+        .rev()
+    {
+        if w == target {
+            return Some(r);
+        }
+        if w == masked {
+            continue;
+        }
+        let attrs = x.conn.get_window_attributes(w).ok()?.reply().ok()?;
+        if attrs.map_state != MapState::VIEWABLE || attrs.class == WindowClass::INPUT_ONLY {
+            continue;
+        }
+        let b = window_rect(w as isize)?;
+        if b.0 < r.2 && b.2 > r.0 && b.1 < r.3 && b.3 > r.1 {
+            return None;
+        }
+    }
+    None
+}
+
 /// Whether Orbit's own window is in front. Used only by the floating selection button, which is Windows only.
 pub fn foreground_is_self() -> bool {
     false
