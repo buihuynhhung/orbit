@@ -57,12 +57,36 @@ pub struct VoiceState {
     pub hold_off_until: Option<Instant>,
     /// The chat window is dictating: the recording then ends on a click, not on key-up.
     pub dictation: bool,
+    /// Page request ID, retained through finish so a late result cannot reset a new recording.
+    pub dict_id: u64,
     pub dict_deadline: Option<Instant>,
     /// Voice commands is on in Settings, so the recorder page stays loaded between recordings.
     pub on: bool,
     /// (attempt, deadline, stage) of the "microphone did not open" guard.
     pub guard: Option<(u64, Instant, u8)>,
     pub rec: Option<RecorderWin>,
+}
+
+impl VoiceState {
+    fn finish_attempt(&mut self) {
+        self.attempt += 1;
+        self.phase = Phase::Idle;
+        if let Some(j) = self.job.take() {
+            j.cancel();
+        }
+        self.audio_deadline = None;
+        self.key = None;
+        self.dictation = false;
+        self.dict_deadline = None;
+        self.guard = None;
+    }
+
+    /// Only the first audio report after a send=true stop can start transcription.
+    fn take_audio(&mut self, id: u64) -> bool {
+        id == self.attempt
+            && self.phase == Phase::Transcribing
+            && self.audio_deadline.take().is_some()
+    }
 }
 
 /// The hidden page that records. It is the only window allowed the microphone.
@@ -215,22 +239,18 @@ impl App {
 
     fn stop_recording(&mut self, send: bool) {
         if let Some(r) = self.voice.rec.as_mut() {
-            r.emit("voice-rec-stop", &json!(send));
+            if !send && !r.loaded {
+                // The queued start has not reached the page. Never open the mic for it.
+                r.pending.clear();
+            } else {
+                r.emit("voice-rec-stop", &json!(send));
+            }
         }
     }
 
     /// Back to idle: microphone request withdrawn by the caller, chip and Esc released, anything in flight forgotten.
     fn voice_finish(&mut self) {
-        self.voice.attempt += 1;
-        self.voice.phase = Phase::Idle;
-        if let Some(j) = self.voice.job.take() {
-            j.cancel();
-        }
-        self.voice.audio_deadline = None;
-        self.voice.key = None;
-        self.voice.dictation = false;
-        self.voice.dict_deadline = None;
-        self.voice.guard = None;
+        self.voice.finish_attempt();
         self.release_escape(EscOwner::Voice);
         self.chip_hide();
         self.voice.blocked = true; // hold off until the keys are up: a key state that never reads "up" must not lock the shortcut for good
@@ -252,8 +272,12 @@ impl App {
         if self.voice.phase == Phase::Idle {
             return;
         }
+        let dictating = self.voice.dictation;
         self.stop_recording(false);
         self.voice_finish();
+        if dictating {
+            self.chat_dictation(json!({"kind": "cancelled"}));
+        }
     }
 
     fn voice_fail(&mut self, target: &EventLoopWindowTarget<Ev>, message: &str) {
@@ -267,7 +291,8 @@ impl App {
         }
     }
 
-    fn chat_dictation(&mut self, payload: Value) {
+    fn chat_dictation(&mut self, mut payload: Value) {
+        payload["id"] = json!(self.voice.dict_id);
         if let Some(c) = self.chat.as_mut() {
             c.emit("chat-dictation", &payload);
         }
@@ -282,8 +307,7 @@ impl App {
     ) {
         if self.voice.phase != Phase::Idle && self.voice.since.is_some_and(|s| s.elapsed() > STUCK)
         {
-            self.stop_recording(false);
-            self.voice_finish(); // a recording that never ended: start over
+            self.voice_cancel(); // a recording that never ended: start over
         }
         if self.voice.phase != Phase::Idle || self.voice.blocked {
             return;
@@ -313,7 +337,7 @@ impl App {
     }
 
     /// The chat window's microphone button. False when another recording is in progress. Never records without this call.
-    pub(crate) fn start_dictation(&mut self, target: &EventLoopWindowTarget<Ev>) -> bool {
+    pub(crate) fn start_dictation(&mut self, target: &EventLoopWindowTarget<Ev>, id: u64) -> bool {
         if self.voice.phase != Phase::Idle {
             return false;
         }
@@ -325,23 +349,27 @@ impl App {
         self.voice.agent = false;
         self.voice.pressed_at = Some(Instant::now());
         self.voice.dictation = true;
+        self.voice.dict_id = id;
         let Some(key) = self.shared.store.key("gemini") else {
             self.voice_finish();
             self.chat_dictation(json!({"kind": "error", "message": "No API key set. Add a Google Gemini key in Settings to use the microphone."}));
             return true;
         };
         self.voice.key = Some(key);
-        self.start_recording(target, my);
         self.voice.guard = Some((my, Instant::now() + MIC_READY, 0));
         self.voice.dict_deadline = Some(Instant::now() + Duration::from_millis(MAX_RECORD_MS));
+        self.start_recording(target, my);
         self.update_ticking();
         true
     }
 
     /// The second click: stop listening and transcribe. A click before the microphone is open or after a blip of sound just cancels.
     pub(crate) fn stop_dictation(&mut self) {
-        if !self.voice.dictation {
+        if !self.voice.dictation || self.voice.phase == Phase::Transcribing {
             return;
+        }
+        if !self.chat_can_dictate() {
+            return self.cancel_dictation();
         }
         let ms = self
             .voice
@@ -381,6 +409,10 @@ impl App {
 
     /// Everything the voice feature does on a tick: watch the keys, and the guards and deadlines.
     pub(crate) fn voice_tick(&mut self, target: &EventLoopWindowTarget<Ev>, now: Instant) {
+        // Minimization may bypass the chat hide handler and page visibility events.
+        if self.voice.dictation && !self.chat_can_dictate() {
+            return self.cancel_dictation();
+        }
         if self.voice.blocked
             && (self.voice.spec.is_empty()
                 || !keys::held(
@@ -432,8 +464,8 @@ impl App {
                 } else if stage == 0 {
                     self.voice.rec = None;
                     self.ensure_recorder(target);
-                    self.start_recording(target, my);
                     self.voice.guard = Some((my, now + MIC_READY * 2, 1));
+                    self.start_recording(target, my);
                 } else {
                     self.voice.guard = None;
                     self.voice_fail(target, "The microphone was not ready. Try again.");
@@ -447,6 +479,9 @@ impl App {
         let id = msg["a"][0].as_u64().unwrap_or(0);
         if id != self.voice.attempt {
             return; // a report about an earlier recording
+        }
+        if self.voice.dictation && !self.chat_can_dictate() {
+            return self.cancel_dictation();
         }
         match msg["ch"].as_str().unwrap_or("") {
             "voice-rec-ready" => {
@@ -473,10 +508,9 @@ impl App {
                 }
             }
             "voice-rec-audio" => {
-                if self.voice.phase != Phase::Transcribing {
+                if !self.voice.take_audio(id) {
                     return;
                 }
-                self.voice.audio_deadline = None;
                 let wav = msg["a"][1]
                     .as_str()
                     .and_then(|s| B64.decode(s).ok())
@@ -510,6 +544,9 @@ impl App {
                 orbit_core::settings::default_model(orbit_core::settings::ProviderId::Gemini)
                     .to_string();
             let t = std::time::Instant::now();
+            if ctl.is_cancelled() {
+                return;
+            }
             let r = transcribe_gemini(&reqwest::Client::new(), &model, &wav, key.as_deref(), &ctl)
                 .await;
             println!("voice transcribe_ms={}", t.elapsed().as_millis());
@@ -526,6 +563,9 @@ impl App {
     ) {
         if attempt != self.voice.attempt || self.voice.phase != Phase::Transcribing {
             return;
+        }
+        if self.voice.dictation && !self.chat_can_dictate() {
+            return self.cancel_dictation();
         }
         let (dictating, agent) = (self.voice.dictation, self.voice.agent);
         self.voice_finish();
@@ -588,5 +628,54 @@ impl App {
         }
         let shared = self.shared.clone();
         self.rt.spawn(crate::pipeline::run_voice(shared, text));
+    }
+}
+
+#[cfg(test)]
+mod dictation_tests {
+    use super::*;
+
+    fn active(phase: Phase) -> VoiceState {
+        let now = Instant::now();
+        VoiceState {
+            phase,
+            attempt: 7,
+            dictation: true,
+            dict_deadline: Some(now),
+            guard: Some((7, now, 0)),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn cancelled_attempt_disarms_deadlines_and_rejects_late_audio() {
+        for phase in [Phase::Starting, Phase::Recording, Phase::Transcribing] {
+            let mut voice = active(phase);
+            let job = CancellationToken::new();
+            voice.job = Some(job.clone());
+            voice.audio_deadline = Some(Instant::now());
+            voice.finish_attempt();
+            assert_eq!(voice.phase, Phase::Idle);
+            assert!(!voice.dictation);
+            assert!(voice.guard.is_none() && voice.dict_deadline.is_none());
+            assert!(voice.audio_deadline.is_none() && job.is_cancelled());
+            assert_ne!(voice.attempt, 7);
+            assert!(!voice.take_audio(7));
+        }
+    }
+
+    #[test]
+    fn only_one_audio_delivery_per_explicit_stop() {
+        let mut voice = active(Phase::Recording);
+        assert!(!voice.take_audio(7));
+        voice.phase = Phase::Transcribing;
+        voice.audio_deadline = Some(Instant::now() + AUDIO_WAIT);
+        let mut requests = 0;
+        for id in [6, 7, 7] {
+            if voice.take_audio(id) {
+                requests += 1;
+            }
+        }
+        assert_eq!(requests, 1);
     }
 }

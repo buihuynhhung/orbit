@@ -31,14 +31,14 @@
     companionPanelClose: () => send("companion-panel-close"),
     companionPanelSize: (h) => send("companion-panel-size", h),
     companionType: () => send("companion-type"),
-    companionAsk: (id, messages, see) => send("companion-ask", id, messages, see),
-    companionStop: () => send("companion-stop"),
+    companionAsk: (id, messages, see, session) => send("companion-ask", id, messages, see, session),
+    companionStop: (id) => send("companion-stop", id),
     companionCopy: (text) => send("companion-copy", text),
     companionContinue: (messages) => send("companion-continue", messages),
-    companionTypeInto: (text) => send("companion-type-into", text),
-    companionOpenLink: (url) => send("companion-open-link", url),
-    companionShowMe: () => send("companion-show-me"),
-    companionInsert: () => send("companion-insert"),
+    companionTypeInto: (id) => send("companion-type-into", id),
+    companionOpenLink: (id) => send("companion-open-link", id),
+    companionShowMe: (id) => send("companion-show-me", id),
+    companionInsert: (id) => send("companion-insert", id),
     onCompanionSpot: on("companion-spot"),
     onCompanionTyped: on("companion-typed"),
     companionSay: (what) => send("companion-say", what),
@@ -93,9 +93,9 @@
     chatScreen: () => send("chat-screen"),
     chatAct: (task) => send("chat-act", task),
     onChatAttach: on("chat-attach"),
-    chatDictate: () => send("chat-dictate"),
-    chatDictateStop: () => send("chat-dictate-stop"),
-    chatDictateCancel: () => send("chat-dictate-cancel"),
+    chatDictate: (id) => send("chat-dictate", id),
+    chatDictateStop: (id) => send("chat-dictate-stop", id),
+    chatDictateCancel: (id) => send("chat-dictate-cancel", id),
     onChatDictation: on("chat-dictation"),
     chatCopy: (text) => send("chat-copy", text),
     chatClose: () => send("chat-close"),
@@ -305,6 +305,7 @@
     let history = [];
     let live = null;
     let turn = 0;
+    let session = 0;
     let target = null; // the app the panel opened over: { app, blocked, browser, see }
     // FK-10: with "Let the companion see the window" on, each question carries a picture of that window. The chip says so;
     // its × keeps the picture back until the panel opens again.
@@ -338,7 +339,7 @@
           typeBtn = b;
           b.disabled = true;
           b.textContent = "Opening…";
-          window.orbit.companionOpenLink(p.link);
+          window.orbit.companionOpenLink(p.id);
         });
       }
       row.appendChild(b);
@@ -368,7 +369,7 @@
           typeBtn = b;
           b.disabled = true;
           b.textContent = "Typing…";
-          window.orbit.companionTypeInto(cmd);
+          window.orbit.companionTypeInto(p.id);
         });
       }
       row.appendChild(b);
@@ -381,7 +382,7 @@
       after.after(row);
     };
     // FK-10: a suggested chat reply goes into the chat's message box on a click, never sent: the user presses Enter.
-    const offerReply = (after) => {
+    const offerReply = (after, id) => {
       if (!target) return;
       const row = document.createElement("div");
       row.className = "row typerow";
@@ -399,14 +400,14 @@
         typeBtn = b;
         b.disabled = true;
         b.textContent = "Typing…";
-        window.orbit.companionInsert();
+        window.orbit.companionInsert(id);
       });
       row.appendChild(b);
       after.after(row);
     };
     // FK-10: the frame shows by itself when the answer ends; this button shows it again.
     let spotBtn = null;
-    const offerPoint = (after) => {
+    const offerPoint = (after, id) => {
       const row = document.createElement("div");
       row.className = "row typerow";
       const b = document.createElement("button");
@@ -414,7 +415,7 @@
       b.className = "type";
       b.textContent = "Show me where";
       b.addEventListener("click", () => {
-        if (!b.disabled) window.orbit.companionShowMe();
+        if (!b.disabled) window.orbit.companionShowMe(id);
       });
       spotBtn = b;
       row.appendChild(b);
@@ -471,9 +472,14 @@
       measure();
       toBottom();
     };
+    const clearActions = () => {
+      typeBtn = spotBtn = null;
+      plog.querySelectorAll(".typerow").forEach((row) => row.remove());
+    };
     const ask = () => {
       const text = input.value.trim();
-      if (!text || live) return;
+      if (!text || live || !panelOpen) return;
+      clearActions();
       plog.querySelectorAll(".pm.error").forEach((m) => m.remove());
       while (history.length > MAX_MESSAGES - 2) history.splice(0, 2);
       history.push({ role: "user", content: text });
@@ -485,7 +491,7 @@
       syncEmpty();
       measure();
       toBottom();
-      window.orbit.companionAsk(live.id, history, seeOn());
+      window.orbit.companionAsk(live.id, history, seeOn(), session);
     };
     const undo = () => {
       if (!live) return;
@@ -506,11 +512,16 @@
       }
     });
     document.getElementById("p-see-x").addEventListener("click", () => {
+      send("companion-unshare");
       seeOff = true;
       syncSee();
       measure();
     });
-    document.getElementById("p-stop").addEventListener("click", () => window.orbit.companionStop());
+    document.getElementById("p-stop").addEventListener("click", () => {
+      if (!live) return;
+      live.stopping = true;
+      window.orbit.companionStop(live.id);
+    });
     document.getElementById("p-close").addEventListener("click", () => window.orbit.companionPanelClose());
     document.getElementById("p-sel").addEventListener("click", () => window.orbit.companionOpen());
     document.getElementById("p-chat").addEventListener("click", () => window.orbit.companionChat());
@@ -522,14 +533,15 @@
       if (history.length && !live) window.orbit.companionContinue(history);
     });
     document.getElementById("p-new").addEventListener("click", () => {
-      window.orbit.companionStop();
+      send("companion-new", session);
+      clearActions();
       history = [];
       live = null;
       plog.replaceChildren();
       finish();
     });
     window.orbit.onCompanionTyped((p) => {
-      if (!typeBtn) return;
+      if (!typeBtn || p.id !== turn) return;
       const b = typeBtn;
       typeBtn = null;
       if (p && p.ran && b.dataset.kind === "link") b.textContent = "Opened in " + where() + ".";
@@ -548,24 +560,24 @@
       else input.blur();
     });
     window.orbit.onCompanionDelta((p) => {
-      if (!live || p.id !== live.id) return;
+      if (!live || live.stopping || p.id !== live.id) return;
       live.text = p.text;
       live.a.textContent = unpointed(p.text);
       measure();
       toBottom();
     });
     window.orbit.onCompanionDone((p) => {
-      if (!live || p.id !== live.id) return;
+      if (!live || live.stopping || p.id !== live.id) return;
       live.a.classList.remove("typing");
       render(live.a, p.text);
       history.push({ role: "assistant", content: p.text });
       offerCommand(live.a, p);
-      if (p.reply) offerReply(live.a);
-      if (p.point) offerPoint(live.a);
+      if (p.reply) offerReply(live.a, p.id);
+      if (p.point) offerPoint(live.a, p.id);
       finish();
     });
     window.orbit.onCompanionSpot((p) => {
-      if (!spotBtn) return;
+      if (!spotBtn || p.id !== turn) return;
       spotBtn.disabled = !p.ok;
       spotBtn.textContent = p.ok ? "Show me where" : "Could not find it on screen.";
     });
@@ -578,7 +590,7 @@
       finish();
     });
     window.orbit.onCompanionError((p) => {
-      if (live && p.id !== live.id) return;
+      if (!live || live.stopping || p.id !== live.id) return;
       undo();
       msgEl("assistant error", p.message);
       finish();
@@ -615,6 +627,8 @@
         panel.classList.toggle("below", !!l.below);
       }
       if (p.target !== undefined) {
+        session = p.session;
+        turn = session;
         target = p.target;
         seeOff = false;
         syncSee();
@@ -622,6 +636,11 @@
       if (p.panel !== undefined) {
         const was = panelOpen;
         panelOpen = !!p.panel;
+        if (was && !panelOpen) {
+          clearActions();
+          undo();
+          finish();
+        }
         panel.classList.toggle("show", panelOpen);
         if (panelOpen) {
           setMood(null);

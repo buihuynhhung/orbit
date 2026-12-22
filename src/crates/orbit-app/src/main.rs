@@ -104,7 +104,7 @@ pub enum Ev {
     AgentTask(String),
     FlashPointer,
     /// FK-10: where a companion answer points, physical pixels (left, top, right, bottom); None when it was not found.
-    CompanionSpot(Option<(i32, i32, i32, i32)>),
+    CompanionSpot(u64, Option<(i32, i32, i32, i32)>),
     SystemTheme,
     UpdateCheck(Option<u64>),
     UpdateResult(Option<u64>, Result<Option<orbit_core::update::Release>, ()>),
@@ -1687,7 +1687,7 @@ impl App {
         }
         let Some(c) = self.chat.as_mut() else { return };
         if c.is_open() {
-            c.hide();
+            self.hide_chat();
             return;
         }
         if !c.is_visible() {
@@ -1710,9 +1710,7 @@ impl App {
             "chat-act" => {
                 // Fork: the chat's Do it button. The chat steps aside so the task works on the app behind it.
                 let task = a[0].as_str().unwrap_or("").to_string();
-                if let Some(c) = self.chat.as_ref() {
-                    c.hide();
-                }
+                self.hide_chat();
                 self.run_task(target, task);
             }
             "chat-info" => {
@@ -1740,6 +1738,7 @@ impl App {
                             messages,
                             ctx,
                             pipeline::ChatTo::Window,
+                            self.shared.begin_chat(pipeline::ChatTo::Window),
                         ));
                     }
                 }
@@ -1750,25 +1749,31 @@ impl App {
                     clipboard::set_text(t);
                 }
             }
-            "chat-close" => {
-                self.cancel_dictation(); // a recording must not go on behind a hidden window
-                if let Some(c) = self.chat.as_ref() {
-                    c.hide();
-                }
-            }
+            "chat-close" => self.hide_chat(),
             "chat-settings" => {
                 let _ = self.proxy.send_event(Ev::OpenSettings);
             }
             // The microphone button: a click starts and a second click stops it.
             "chat-dictate" => {
-                if !self.start_dictation(target) {
+                let Some(id) = a[0].as_u64() else { return };
+                if !self.chat_can_dictate() {
                     if let Some(c) = self.chat.as_mut() {
-                        c.emit("chat-dictation", &json!({"kind": "error", "message": "The microphone is busy. Try again in a moment."}));
+                        c.emit("chat-dictation", &json!({"id": id, "kind": "cancelled"}));
+                    }
+                    return;
+                }
+                if !self.start_dictation(target, id) {
+                    if let Some(c) = self.chat.as_mut() {
+                        c.emit("chat-dictation", &json!({"id": id, "kind": "error", "message": "The microphone is busy. Try again in a moment."}));
                     }
                 }
             }
-            "chat-dictate-stop" => self.stop_dictation(),
-            "chat-dictate-cancel" => self.cancel_dictation(),
+            "chat-dictate-stop" if a[0].as_u64() == Some(self.voice.dict_id) => {
+                self.stop_dictation()
+            }
+            "chat-dictate-cancel" if a[0].as_u64() == Some(self.voice.dict_id) => {
+                self.cancel_dictation()
+            }
             _ => {}
         }
     }
@@ -1842,6 +1847,7 @@ impl App {
         self.ring = None;
         self.card = None;
         self.badge = None;
+        self.companion_panel_close();
         self.companion.win = None;
         self.flash = None;
         if self.manual.as_ref().is_some_and(|m| !m.visible) {
@@ -2331,10 +2337,7 @@ fn main() {
                 if app.settings.as_ref().is_some_and(|s| s.id() == window_id) {
                     app.settings = None; // closing Settings destroys it; the app stays in the tray
                 } else if app.chat.as_ref().is_some_and(|c| c.id() == window_id) {
-                    app.cancel_dictation();
-                    if let Some(c) = app.chat.as_ref() {
-                        c.hide(); // closing only hides the chat, so the conversation survives until Orbit quits
-                    }
+                    app.hide_chat();
                 }
                 return;
             }
@@ -2460,7 +2463,7 @@ fn main() {
             #[cfg(debug_assertions)]
             Ev::AgentTask(task) => app.on_voice_text(target, task, true),
             Ev::FlashPointer => app.flash_pointer(target),
-            Ev::CompanionSpot(area) => app.companion_spot(target, area),
+            Ev::CompanionSpot(id, area) => app.companion_spot(target, id, area),
             Ev::SystemTheme => {
                 // Windows switched between light and dark: "System" follows it, and the tray glyph follows the taskbar.
                 let cfg = app.shared.store.load_settings();

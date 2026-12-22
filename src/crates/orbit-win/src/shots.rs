@@ -58,6 +58,10 @@ fn monitors() -> Vec<Mon> {
 
 /// Copies one rectangle of the virtual screen into RGBA bytes.
 fn grab(r: &RECT) -> Option<Vec<u8>> {
+    render(r, None)
+}
+
+fn render(r: &RECT, target: Option<windows::Win32::Foundation::HWND>) -> Option<Vec<u8>> {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     if w <= 0 || h <= 0 {
         return None;
@@ -68,18 +72,27 @@ fn grab(r: &RECT) -> Option<Vec<u8>> {
         let dc = CreateCompatibleDC(Some(screen));
         let bmp = CreateCompatibleBitmap(screen, w, h);
         let old = SelectObject(dc, bmp.into());
-        let ok = BitBlt(
-            dc,
-            0,
-            0,
-            w,
-            h,
-            Some(screen),
-            r.left,
-            r.top,
-            SRCCOPY | CAPTUREBLT,
-        )
-        .is_ok();
+        let ok = if let Some(hwnd) = target {
+            use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+            // PW_RENDERFULLCONTENT. Never fall back to desktop pixels for a window request.
+            !bmp.is_invalid()
+                && !dc.is_invalid()
+                && !old.is_invalid()
+                && PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(2)).as_bool()
+        } else {
+            BitBlt(
+                dc,
+                0,
+                0,
+                w,
+                h,
+                Some(screen),
+                r.left,
+                r.top,
+                SRCCOPY | CAPTUREBLT,
+            )
+            .is_ok()
+        };
         let mut buf = vec![0u8; (w * h * 4) as usize];
         let mut bi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -110,7 +123,7 @@ fn grab(r: &RECT) -> Option<Vec<u8>> {
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(dc);
         ReleaseDC(None, screen);
-        if lines == 0 {
+        if lines == 0 || (target.is_some() && lines != h) {
             return None;
         }
         for px in buf.chunks_mut(4) {
@@ -119,6 +132,28 @@ fn grab(r: &RECT) -> Option<Vec<u8>> {
         }
         Some(buf)
     }
+}
+
+/// Render the target itself, including its invisible resize border. The caller crops to DWM bounds.
+pub fn capture_window(hwnd: isize) -> Option<Shot> {
+    use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::GetWindowRect};
+    let h = HWND(hwnd as _);
+    let mut r = RECT::default();
+    // SAFETY: Windows validates the handle and writes to a local RECT.
+    unsafe { GetWindowRect(h, &mut r).ok()? };
+    let width = u32::try_from(r.right.checked_sub(r.left)?).ok()?;
+    let height = u32::try_from(r.bottom.checked_sub(r.top)?).ok()?;
+    if width.checked_mul(height)? > 32_000_000 {
+        return None;
+    }
+    Some(Shot {
+        x: r.left,
+        y: r.top,
+        width,
+        height,
+        scale: 1.0,
+        rgba: render(&r, Some(h))?,
+    })
 }
 
 /// A picture of every display. Empty if nothing could be captured.
@@ -162,6 +197,50 @@ pub fn capture_primary() -> Option<Shot> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "creates temporary non-activating test windows on an interactive desktop"]
+    fn companion_refuses_hidden_and_covered_windows() {
+        use crate::keys::visible_target;
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        // SAFETY: only synthetic STATIC windows owned by this test thread are shown and destroyed.
+        unsafe {
+            let create = || {
+                CreateWindowExW(
+                    WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                    w!("STATIC"),
+                    w!("Orbit test"),
+                    WS_POPUP,
+                    32,
+                    32,
+                    120,
+                    50,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap()
+            };
+            let target = create();
+            let id = target.0 as isize;
+            assert!(visible_target(id, 0).is_none());
+            let _ = ShowWindow(target, SW_SHOWNOACTIVATE);
+            assert!(visible_target(id, 0).is_some());
+            let shot = capture_window(id).unwrap();
+            assert_eq!((shot.width, shot.height), (120, 50));
+            let other = create();
+            let _ = ShowWindow(other, SW_SHOWNOACTIVATE);
+            assert!(visible_target(id, 0).is_none());
+            assert!(visible_target(id, other.0 as isize).is_some());
+            DestroyWindow(other).unwrap();
+            let _ = ShowWindow(target, SW_SHOWMINNOACTIVE);
+            assert!(visible_target(id, 0).is_none());
+            DestroyWindow(target).unwrap();
+            assert!(visible_target(id, 0).is_none());
+        }
+    }
 
     #[test]
     fn the_real_screen_can_be_captured() {

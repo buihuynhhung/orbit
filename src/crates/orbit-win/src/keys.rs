@@ -107,6 +107,31 @@ pub fn window_rect(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
     (ok && r.right > r.left && r.bottom > r.top).then_some((r.left, r.top, r.right, r.bottom))
 }
 
+/// Require an unobstructed target. The companion is masked separately.
+pub fn visible_target(hwnd: isize, panel: isize) -> Option<orbit_core::shot::Area> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetTopWindow, GetWindow, GW_HWNDNEXT};
+    let r = window_rect(hwnd)?;
+    // SAFETY: read-only window queries. Bound the walk if Z order changes underneath us.
+    unsafe {
+        let mut h = GetTopWindow(None).ok()?;
+        for _ in 0..1024 {
+            let id = h.0 as isize;
+            if id == hwnd {
+                return Some(r);
+            }
+            if id != panel && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() {
+                let mut b = RECT::default();
+                GetWindowRect(h, &mut b).ok()?;
+                if b.left < r.2 && b.right > r.0 && b.top < r.3 && b.bottom > r.1 {
+                    return None;
+                }
+            }
+            h = GetWindow(h, GW_HWNDNEXT).ok()?;
+        }
+    }
+    None
+}
+
 /// True when the active foreground window belongs to this Orbit process.
 pub fn foreground_is_self() -> bool {
     // SAFETY: reads foreground HWND and its owning PID; no memory is modified.

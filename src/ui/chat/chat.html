@@ -369,6 +369,7 @@
 
   // ---- microphone: click to start, click to stop; the transcript lands in the box to be edited before sending ----
   const mic = $("mic");
+  let dictId = 0;
   let dict = "idle"; // idle | starting | recording | transcribing
   const basePlaceholder = input.placeholder;
   function showDict(state) {
@@ -382,19 +383,21 @@
   }
   /** Back to idle; main is told too, since it may still be recording. */
   function stopDict() {
-    if (dict !== "idle") window.orbit.chatDictateCancel();
+    if (dict !== "idle") window.orbit.chatDictateCancel(dictId);
     showDict("idle");
   }
   mic.onclick = () => {
-    if (dict === "idle") { note(""); showDict("starting"); window.orbit.chatDictate(); }
-    else if (dict === "recording") { showDict("transcribing"); window.orbit.chatDictateStop(); }
+    if (dict === "idle") { note(""); showDict("starting"); window.orbit.chatDictate(++dictId); }
+    else if (dict === "recording") { showDict("transcribing"); window.orbit.chatDictateStop(dictId); }
     else if (dict === "starting") stopDict();
   };
   window.orbit.onChatDictation((p) => {
+    if (p.id !== dictId) return;
     if (p.kind === "ready") { if (dict === "starting") showDict("recording"); return; }
     if (p.kind === "level") { if (dict === "recording") mic.style.setProperty("--lvl", String(p.level)); return; }
     if (dict === "idle") return; // a late report about a recording that was already cancelled
     showDict("idle");
+    if (p.kind === "cancelled") return;
     if (p.kind === "text") {
       const v = input.value;
       input.value = v + (v && !/\s$/.test(v) ? " " : "") + p.text;
@@ -403,15 +406,16 @@
     } else if (p.kind === "nothing") note("Nothing heard. Click the microphone and speak.");
     else note(p.message || "Could not use the microphone.");
   });
-  document.addEventListener("visibilitychange", () => { if (document.hidden && dict !== "idle") showDict("idle"); }); // main cancels the recording when the window hides
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopDict(); });
 
   $("attach").onclick = () => $("pick").click();
   // Fork: a picture of the screen the chat was on, added like an attached image (removable before sending).
-  $("screen").onclick = () => { note(""); window.orbit.chatScreen(); };
+  $("screen").onclick = () => { stopDict(); note(""); window.orbit.chatScreen(); };
   // Fork: the typed text is a task for the computer (open an app, or computer control), not a chat message.
   $("act").onclick = () => {
     const task = input.value.trim();
     if (!task) return note("Type what to do, for example: open Notepad");
+    stopDict();
     input.value = "";
     input.dispatchEvent(new Event("input"));
     window.orbit.chatAct(task);

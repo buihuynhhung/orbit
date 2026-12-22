@@ -104,10 +104,6 @@ impl ChatWin {
         crate::platform::activate(&self.window);
     }
 
-    pub fn hide(&self) {
-        self.window.set_visible(false);
-    }
-
     pub fn is_visible(&self) -> bool {
         self.window.is_visible()
     }
@@ -138,5 +134,21 @@ impl ChatWin {
         let _ = self
             .view
             .evaluate_script(&format!("window.__resolve({id},{value})"));
+    }
+}
+
+impl crate::App {
+    /// All chat hides, including temporary screen capture, discard the active dictation first.
+    pub(crate) fn hide_chat(&mut self) {
+        self.cancel_dictation();
+        if let Some(chat) = self.chat.as_ref() {
+            chat.window.set_visible(false);
+        }
+    }
+
+    pub(crate) fn chat_can_dictate(&self) -> bool {
+        self.chat
+            .as_ref()
+            .is_some_and(|c| c.is_visible() && !c.window.is_minimized())
     }
 }

@@ -3,14 +3,17 @@
 use crate::overlay::{Overlay, Win};
 use crate::pipeline::{self, ChatTo};
 use crate::{clipboard, context_now, platform, sys, App, Ev, RingSource};
+use base64::Engine;
 use orbit_core::chat::{Attachment, AttachmentKind};
 use orbit_core::companion::{
     app_label, command_to_type, frame, is_browser, link_to_open, panel_height, place,
     risky_command, valid_command, valid_image, valid_link, valid_saying, Rect, AUTO, BUBBLE_H,
     BUBBLE_W, PANEL_MAX_MESSAGES, PANEL_W, SEE_MAX_SIDE,
 };
+use orbit_core::shot::{Area, Shot};
+use orbit_providers::CancellationToken;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 use tao::event_loop::EventLoopWindowTarget;
 
@@ -38,32 +41,192 @@ pub struct CompanionState {
     pub ctx: Option<String>,
     /// That app's window, for a command or a link from the panel.
     pub target: Option<Target>,
-    /// FK-10: no password box had focus in that window when the panel opened, so its picture may go with a question.
-    /// False until checked, and while unknown.
-    pub see_ok: Arc<AtomicBool>,
+    serial: u64,
+    session: u64,
+    turn: Option<Turn>,
+    command: Option<String>,
+    link: Option<String>,
+    /// FK-10: permission for this panel session. A password at open vetoes sharing.
+    /// Closing or dismissing the chip revokes access even while a read is pending.
+    pub see_ok: Arc<AtomicU8>,
     /// FK-10: the last question carried the window, so a `Point:` line in its answer is drawn.
-    pub seen: bool,
+    pub seen: Arc<AtomicBool>,
     /// FK-10: where the last answer pointed (name, and percent of the window), for "Show me where".
     pub point: Option<(String, Option<(f64, f64)>)>,
     /// FK-10 step 4: the chat reply the last answer suggested, for "Insert into <app>".
     pub reply: Option<String>,
 }
 
-/// FK-10: the picture of the window the panel opened over, as base64 PNG for the model. Orbit's own windows (`hide`) are
-/// painted grey. Never saved or logged.
-fn window_png(hwnd: isize, hide: &[(i32, i32, i32, i32)]) -> Option<String> {
-    use base64::Engine;
-    let shots = sys::shots::capture_all();
-    let shot =
-        orbit_core::shot::window_shot(&shots, sys::keys::window_rect(hwnd), hide, SEE_MAX_SIDE)?;
-    shot.to_png()
-        .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
+// Each panel opening seeds the page counter above every previously issued turn ID.
+#[derive(Clone)]
+struct Turn {
+    serial: u64,
+    target: Option<Target>,
+    cancel: CancellationToken,
+}
+
+impl CompanionState {
+    fn invalidate(&mut self) {
+        if let Some(turn) = self.turn.take() {
+            turn.cancel.cancel();
+        }
+        self.point = None;
+        self.reply = None;
+        self.command = None;
+        self.link = None;
+    }
+
+    fn current(&self, id: Option<u64>) -> Option<&Turn> {
+        self.turn
+            .as_ref()
+            .filter(|t| Some(t.serial) == id && !t.cancel.is_cancelled())
+    }
+
+    fn accept_question(&mut self, session: Option<u64>, id: u64) -> bool {
+        if self.panel.is_none()
+            || session != Some(self.session)
+            || self.serial.checked_add(1) != Some(id)
+        {
+            return false;
+        }
+        self.serial = id;
+        true
+    }
+}
+
+enum Action {
+    Command(String, bool),
+    Link(String),
+    Insert(String),
+}
+
+#[derive(Debug, PartialEq)]
+enum Step<'a> {
+    NewTab,
+    Text(&'a str),
+    Enter,
+    Open(&'a str),
+    Paste(&'a str),
+}
+
+impl Target {
+    fn focused(&self) -> bool {
+        self.hwnd != 0
+            && !self.blocked
+            && sys::keys::grab_foreground() == self.hwnd
+            && sys::input::foreground().is_some_and(|(exe, blocked)| !blocked && exe == self.exe)
+            && sys::keys::grab_foreground() == self.hwnd
+    }
+}
+
+impl Turn {
+    // Dispatch only after capture has joined, using the token registered before it began.
+    fn after_capture<R>(self, send: impl FnOnce(Self) -> R) -> Option<R> {
+        (!self.cancel.is_cancelled()).then(|| send(self))
+    }
+
+    // The panel may temporarily hold the keyboard while a question is pending.
+    fn still_here(&self, panel: isize) -> bool {
+        self.target.as_ref().is_none_or(|t| {
+            t.hwnd == 0
+                || t.blocked
+                || (panel != 0 && sys::keys::grab_foreground() == panel)
+                || t.focused()
+        })
+    }
+
+    fn perform<'a>(
+        &self,
+        action: &'a Action,
+        mut focused: impl FnMut(&Target) -> bool,
+        mut send: impl FnMut(Step<'a>) -> bool,
+    ) -> bool {
+        let Some(t) = self.target.as_ref().filter(|t| t.hwnd != 0 && !t.blocked) else {
+            return false;
+        };
+        let mut step =
+            |s| !self.cancel.is_cancelled() && focused(t) && !self.cancel.is_cancelled() && send(s);
+        match action {
+            Action::Command(text, enter) => {
+                valid_command(text)
+                    && (!enter || !risky_command(text))
+                    && step(Step::Text(text))
+                    && (!enter || step(Step::Enter))
+            }
+            Action::Link(url) if valid_link(url) => {
+                if t.browser {
+                    step(Step::NewTab) && step(Step::Text(url)) && step(Step::Enter)
+                } else {
+                    step(Step::Open(url))
+                }
+            }
+            Action::Link(_) => false,
+            Action::Insert(text) => step(Step::Paste(text)),
+        }
+    }
+}
+
+const PENDING: u8 = 0;
+const ALLOWED: u8 = 1;
+const REVOKED: u8 = 2;
+
+fn sharing_allowed(permission: &AtomicU8, enabled: bool, chip: bool) -> bool {
+    enabled && chip && permission.load(Ordering::SeqCst) == ALLOWED
+}
+
+/// A masked companion is the only permitted overlap.
+#[derive(Clone, Copy)]
+struct WindowCheck {
+    foreground: isize,
+    password: bool,
+    visible: Option<Area>,
+    mask: Area,
+}
+
+impl WindowCheck {
+    fn authorized(self, hwnd: isize) -> Option<(Area, Area)> {
+        if hwnd == 0 || self.foreground != hwnd || self.password {
+            return None;
+        }
+        let r = self.visible?;
+        let m = self.mask;
+        if m.0 <= r.0 && m.1 <= r.1 && m.2 >= r.2 && m.3 >= r.3 {
+            return None;
+        }
+        Some((r, m))
+    }
+}
+
+/// Both attachments share one authorization decision. Recheck after slow native reads.
+fn window_files(
+    hwnd: isize,
+    inspect: impl Fn() -> Option<WindowCheck>,
+    capture: impl FnOnce() -> Option<Shot>,
+    words: impl FnOnce(Area) -> Option<String>,
+) -> Option<Vec<Attachment>> {
+    let (rect, mask) = inspect()?.authorized(hwnd)?;
+    let shot = capture()?;
+    let cropped = orbit_core::shot::window_shot(&[shot], Some(rect), &[mask], SEE_MAX_SIDE)?;
+    let mut files = vec![Attachment {
+        kind: AttachmentKind::Image,
+        name: "window.png".into(),
+        mime: "image/png".into(),
+        data: base64::engine::general_purpose::STANDARD.encode(cropped.to_png()?),
+    }];
+    if let Some(data) = words(rect) {
+        files.push(Attachment {
+            kind: AttachmentKind::Text,
+            name: "window.txt".into(),
+            mime: "text/plain".into(),
+            data,
+        });
+    }
+    (inspect()?.authorized(hwnd)? == (rect, mask)).then_some(files)
 }
 
 /// FK-10: the buttons and text UI Automation reads in that window, as lines for the model. None when it reads too little
 /// (Linux, or an app that tells assistive programs nothing). Never saved or logged.
-fn window_words(shared: &pipeline::Shared, hwnd: isize) -> Option<String> {
-    let rect = sys::keys::window_rect(hwnd)?;
+fn window_words(shared: &pipeline::Shared, hwnd: isize, rect: Area) -> Option<String> {
     let items: Vec<orbit_core::companion::SeenItem> = shared
         .capture
         .uia
@@ -78,6 +241,7 @@ fn window_words(shared: &pipeline::Shared, hwnd: isize) -> Option<String> {
 #[derive(Clone)]
 pub struct Target {
     pub hwnd: isize,
+    exe: String,
     /// Its friendly name, the only part the page sees.
     pub app: String,
     /// Windows keeps Orbit from typing into it (run as administrator).
@@ -300,6 +464,7 @@ impl App {
 
     pub(crate) fn companion_ipc(&mut self, target: &EventLoopWindowTarget<Ev>, v: &Value) {
         let a = &v["a"];
+        let current = self.companion.current(a[0].as_u64()).is_some();
         match v["ch"].as_str().unwrap_or("") {
             "companion-open" => {
                 // The companion never takes focus, so the app the user is in keeps its selection for the capture. From the
@@ -331,20 +496,36 @@ impl App {
                 }
             }
             "companion-type" => self.companion_type(true),
+            "companion-focus" if a[0].as_u64() == Some(self.companion.serial) => {
+                self.companion_type(true)
+            }
+            "companion-unshare" => self.companion.see_ok.store(REVOKED, Ordering::SeqCst),
             "companion-ask" => self.companion_ask(a),
-            "companion-show-me" => self.companion_show_point(),
-            "companion-insert" => self.companion_insert(),
-            "companion-open-link" => {
-                if let Some(u) = a[0].as_str() {
-                    self.companion_open_link(u);
+            "companion-new" if a[0].as_u64() == Some(self.companion.session) => {
+                self.cancel_companion()
+            }
+            "companion-stop" if current => {
+                self.cancel_companion();
+                if let Some(w) = self.companion.win.as_mut() {
+                    w.emit("companion-stopped", &json!({"id": a[0]}));
                 }
             }
-            "companion-type-into" => {
-                if let Some(t) = a[0].as_str() {
-                    self.companion_type_into(t, false);
+            "companion-show-me" if current => self.companion_show_point(),
+            "companion-insert" if current => {
+                if let Some(text) = self.companion.reply.clone() {
+                    self.companion_action(Action::Insert(text));
                 }
             }
-            "companion-stop" => self.shared.stop_chat_in(ChatTo::Companion),
+            "companion-open-link" if current => {
+                if let Some(url) = self.companion.link.clone() {
+                    self.companion_action(Action::Link(url));
+                }
+            }
+            "companion-type-into" if current => {
+                if let Some(cmd) = self.companion.command.clone() {
+                    self.companion_action(Action::Command(cmd, false));
+                }
+            }
             "companion-copy" => {
                 if let Some(t) = a[0].as_str().filter(|t| t.len() <= 200_000) {
                     clipboard::set_text(t);
@@ -415,36 +596,52 @@ impl App {
             return;
         }
         let share = self.shared.store.load_settings().share_context;
+        self.cancel_companion();
         // Read now: the companion never takes focus, so this is still the app the user is in.
         self.companion.ctx = if share { context_now() } else { None };
         // The window a command from the panel is typed into. Kept on this machine: only its name goes to the page.
+        let hwnd = sys::keys::grab_foreground();
         self.companion.target = if sys::keys::foreground_is_self() {
             None
         } else {
             sys::input::foreground()
-                .filter(|(exe, _)| !exe.is_empty())
+                .filter(|(exe, _)| !exe.is_empty() && hwnd == sys::keys::grab_foreground())
                 .map(|(exe, blocked)| Target {
-                    hwnd: sys::keys::grab_foreground(),
+                    hwnd,
                     app: app_label(&exe),
                     blocked,
                     browser: is_browser(&exe),
+                    exe,
                 })
         };
         // FK-10: the window's picture goes with a question only if no password box has focus there. UI Automation can
-        // take a moment, so it is asked off this thread; until it answers, nothing is sent.
+        // take a moment. Each request also checks focus before and after capturing.
         let see = self.shared.store.load_settings().companion_see_window
-            && self.companion.target.is_some();
-        let ok = Arc::new(AtomicBool::new(false));
+            && self
+                .companion
+                .target
+                .as_ref()
+                .is_some_and(|t| !t.blocked && t.hwnd != 0);
+        #[cfg(target_os = "linux")]
+        let see = see && !sys::wayland::active();
+        let ok = Arc::new(AtomicU8::new(if see { PENDING } else { REVOKED }));
+        self.companion.see_ok.store(REVOKED, Ordering::SeqCst);
         self.companion.see_ok = ok.clone();
         let proxy = self.proxy.clone();
+        self.companion.serial += 1;
+        let session = self.companion.serial;
+        self.companion.session = session;
         let take_keys = move || {
-            let body = json!({"ch": "companion-type", "a": []}).to_string();
+            let body = json!({"ch": "companion-focus", "a": [session]}).to_string();
             let _ = proxy.send_event(Ev::Ipc(Win::Companion, body));
         };
         if see {
             let shared = self.shared.clone();
             self.rt.spawn_blocking(move || {
-                ok.store(!shared.capture.uia.password_focused(), Ordering::SeqCst);
+                if !shared.capture.uia.password_focused() {
+                    let _ =
+                        ok.compare_exchange(PENDING, ALLOWED, Ordering::SeqCst, Ordering::SeqCst);
+                }
                 if typing {
                     take_keys();
                 }
@@ -459,71 +656,60 @@ impl App {
         self.companion.saying = None;
         self.companion.panel = Some(orbit_core::companion::PANEL_MIN_H);
         if let Some(w) = self.companion.win.as_mut() {
-            w.emit("companion-set", &json!({"target": target}));
+            w.emit(
+                "companion-set",
+                &json!({"target": target, "session": session}),
+            );
         }
         self.companion_layout();
     }
 
-    /// The panel's "Type into" button, or "Run commands without asking" (`enter`): the command goes into the app the user
-    /// was in, as keystrokes, then Enter only when `enter`. It is typed only if that window is in front again, so it can
-    /// never land in another app.
-    fn companion_type_into(&mut self, text: &str, enter: bool) {
-        let Some(Target { hwnd, blocked, .. }) = self.companion.target.clone() else {
-            return;
-        };
-        if blocked || !valid_command(text) || (enter && risky_command(text)) {
-            return;
-        }
-        self.companion_type(false);
-        sys::keys::restore_foreground(hwnd);
-        let text = text.to_string();
-        let proxy = self.proxy.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(150));
-            let ok = sys::keys::grab_foreground() == hwnd;
-            if ok {
-                sys::input::type_text(&text);
-                if enter {
-                    sys::input::type_text("\n");
-                }
-            }
-            let _ = proxy.send_event(Ev::Chat(
-                "companion-typed",
-                json!({"ok": ok, "ran": ok && enter}),
-            ));
-        });
+    fn cancel_companion(&mut self) {
+        self.companion.invalidate();
+        self.companion_thinking(false);
     }
 
-    /// A link from the panel: in a new tab of the browser the panel opened over (Ctrl+T, the link, Enter), only if that
-    /// window is in front again; with no browser there (or one run as administrator), in the default browser.
-    fn companion_open_link(&mut self, url: &str) {
-        if !valid_link(url) {
-            return;
-        }
-        let tab = self
-            .companion
-            .target
-            .clone()
-            .filter(|t| t.browser && !t.blocked);
-        self.companion_type(false);
-        let url = url.to_string();
-        let proxy = self.proxy.clone();
-        let Some(t) = tab else {
-            let ok = sys::shell::open_url(&url);
-            let _ = proxy.send_event(Ev::Chat("companion-typed", json!({"ok": ok, "ran": ok})));
+    fn companion_action(&mut self, action: Action) {
+        let Some(turn) = self.companion.turn.clone() else {
             return;
         };
-        sys::keys::restore_foreground(t.hwnd);
-        std::thread::spawn(move || {
+        let Some(t) = turn.target.as_ref().filter(|t| !t.blocked && t.hwnd != 0) else {
+            return;
+        };
+        let panel = self.companion.win.as_ref().map_or(0, Overlay::native_id);
+        if !turn.still_here(panel) {
+            self.cancel_companion();
+            return;
+        }
+        // Only release our own focus. Never pull the target in front of a third app.
+        if self.companion.fg == t.hwnd {
+            self.companion_type(false);
+        }
+        let shared = self.shared.clone();
+        self.rt.spawn_blocking(move || {
             std::thread::sleep(std::time::Duration::from_millis(150));
-            let ok =
-                sys::keys::grab_foreground() == t.hwnd && sys::input::press_key("ctrl+t").is_ok();
-            if ok {
-                std::thread::sleep(std::time::Duration::from_millis(250));
-                sys::input::type_text(&url);
-                sys::input::type_text("\n");
-            }
-            let _ = proxy.send_event(Ev::Chat("companion-typed", json!({"ok": ok, "ran": ok})));
+            let current =
+                || turn.target.as_ref().is_some_and(Target::focused) && !turn.cancel.is_cancelled();
+            let ok = turn.perform(&action, Target::focused, |step| {
+                match step {
+                    Step::NewTab => {
+                        if sys::input::press_key("ctrl+t").is_err() {
+                            return false;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                    }
+                    Step::Text(text) => return sys::input::type_text_if(text, current),
+                    Step::Enter => sys::input::type_text("\n"),
+                    Step::Open(url) => return sys::shell::open_url(url),
+                    Step::Paste(text) => return shared.capture.replace_selection_if(text, current),
+                }
+                true
+            });
+            let ran = ok && matches!(action, Action::Link(_) | Action::Command(_, true));
+            shared.send(Ev::Chat(
+                "companion-typed",
+                json!({"id": turn.serial, "ok": ok, "ran": ran}),
+            ));
         });
     }
 
@@ -531,8 +717,9 @@ impl App {
         if self.companion.panel.is_none() {
             return;
         }
+        self.cancel_companion();
+        self.companion.see_ok.store(REVOKED, Ordering::SeqCst);
         self.companion_type(false);
-        self.shared.stop_chat_in(ChatTo::Companion);
         self.companion.panel = None;
         self.companion_layout();
     }
@@ -560,6 +747,10 @@ impl App {
     /// A question typed in the panel: the panel's short conversation goes to the model, the reply streams back into it.
     fn companion_ask(&mut self, a: &Value) {
         let Some(id) = a[0].as_u64() else { return };
+        if !self.companion.accept_question(a[3].as_u64(), id) {
+            return;
+        }
+        self.cancel_companion();
         let fits = a[1]
             .as_array()
             .is_some_and(|l| l.len() <= PANEL_MAX_MESSAGES);
@@ -576,57 +767,105 @@ impl App {
                 let shared = self.shared.clone();
                 let ctx = self.companion.ctx.clone();
                 // FK-10: the page's chip says the window goes with the question (the user can take it off).
-                let see = (a[2].as_bool() == Some(true)
-                    && self.shared.store.load_settings().companion_see_window
-                    && self.companion.see_ok.load(Ordering::SeqCst))
-                .then(|| self.companion.target.as_ref().map(|t| t.hwnd))
-                .flatten();
-                self.companion.seen = see.is_some();
-                self.companion.point = None;
-                self.companion.reply = None;
-                let hide: Vec<(i32, i32, i32, i32)> = self
+                // The panel accepts typed history only. Never trust page-supplied attachments.
+                for message in &mut messages {
+                    message.attachments = None;
+                }
+                let allowed = self.companion.see_ok.clone();
+                let requested = self.companion.panel.is_some()
+                    && sharing_allowed(
+                        &allowed,
+                        shared.store.load_settings().companion_see_window,
+                        a[2].as_bool() == Some(true),
+                    );
+                let target = self
                     .companion
-                    .win
-                    .as_ref()
-                    .map(|w| {
-                        let (x, y, w, h) = w.bounds();
-                        (x, y, x + w as i32, y + h as i32)
-                    })
-                    .into_iter()
-                    .collect();
+                    .target
+                    .clone()
+                    .filter(|t| requested && !t.blocked && t.hwnd != 0);
+                let panel = self.companion.win.as_ref().map_or(0, Overlay::native_id);
+                // UIA/AT-SPI must inspect the target's focus, never the panel's input.
+                if target.as_ref().is_some_and(|t| t.hwnd == self.companion.fg)
+                    && self.companion.typing
+                    && sys::keys::grab_foreground() == panel
+                {
+                    self.companion_type(false);
+                }
+                let seen = Arc::new(AtomicBool::new(false));
+                self.companion.seen = seen.clone();
+                let turn = Turn {
+                    serial: self.companion.serial,
+                    target: self.companion.target.clone(),
+                    cancel: shared.begin_chat(ChatTo::Companion),
+                };
+                self.companion.turn = Some(turn.clone());
                 self.companion_thinking(true);
                 self.rt.spawn(async move {
-                    if let Some(hwnd) = see {
+                    if let Some(t) = target {
                         let s = shared.clone();
-                        let (png, text) = tokio::task::spawn_blocking(move || {
-                            (window_png(hwnd, &hide), window_words(&s, hwnd))
+                        let permission = allowed.clone();
+                        let cancel = turn.cancel.clone();
+                        let files = tokio::task::spawn_blocking(move || {
+                            let hwnd = t.hwnd;
+                            // X11 focus restoration is asynchronous. Stop waiting on any third app.
+                            #[cfg(target_os = "linux")]
+                            for _ in 0..10 {
+                                if sys::keys::grab_foreground() != panel {
+                                    break;
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(10));
+                            }
+                            window_files(
+                                hwnd,
+                                || {
+                                    if cancel.is_cancelled()
+                                        || panel == 0
+                                        || sys::keys::grab_foreground() != hwnd
+                                        || sys::input::foreground()? != (t.exe.clone(), false)
+                                        || permission.load(Ordering::SeqCst) != ALLOWED
+                                        || !s.store.load_settings().companion_see_window
+                                    {
+                                        return None;
+                                    }
+                                    Some(WindowCheck {
+                                        password: s.capture.uia.password_focused(),
+                                        visible: sys::keys::visible_target(hwnd, panel),
+                                        mask: sys::keys::window_rect(panel)?,
+                                        foreground: sys::keys::grab_foreground(),
+                                    })
+                                },
+                                || sys::shots::capture_window(hwnd),
+                                |rect| window_words(&s, hwnd, rect),
+                            )
                         })
                         .await
                         .unwrap_or_default();
-                        if let Some(last) = messages.last_mut() {
-                            let mut files = vec![];
-                            if let Some(data) = png {
-                                files.push(Attachment {
-                                    kind: AttachmentKind::Image,
-                                    name: "window.png".into(),
-                                    mime: "image/png".into(),
-                                    data,
-                                });
-                            }
-                            if let Some(data) = text {
-                                files.push(Attachment {
-                                    kind: AttachmentKind::Text,
-                                    name: "window.txt".into(),
-                                    mime: "text/plain".into(),
-                                    data,
-                                });
-                            }
-                            if !files.is_empty() {
-                                last.attachments.get_or_insert_with(Vec::new).extend(files);
+                        if let (Some(last), Some(files)) = (messages.last_mut(), files) {
+                            if allowed.load(Ordering::SeqCst) == ALLOWED
+                                && shared.store.load_settings().companion_see_window
+                            {
+                                last.attachments = Some(files);
+                                seen.store(true, Ordering::SeqCst);
                             }
                         }
                     }
-                    pipeline::run_chat(shared, id, messages, ctx, ChatTo::Companion).await;
+                    if let Some(request) = turn.after_capture(|turn| async move {
+                        if !turn.still_here(panel) {
+                            shared.send(Ev::Chat("companion-stopped", json!({"id": turn.serial})));
+                            return;
+                        }
+                        pipeline::run_chat(
+                            shared,
+                            turn.serial,
+                            messages,
+                            ctx,
+                            ChatTo::Companion,
+                            turn.cancel,
+                        )
+                        .await;
+                    }) {
+                        request.await;
+                    }
                 });
             }
         }
@@ -634,6 +873,17 @@ impl App {
 
     /// A step of the panel's chat turn, from the pipeline.
     pub(crate) fn companion_chat_event(&mut self, ch: &str, payload: &Value) {
+        let Some(turn) = self.companion.current(payload["id"].as_u64()).cloned() else {
+            return;
+        };
+        let panel = self.companion.win.as_ref().map_or(0, Overlay::native_id);
+        if ch != "companion-typed" && (ch == "companion-stopped" || !turn.still_here(panel)) {
+            self.cancel_companion();
+            if let Some(w) = self.companion.win.as_mut() {
+                w.emit("companion-stopped", &json!({"id": turn.serial}));
+            }
+            return;
+        }
         if ch != "companion-delta" && ch != "companion-typed" {
             self.companion_thinking(false);
         }
@@ -643,33 +893,35 @@ impl App {
         let mut point = false;
         if ch == "companion-done" {
             let text = payload["text"].as_str().unwrap_or("").to_string();
-            if self.companion.seen {
+            let eligible = turn
+                .target
+                .as_ref()
+                .is_some_and(|t| !t.blocked && t.hwnd != 0);
+            if eligible && self.companion.seen.load(Ordering::SeqCst) {
                 self.companion.point = orbit_core::companion::point_of(&text);
                 if let Some((name, _)) = &self.companion.point {
                     payload["point"] = json!(name);
                     point = true;
                 }
                 self.companion.reply = orbit_core::companion::reply_of(&text);
-                if self.companion.reply.is_some() && self.companion.target.is_some() {
+                if self.companion.reply.is_some() {
                     payload["reply"] = json!(true);
                 }
             }
             let auto = self.shared.store.load_settings().companion_auto_run;
-            let cmd = self
-                .companion
-                .target
-                .as_ref()
-                .and_then(|t| command_to_type(&text).map(|c| (c, t.blocked)));
-            if let Some(url) = link_to_open(&text) {
-                // Opening a page in a new tab changes nothing on the machine, so it is never held back as risky.
+            // A suggested reply is always click-only, even if it contains a URL or fenced code.
+            let actionable = eligible && self.companion.reply.is_none();
+            if let Some(url) = link_to_open(&text).filter(|_| actionable) {
+                self.companion.link = Some(url.clone());
                 payload["link"] = json!(url);
                 payload["auto"] = json!(auto);
                 if auto {
                     open = Some(url);
                 }
-            } else if let Some((cmd, blocked)) = cmd {
+            } else if let Some(cmd) = command_to_type(&text).filter(|_| actionable) {
+                self.companion.command = Some(cmd.clone());
                 let risky = risky_command(&cmd);
-                let auto_run = auto && !risky && !blocked;
+                let auto_run = auto && !risky;
                 payload["command"] = json!(cmd);
                 payload["auto"] = json!(auto_run);
                 payload["held"] = json!(auto && risky);
@@ -688,50 +940,32 @@ impl App {
             w.emit("companion-set", &json!({"mood": mood}));
         }
         if let Some(cmd) = run {
-            self.companion_type_into(&cmd, true);
+            self.companion_action(Action::Command(cmd, true));
         }
         if let Some(url) = open {
-            self.companion_open_link(&url);
+            self.companion_action(Action::Link(url));
         }
         if point {
             self.companion_show_point();
         }
     }
 
-    /// FK-10 step 4: "Insert into <app>": the suggested reply goes into the box with the keyboard in the window the panel
-    /// opened over, through the clipboard (which is put back), never with Enter: the user reads it and sends it. Only if
-    /// that window is in front again, and never into an app run as administrator.
-    fn companion_insert(&mut self) {
-        let (Some(text), Some(t)) = (self.companion.reply.clone(), self.companion.target.clone())
-        else {
-            return;
-        };
-        if t.blocked {
-            return;
-        }
-        self.companion_type(false);
-        sys::keys::restore_foreground(t.hwnd);
-        let shared = self.shared.clone();
-        self.rt.spawn_blocking(move || {
-            std::thread::sleep(std::time::Duration::from_millis(150));
-            let ok = sys::keys::grab_foreground() == t.hwnd;
-            if ok {
-                shared.capture.replace_selection(&text);
-            }
-            shared.send(Ev::Chat("companion-typed", json!({"ok": ok, "ran": false})));
-        });
-    }
-
     /// FK-10: draws a frame around the spot the last answer pointed at, in the window the panel opened over: the item of
     /// that name UI Automation finds there, else the percent point the model read from the picture. Never clicks.
     fn companion_show_point(&mut self) {
-        let (Some((name, pct)), Some(t)) =
-            (self.companion.point.clone(), self.companion.target.clone())
+        let (Some((name, pct)), Some(turn)) =
+            (self.companion.point.clone(), self.companion.turn.clone())
         else {
             return;
         };
         let shared = self.shared.clone();
         self.rt.spawn_blocking(move || {
+            let Some(t) = turn.target.as_ref() else {
+                return;
+            };
+            if turn.cancel.is_cancelled() || !t.focused() {
+                return;
+            }
             let area = sys::keys::window_rect(t.hwnd).and_then(|rect| {
                 let items: Vec<orbit_core::companion::SeenItem> = shared
                     .capture
@@ -743,7 +977,7 @@ impl App {
                 orbit_core::companion::find_item(&items, &name)
                     .or_else(|| pct.map(|p| orbit_core::companion::spot_at(rect, p, (36, 18))))
             });
-            shared.send(Ev::CompanionSpot(area));
+            shared.send(Ev::CompanionSpot(turn.serial, area));
         });
     }
 
@@ -751,10 +985,20 @@ impl App {
     pub(crate) fn companion_spot(
         &mut self,
         target: &EventLoopWindowTarget<Ev>,
+        serial: u64,
         area: Option<(i32, i32, i32, i32)>,
     ) {
+        let Some(turn) = self.companion.current(Some(serial)) else {
+            return;
+        };
+        if !turn.target.as_ref().is_some_and(Target::focused) {
+            return;
+        }
         if let Some(w) = self.companion.win.as_mut() {
-            w.emit("companion-spot", &json!({"ok": area.is_some()}));
+            w.emit(
+                "companion-spot",
+                &json!({"id": serial, "ok": area.is_some()}),
+            );
         }
         let Some((l, t, r, b)) = area else { return };
         const PAD: i32 = 12;
@@ -809,5 +1053,301 @@ impl App {
 
     pub(crate) fn companion_has_image(&self) -> bool {
         !self.companion_image().is_empty()
+    }
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+    use orbit_core::chat::{ChatMessage, Role};
+
+    const CLEAR: WindowCheck = WindowCheck {
+        foreground: 42,
+        password: false,
+        visible: Some((1, 0, 4, 2)),
+        mask: (3, 1, 5, 2),
+    };
+
+    fn synthetic() -> Option<Shot> {
+        Some(Shot {
+            x: 0,
+            y: 0,
+            width: 5,
+            height: 2,
+            scale: 1.0,
+            rgba: vec![255; 40],
+        })
+    }
+
+    fn mock_request(files: Option<Vec<Attachment>>) -> Value {
+        let message = ChatMessage {
+            role: Role::User,
+            content: "question".into(),
+            attachments: files,
+        };
+        let request = orbit_core::chat::build_chat_request(&[message]);
+        orbit_providers::openai::message(&request.messages.unwrap()[0])
+    }
+
+    #[test]
+    fn missing_minimized_obscured_or_switched_targets_send_text_only() {
+        for state in [
+            None,
+            Some(WindowCheck {
+                visible: None,
+                ..CLEAR
+            }),
+            Some(WindowCheck {
+                mask: (0, 0, 6, 3),
+                ..CLEAR
+            }),
+            Some(WindowCheck {
+                foreground: 77,
+                ..CLEAR
+            }),
+            Some(WindowCheck {
+                password: true,
+                ..CLEAR
+            }),
+        ] {
+            let files = window_files(
+                42,
+                || state,
+                || panic!("unexpected capture"),
+                |_| panic!("unexpected UIA"),
+            );
+            assert_eq!(
+                mock_request(files),
+                json!({"role":"user","content":"question"})
+            );
+        }
+        assert!(WindowCheck {
+            foreground: 0,
+            ..CLEAR
+        }
+        .authorized(0)
+        .is_none());
+    }
+
+    #[test]
+    fn password_focus_switch_or_geometry_change_discards_both_files() {
+        for after in [
+            WindowCheck {
+                password: true,
+                ..CLEAR
+            },
+            WindowCheck {
+                foreground: 7,
+                ..CLEAR
+            },
+            WindowCheck {
+                visible: None,
+                ..CLEAR
+            },
+            WindowCheck {
+                visible: Some((0, 0, 4, 2)),
+                ..CLEAR
+            },
+            WindowCheck {
+                mask: (0, 0, 1, 1),
+                ..CLEAR
+            },
+        ] {
+            let first = std::cell::Cell::new(true);
+            let files = window_files(
+                42,
+                || Some(if first.replace(false) { CLEAR } else { after }),
+                synthetic,
+                |_| Some("private".into()),
+            );
+            assert_eq!(mock_request(files)["content"], "question");
+        }
+    }
+
+    #[test]
+    fn disabled_sharing_or_dismissed_chip_vetoes_capture() {
+        let permission = AtomicU8::new(ALLOWED);
+        assert!(sharing_allowed(&permission, true, true));
+        assert!(!sharing_allowed(&permission, false, true));
+        assert!(!sharing_allowed(&permission, true, false));
+        for state in [PENDING, REVOKED] {
+            permission.store(state, Ordering::SeqCst);
+            assert!(!sharing_allowed(&permission, true, true));
+        }
+    }
+
+    #[test]
+    fn approved_window_is_cropped_and_companion_masked() {
+        let files =
+            window_files(42, || Some(CLEAR), synthetic, |_| Some("safe label".into())).unwrap();
+        assert_eq!(files.len(), 2);
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&files[0].data)
+            .unwrap();
+        let image = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        assert_eq!(image.dimensions(), (3, 2));
+        assert_eq!(image.get_pixel(0, 0).0, [255; 4]);
+        assert_eq!(image.get_pixel(2, 1).0, [128, 128, 128, 255]);
+        let body = mock_request(Some(files));
+        assert!(body["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("safe label"));
+        assert_eq!(body["content"][1]["type"], "image_url");
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+
+    fn turn(hwnd: isize) -> Turn {
+        Turn {
+            serial: 1,
+            cancel: CancellationToken::new(),
+            target: Some(Target {
+                hwnd,
+                exe: "app".into(),
+                app: "App".into(),
+                blocked: false,
+                browser: true,
+            }),
+        }
+    }
+
+    #[test]
+    fn queued_question_cannot_use_a_reopened_panel_or_replay_an_id() {
+        let mut state = CompanionState {
+            panel: Some(120.0),
+            session: 4,
+            serial: 4,
+            ..Default::default()
+        };
+        assert!(!state.accept_question(Some(1), 5));
+        assert!(state.accept_question(Some(4), 5));
+        assert!(!state.accept_question(Some(4), 5));
+        state.panel = None;
+        assert!(!state.accept_question(Some(4), 6));
+    }
+
+    #[test]
+    fn stop_during_capture_prevents_send() {
+        let mut state = CompanionState {
+            turn: Some(turn(42)),
+            ..Default::default()
+        };
+        let pending = state.turn.clone().unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            wait.recv().unwrap();
+            let mut requests = 0;
+            pending.after_capture(|_| requests += 1);
+            requests
+        });
+        state.invalidate();
+        release.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), 0);
+    }
+
+    #[test]
+    fn delayed_reply_spot_and_workers_cannot_cross_reopen() {
+        let old = turn(42);
+        let mut state = CompanionState {
+            turn: Some(old.clone()),
+            ..Default::default()
+        };
+        state.invalidate();
+        state.turn = Some(Turn {
+            serial: 2,
+            ..turn(43)
+        });
+        assert!(state.current(Some(1)).is_none());
+        assert!(state.current(None).is_none());
+        assert!(state.current(Some(2)).is_some());
+        for action in [
+            Action::Command("dir".into(), true),
+            Action::Link("https://example.org".into()),
+            Action::Insert("hello".into()),
+        ] {
+            assert!(!old.perform(&action, |_| true, |_| panic!("stale input")));
+        }
+    }
+
+    #[test]
+    fn reject_unknown_blocked_and_changed_focus_between_steps() {
+        let mut blocked = turn(42);
+        blocked.target.as_mut().unwrap().blocked = true;
+        for t in [
+            turn(0),
+            blocked,
+            Turn {
+                target: None,
+                ..turn(42)
+            },
+        ] {
+            assert!(!t.perform(
+                &Action::Insert("hello".into()),
+                |_| true,
+                |_| panic!("unsafe paste")
+            ));
+        }
+        let mut sent = vec![];
+        let mut checks = 0;
+        let action = Action::Link("https://example.org".into());
+        assert!(!turn(42).perform(
+            &action,
+            |_| {
+                checks += 1;
+                checks == 1
+            },
+            |step| {
+                sent.push(step);
+                true
+            }
+        ));
+        assert_eq!(sent, [Step::NewTab]);
+    }
+
+    #[test]
+    fn risky_commands_wait_and_cancellation_prevents_enter() {
+        let t = turn(42);
+        let risky = Action::Command("shutdown /s".into(), true);
+        assert!(!t.perform(&risky, |_| true, |_| panic!("auto-run")));
+        let manual = Action::Command("shutdown /s".into(), false);
+        let mut sent = vec![];
+        assert!(t.perform(
+            &manual,
+            |_| true,
+            |s| {
+                sent.push(s);
+                true
+            }
+        ));
+        assert_eq!(sent, [Step::Text("shutdown /s")]);
+        let auto = Action::Command("dir".into(), true);
+        assert!(!t.perform(
+            &auto,
+            |_| true,
+            |s| {
+                assert_eq!(s, Step::Text("dir"));
+                t.cancel.cancel();
+                true
+            }
+        ));
+    }
+
+    #[test]
+    fn explicit_insert_is_one_paste_without_enter() {
+        let mut sent = vec![];
+        let action = Action::Insert("hello".into());
+        assert!(turn(42).perform(
+            &action,
+            |_| true,
+            |step| {
+                sent.push(step);
+                true
+            }
+        ));
+        assert_eq!(sent, [Step::Paste("hello")]);
     }
 }

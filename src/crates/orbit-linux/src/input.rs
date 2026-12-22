@@ -135,27 +135,38 @@ fn spare_keycode() -> Option<Keycode> {
 
 /// Types text as key presses, any script, never through the clipboard.
 pub fn type_text(text: &str) {
+    type_text_if(text, || true);
+}
+
+/// A focus change or cancellation can occur between native input batches.
+pub fn type_text_if(text: &str, current: impl Fn() -> bool) -> bool {
     if let Some(s) = remote() {
         // GNOME finds the key and the Shift level for each keysym itself.
         // shortcut: GNOME drops characters that are not on the keyboard layout (é on a US layout), unlike Windows; add a
         // clipboard or input-method route if testers type such text with the agent.
         for sym in text.chars().filter_map(char_keysym) {
+            if !current() {
+                return false;
+            }
             s.key(sym, true);
             s.key(sym, false);
             std::thread::sleep(Duration::from_millis(12));
         }
-        return;
+        return true;
     }
     let (Some(x), Some(spare)) = (x(), spare_keycode()) else {
-        return;
+        return false;
     };
+    let mut complete = true;
     for c in text.chars() {
         let Some(sym) = char_keysym(c) else { continue };
         // Both columns hold the character, so a held Shift or Caps Lock cannot change it.
         if x.conn
             .change_keyboard_mapping(1, spare, 2, &[sym, sym])
             .is_err()
+            || !current()
         {
+            complete = false;
             break;
         }
         flush();
@@ -167,6 +178,7 @@ pub fn type_text(text: &str) {
     }
     let _ = x.conn.change_keyboard_mapping(1, spare, 2, &[0, 0]);
     flush();
+    complete
 }
 
 fn vk_of(key: &str) -> Option<u16> {
