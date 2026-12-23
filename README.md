@@ -66,7 +66,15 @@ There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 
 ## What this fork adds
 
-**Smart Context Profiles (in development).** Open **Settings → Profiles** and enable Smart Context Profiles. Choose **New profile** for an empty list or start with **Coding**, **Writing** or **Messaging**. Each template opens a new draft with no apps assigned. You can rename it, pick a running app or enter its program name, then customize up to 12 actions. Drag to reorder or focus an action and press Alt+↑ or Alt+↓. Choose **Save** to apply the changes on the next menu opening. **Cancel** discards pending profile edits. Profiles are off by default. Orbit matches apps locally and shows the global menu when no profile applies.
+### Smart Context Profiles · [1.1.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.1.0)
+
+Put **Explain** first in your code editor and **Translate** first in chat. The same **Ctrl+Alt+Space** shortcut opens the menu you chose for each app.
+
+1. Open **Settings → Profiles** and enable **Smart Context Profiles**. Profiles are off by default.
+2. Choose **New profile**, **Coding**, **Writing** or **Messaging**. Pick a running app or enter its program name. Templates start without app assignments.
+3. Choose up to 12 actions. Drag to reorder or focus an action and press **Alt+↑** or **Alt+↓**. **Save** applies changes the next time you open the menu. **Cancel** discards pending edits.
+
+Orbit matches apps locally and falls back to the global menu when no profile applies. [Try the step-by-step guide](https://orbitcompanion.vercel.app/en/guide/#profiles).
 
 Matching a profile does not share the program name or window title with a provider. Context sharing is a separate setting. A profile changes which actions appear. Selecting a website, program or shortcut still performs that action immediately. See the [1.1.0 validation record](documentation/02-feature-parity-spec.md#scp-06-release-readiness) for platform coverage.
 
@@ -172,7 +180,7 @@ You can change them in Settings.
 
 ## Releases and versions
 
-Every change to the code that lands on `main` is released by itself: GitHub Actions runs the tests, builds the Windows installer and portable zip and the Linux packages, raises the version (1.0.12, then 1.0.13, and so on), commits it to `main` and publishes a release tagged `v<version>` with a list of the merged pull requests and a `SHA256SUMS` file. Changes to documentation alone do not make a release. To raise the minor or major number instead, run the **release** workflow by hand in the [Actions tab](../../actions/workflows/release.yml) and pick the part to raise.
+GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. After 1.1.0, automatic releases increment the patch version (1.1.1, 1.1.2, …). Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
 
 Orbit Companion does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
 
