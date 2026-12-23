@@ -51,7 +51,7 @@ Baseline: Orbit 0.0.18. Status values: `todo`, `wip`, `done`, `verified` (done a
 | ID | Feature | Behavior to match | Status |
 |---|---|---|---|
 | F-40 | Chat window | `Alt+Q` default (a single F-key allowed, never a bare letter). Opens centered on the active screen | done |
-| F-41 | Chat behavior | Streams, whole conversation sent each time, Enter sends, Shift+Enter newline, Stop, New chat, Copy under each answer, file attachments | done |
+| F-41 | Chat behavior | Streams conversation turns to the displayed provider and host. After a destination change, start a new chat or switch back. Enter sends, Shift+Enter inserts a newline. Stop, New chat, Copy under each answer, file attachments. See [destination tests](../tests/chat-privacy.cjs). | done |
 | F-42 | Chat persistence | Kept only until New chat or quit. Never written to disk | done |
 
 ### Voice and audio
@@ -259,7 +259,7 @@ Notes on the Wayland column (Ubuntu 24.04, GNOME 46 on Wayland, live runs on 202
 - Driven with real keys and clicks in gedit, GNOME Terminal and Chrome (native Wayland): ring at the pointer, wheel, keys, Esc,
   click away, capture, answer card, replace in place, typing while a card is open, paste box, chat, read aloud with the
   system voice, push to talk, Screenshot (F-60). A password box in Chrome gives the paste box, as on Windows.
-- F-70 to F-75 (computer control) are `todo`: its mouse and keys use XTest, which reaches X11 apps only.
+- F-70 to F-75 remained `todo` in that run. The current [input layer](../src/crates/orbit-linux/src/input.rs) tries GNOME remote input and falls back to XTest. See [release evidence](#release-evidence).
 - Not checked: KDE and other Wayland desktops, Screen text (F-61) OCR on Wayland, fractional scaling, more than one monitor.
 
 ## 2.9 Fork features
@@ -279,3 +279,25 @@ Features of this fork only (buihuynhhung/orbit), not in Orbit 0.0.18; the differ
 | FK-08 | Companion Type into | One-line command from a panel answer typed into the app the panel opened over, on a click, never with Enter, only if that window is in front; disabled for apps run as administrator. Optional "Run commands without asking" types and presses Enter, risky commands still wait | wip | wip |
 | FK-09 | Companion Open in browser | One http(s) link from a panel answer opened in a new tab of the browser the panel opened over (Ctrl+T, link, Enter), or the default browser for a verified non-browser target. Recheck focus before each step. Stop, New, close and target changes invalidate all pending panel actions. Auto-open requires "Run commands without asking" | wip | wip |
 | FK-10 | Companion sees the window | Off by default ("Let the companion see the window", notice before on). Skip image and text when the target is obscured, focus or visibility is uncertain, or the session is Wayland. Recheck before and after capture. Eligible panel questions carry a direct capture of the original window (companion masked, at most 1600 px) and, on Windows, the buttons and text UI Automation reads there (window.txt, at most 6000 characters, never a password box or a typed value), never while a password box has focus there; a "Looking at <app>" chip with × keeps it back for that panel. Replies to chats come as plain text, never typed or sent. An answer about what to click ends with a hidden `Point:` line; Orbit draws an orange frame for 4.4 s around the item of that name (UI Automation), else around the percent point read from the picture, never clicks, and "Show me where" draws it again. A suggested chat reply (after a `Reply:` line) gets "Insert into <app>": pasted on a click into the box with the keyboard in that window, clipboard put back, never Enter. Shortcut "Open the companion panel" (default Alt+Shift+Space, fallback Ctrl+Alt+Shift+Space, set in Settings, bound only while the companion is on) opens the panel over the app in front with the keyboard in its box, after the password check; pressed again it closes the panel | done | wip |
+
+### Release evidence
+
+Local review on 2026-12-23, Windows x86_64, working tree based on `8053ac5` with uncommitted P1 changes. No parity status was promoted. The [release tests](../tests/test_release_workflow.py) simulate the workflow graph. [Artifact tests](../tests/test_release_artifacts.py) use synthetic files and simulated native Linux tools. The [Windows app tests](../src/crates/orbit-app/src/companion_win.rs), [agent tests](../src/crates/orbit-agent/src/run.rs) and [panel tests](../tests/companion-turns.cjs) use synthetic input.
+
+| Area | Evidence and remaining check |
+|---|---|
+| Windows packages | Local 1.0.22 setup and portable ZIP passed SHA-256 verification. Both executables reported 1.0.22. Setup and ZIP contained the release app and the ZIP had its portable marker. No scheduled release ran. |
+| Linux packages | The two five-file inventories passed fixture tests. Native x86_64 and aarch64 packages still require a hosted dry run. |
+| Fresh install and upgrade | Not run. No disposable desktop was available. On each OS test a clean install and an upgrade from the prior release with synthetic settings. Check the running version, retained settings and uninstall behavior. Check portable isolation separately on Windows. |
+| FK-07 | Panel tests cover close, reopen, late replies and history limits. Check hover, moods, greeting, focus and Esc on both desktops. |
+| FK-08 | Synthetic tests cover changed focus, cancellation and risky commands. Verify one explicit insertion and no unintended Enter in a disposable editor. |
+| FK-09 | Panel tests bind link clicks to the originating turn. Verify browser focus, tab selection and default-browser fallback with a benign test page. |
+| FK-10 | Synthetic capture tests cover masking, changed focus, password checks and revoked sharing. Verify overlays, occlusion, consent and reply insertion on Windows, X11 and Wayland. |
+| Wayland F-70 | No native trigger evidence. Check shortcut press and release and the voice trigger with a virtual microphone. |
+| Wayland F-71 | Mock plans cover refusal. Check the visible plan, Enter approval and Esc cancellation. |
+| Wayland F-72 | Mock steps cover execution and cancellation. Verify GNOME remote input against a native Wayland test window and record the XTest fallback separately. |
+| Wayland F-73 | Mock guards refuse unknown foreground and password input. Verify those refusals and risky-step rejection in disposable apps. |
+| Wayland F-74 | Mock tests exercise control-list and picture ordering. Inspect synthetic requests to a local fixture and record actual Linux vision inputs. |
+| Wayland F-75 | No live visual evidence. Check brackets, pointer movement and the working indicator with sanitized captures. |
+
+For each live run add the date, revision, workflow run, OS, desktop session, expected and observed results, and links to sanitized evidence per [testing and parity](07-testing-and-parity.md).

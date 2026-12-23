@@ -217,8 +217,18 @@ fn label_of(p: ProviderId) -> String {
 
 fn build_provider(
     store: &Store,
+    cfg: &Settings,
     provider: ProviderId,
     model: &str,
+) -> Result<Box<dyn Provider>, ProviderError> {
+    provider_for(cfg, provider, model, |name| store.key(name))
+}
+
+fn provider_for(
+    cfg: &Settings,
+    provider: ProviderId,
+    model: &str,
+    key: impl FnOnce(&str) -> Option<String>,
 ) -> Result<Box<dyn Provider>, ProviderError> {
     let model = if model.is_empty() {
         default_model(provider).to_string()
@@ -226,16 +236,16 @@ fn build_provider(
         model.to_string()
     };
     Ok(match provider {
-        ProviderId::Gemini => Box::new(Gemini::new(store.key("gemini"), &model)),
-        ProviderId::Openai => Box::new(OpenAi::new(store.key("openai"), &model)),
-        ProviderId::Anthropic => Box::new(Anthropic::new(store.key("anthropic"), &model)),
+        ProviderId::Gemini => Box::new(Gemini::new(key("gemini"), &model)),
+        ProviderId::Openai => Box::new(OpenAi::new(key("openai"), &model)),
+        ProviderId::Anthropic => Box::new(Anthropic::new(key("anthropic"), &model)),
         ProviderId::Ollama => {
             let mut o = Ollama::new(&model); // local, no key
-            o.keep_alive = store.load_settings().ollama_keep_alive;
+            o.keep_alive = cfg.ollama_keep_alive.clone();
             Box::new(o)
         }
         ProviderId::Custom => {
-            let base = store.load_settings().custom_url;
+            let base = &cfg.custom_url;
             if base.is_empty() || model.is_empty() {
                 // NoKey makes the error card offer its Settings button.
                 return Err(ProviderError::new(
@@ -243,7 +253,7 @@ fn build_provider(
                     "Set the server address and pick a model in Settings, AI provider.",
                 ));
             }
-            Box::new(OpenAi::compatible(&base, store.key("custom"), &model))
+            Box::new(OpenAi::compatible(base, key("custom"), &model))
         }
     })
 }
@@ -449,7 +459,7 @@ pub async fn run_pick(
     let cfg = shared.store.load_settings();
     let (pid, model) = action_route(&cfg, &id); // the action's own provider/model, else the global one
     let label = label_of(pid);
-    let provider = match build_provider(&shared.store, pid, &model) {
+    let provider = match build_provider(&shared.store, &cfg, pid, &model) {
         Ok(p) => p,
         Err(e) => return show_failure(&shared, &e, &id, &label),
     };
@@ -547,7 +557,7 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String) {
     let cfg = shared.store.load_settings();
     let (pid, model) = action_route(&cfg, &prev.id);
     let label = label_of(pid);
-    let provider = match build_provider(&shared.store, pid, &model) {
+    let provider = match build_provider(&shared.store, &cfg, pid, &model) {
         Ok(p) => p,
         Err(e) => return show_failure(&shared, &e, &prev.id, &label),
     };
@@ -612,7 +622,8 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String) {
 
 /// One tiny request with the saved key; reports success or the provider error message.
 pub async fn test_connection(shared: &Shared, provider: ProviderId, model: &str) -> Value {
-    let p = match build_provider(&shared.store, provider, model) {
+    let cfg = shared.store.load_settings();
+    let p = match build_provider(&shared.store, &cfg, provider, model) {
         Ok(p) => p,
         Err(e) => return json!({"ok": false, "error": e.message}),
     };
@@ -671,14 +682,47 @@ impl Shared {
 }
 
 /// The provider and model named in the chat window header.
-pub fn chat_info(store: &Store) -> Value {
-    let cfg = store.load_settings();
+pub fn chat_info(cfg: &Settings) -> Value {
     let model = if cfg.model.is_empty() {
         default_model(cfg.provider).to_string()
     } else {
         cfg.model.clone()
     };
-    json!({"provider": label_of(cfg.provider), "model": model})
+    let host = destination(cfg.provider, &cfg.custom_url).host;
+    // Distinguish paths on the same host without exposing the private URL path in the header or IPC.
+    use sha2::{Digest, Sha256};
+    let endpoint = if cfg.provider == ProviderId::Custom {
+        &cfg.custom_url
+    } else {
+        &host
+    };
+    let route = format!(
+        "{:?}-{:x}",
+        cfg.provider,
+        Sha256::digest(endpoint.as_bytes())
+    );
+    json!({"provider":label_of(cfg.provider),"model":model,"host":host,"route":route})
+}
+
+pub const CHANGED: &str = "The destination changed. Check the chat header and send again.";
+pub const NEW_CHAT: &str = "Start a new chat or switch back to the previous destination.";
+
+/// Native ownership of in-memory history stays independent of the page's label.
+pub fn accept_chat(
+    origin: &mut Option<String>,
+    count: usize,
+    shown: &Value,
+    current: &Value,
+) -> Result<(), &'static str> {
+    if shown != current {
+        return Err(CHANGED);
+    }
+    let route = current["route"].as_str().ok_or(CHANGED)?;
+    if count > 1 && origin.as_deref() != Some(route) {
+        return Err(NEW_CHAT);
+    }
+    *origin = Some(route.into());
+    Ok(())
 }
 
 /// Where a chat turn's reply goes: the chat window, or the companion's panel (fork).
@@ -710,6 +754,7 @@ pub async fn run_chat(
     id: u64,
     messages: Vec<orbit_core::chat::ChatMessage>,
     context: Option<String>,
+    expected: Value,
     to: ChatTo,
     ctrl: CancellationToken,
 ) {
@@ -717,26 +762,21 @@ pub async fn run_chat(
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
     }
     let cfg = shared.store.load_settings();
+    if chat_info(&cfg) != expected {
+        if to == ChatTo::Window {
+            shared.send(Ev::Chat("chat-info", chat_info(&cfg)));
+        }
+        return shared.send(Ev::Chat(
+            to.channel("error"),
+            json!({"id":id,"message":CHANGED}),
+        ));
+    }
     let model = cfg.model.clone();
-    let provider = match build_provider(&shared.store, cfg.provider, &model) {
+    let provider = match build_provider(&shared.store, &cfg, cfg.provider, &model) {
         Ok(p) => p,
         Err(e) => return chat_failure(&shared, id, &e, to),
     };
-    let mut req = orbit_core::chat::build_chat_request(&messages);
-    if let Some(n) = context {
-        req.system = format!("{}\n\nContext: {n} The user may ask about it.", req.system);
-    }
-    if to == ChatTo::Companion {
-        req.system = format!("{}\n\n{}", req.system, orbit_core::companion::TYPE_HINT);
-        // FK-10: the panel added the window's picture or text to this question.
-        if messages
-            .last()
-            .and_then(|m| m.attachments.as_ref())
-            .is_some_and(|f| f.iter().any(|a| a.name.starts_with("window.")))
-        {
-            req.system = format!("{}\n\n{}", req.system, orbit_core::companion::SEE_HINT);
-        }
-    }
+    let req = chat_request(&cfg, &messages, context, to);
     let (s2, c2) = (shared.clone(), ctrl.clone());
     let mut on_partial = move |so_far: &str| {
         if !c2.is_cancelled() {
@@ -822,7 +862,7 @@ pub async fn translate_for_speech(
 ) {
     let cfg = shared.store.load_settings();
     let (pid, model) = action_route(&cfg, "translate");
-    let result = match build_provider(&shared.store, pid, &model) {
+    let result = match build_provider(&shared.store, &cfg, pid, &model) {
         Err(e) => Err(e.message),
         Ok(provider) => match build_request(
             "translate",
@@ -883,7 +923,7 @@ pub async fn run_voice(shared: std::sync::Arc<Shared>, instruction: String) {
     ); // never the text
     let cfg = shared.store.load_settings();
     let label = label_of(cfg.provider);
-    let provider = match build_provider(&shared.store, cfg.provider, &cfg.model) {
+    let provider = match build_provider(&shared.store, &cfg, cfg.provider, &cfg.model) {
         Ok(p) => p,
         Err(e) => return show_failure(&shared, &e, "voice", &label),
     };
@@ -957,5 +997,161 @@ pub async fn run_voice(shared: std::sync::Arc<Shared>, instruction: String) {
             }
         }
         Err(e) => show_failure(&shared, &e, "voice", &label),
+    }
+}
+
+fn chat_request(
+    cfg: &Settings,
+    messages: &[orbit_core::chat::ChatMessage],
+    context: Option<String>,
+    to: ChatTo,
+) -> CompletionRequest {
+    let mut req = orbit_core::chat::build_chat_request(messages);
+    if let Some(n) = context.filter(|_| cfg.share_context) {
+        req.system = format!("{}\n\nContext: {n} The user may ask about it.", req.system);
+    }
+    if to == ChatTo::Companion {
+        req.system = format!("{}\n\n{}", req.system, orbit_core::companion::TYPE_HINT);
+        // FK-10: the panel added the window's picture or text to this question.
+        if messages
+            .last()
+            .and_then(|m| m.attachments.as_ref())
+            .is_some_and(|f| f.iter().any(|a| a.name.starts_with("window.")))
+        {
+            req.system = format!("{}\n\n{}", req.system, orbit_core::companion::SEE_HINT);
+        }
+    }
+    req
+}
+
+#[cfg(test)]
+mod privacy8 {
+    use super::*;
+    fn custom(port: u16) -> Settings {
+        Settings {
+            provider: ProviderId::Custom,
+            custom_url: format!("http://127.0.0.1:{port}/v1"),
+            model: "sample".into(),
+            ..Settings::default()
+        }
+    }
+    #[test]
+    fn two_custom_destinations_are_distinguishable() {
+        let a = chat_info(&custom(9011));
+        let b = chat_info(&custom(9012));
+        assert_ne!(a, b);
+        assert_eq!(b["host"], "127.0.0.1:9012");
+    }
+    #[test]
+    fn history_is_bound_to_the_provider_and_endpoint_but_not_the_model() {
+        let mut cfg = custom(9011);
+        let a = chat_info(&cfg);
+        let mut origin = None;
+        assert_eq!(accept_chat(&mut origin, 3, &a, &a), Err(NEW_CHAT));
+        accept_chat(&mut origin, 1, &a, &a).unwrap();
+        cfg.model = "another".into();
+        let b = chat_info(&cfg);
+        assert_eq!(accept_chat(&mut origin, 3, &a, &b), Err(CHANGED));
+        accept_chat(&mut origin, 3, &b, &b).unwrap();
+        cfg.custom_url.push_str("/other");
+        let path = chat_info(&cfg);
+        assert_eq!(accept_chat(&mut origin, 3, &path, &path), Err(NEW_CHAT));
+        cfg.provider = ProviderId::Gemini;
+        let other = chat_info(&cfg);
+        assert_eq!(accept_chat(&mut origin, 3, &other, &other), Err(NEW_CHAT));
+        accept_chat(&mut origin, 3, &a, &a).unwrap();
+    }
+
+    // Real HTTP through the compatible adapter. No Store, system credentials or live providers.
+    async fn receive(listener: &tokio::net::TcpListener) -> String {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut reader = BufReader::new(socket);
+        let mut len = None;
+        loop {
+            let mut line = String::new();
+            assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                len = Some(n.trim().parse::<usize>().unwrap());
+            }
+        }
+        let mut body = vec![0; len.unwrap()];
+        reader.read_exact(&mut body).await.unwrap();
+        let response = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
+        let http=format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len());
+        reader.get_mut().write_all(http.as_bytes()).await.unwrap();
+        String::from_utf8(body).unwrap()
+    }
+
+    #[tokio::test]
+    async fn switching_loopback_servers_never_forwards_old_turns_or_disabled_context() {
+        use tokio::net::TcpListener;
+        let mut origin = None;
+        let mut last = Value::Null;
+        let addresses: &[std::net::SocketAddr] = &[
+            ([0, 0, 0, 0, 0, 0, 0, 1], 0).into(),
+            ([127, 0, 0, 1], 0).into(),
+        ];
+        let a = TcpListener::bind(addresses).await.unwrap();
+        let b = TcpListener::bind(addresses).await.unwrap();
+        for (listener, text, share) in [(&a, "FIRST_ONLY", true), (&b, "SECOND_ONLY", false)] {
+            let address = listener.local_addr().unwrap();
+            let cfg = Settings {
+                custom_url: format!("http://{address}/v1"),
+                share_context: share,
+                ..custom(address.port())
+            };
+            let shown = chat_info(&cfg);
+            assert_eq!(shown["host"], address.to_string());
+            if !last.is_null() {
+                assert_eq!(accept_chat(&mut origin, 3, &last, &shown), Err(CHANGED));
+                assert_eq!(accept_chat(&mut origin, 3, &shown, &shown), Err(NEW_CHAT));
+            }
+            accept_chat(&mut origin, 1, &shown, &shown).unwrap();
+            let messages =
+                orbit_core::chat::parse_chat(&json!([{"role":"user","content":text}])).unwrap();
+            let req = chat_request(
+                &cfg,
+                &messages,
+                Some("SYNTHETIC_APP SYNTHETIC_TITLE".into()),
+                ChatTo::Window,
+            );
+            let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
+            let token = CancellationToken::new();
+            let mut partial = |_: &str| {};
+            let (answer, body) = tokio::time::timeout(Duration::from_secs(8), async {
+                tokio::join!(
+                    complete(provider.as_ref(), &req, &token, Some(&mut partial)),
+                    receive(listener)
+                )
+            })
+            .await
+            .unwrap();
+            assert_eq!(answer.unwrap(), "ok");
+            assert!(body.contains(text));
+            assert_eq!(body.contains("FIRST_ONLY"), share);
+            assert_eq!(body.contains("SYNTHETIC_APP"), share);
+            assert_eq!(body.contains("SYNTHETIC_TITLE"), share);
+            last = shown;
+        }
+    }
+
+    #[test]
+    fn disabling_sharing_excludes_cached_context() {
+        let messages =
+            orbit_core::chat::parse_chat(&json!([{"role":"user","content":"hello"}])).unwrap();
+        for to in [ChatTo::Window, ChatTo::Companion] {
+            for enabled in [false, true] {
+                let cfg = Settings {
+                    share_context: enabled,
+                    ..Settings::default()
+                };
+                let req = chat_request(&cfg, &messages, Some("SYNTHETIC_TITLE".into()), to);
+                assert_eq!(req.system.contains("SYNTHETIC_TITLE"), enabled);
+            }
+        }
     }
 }

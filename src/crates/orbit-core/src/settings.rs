@@ -1012,37 +1012,85 @@ fn keep_old_ollama_default(raw: &mut Map<String, Value>) {
     }
 }
 
-/// Validates an incoming Settings payload while preserving stored popup text formatting fields when omitted
-/// (Settings saves only emit fields managed by the Settings window).
+/// Apply a partial Settings page save to the last committed values. Geometry
+/// comes in pairs. Ignore incomplete pairs rather than moving one axis.
 pub fn validate_settings_with_current(
     input: &Value,
     current: &Settings,
 ) -> Result<Settings, String> {
-    let mut next = validate_settings(input)?;
-    let o = input.as_object();
-    if !o.is_some_and(|m| m.contains_key("popupFontSize")) {
-        next.popup_font_size = current.popup_font_size;
+    let Some(patch) = input.as_object() else {
+        return validate_settings(input);
+    };
+    let mut merged = serde_json::to_value(current).unwrap();
+    for (key, value) in patch {
+        let pair = match key.as_str() {
+            "popupWidth" | "popupHeight" => Some(("popupWidth", "popupHeight")),
+            "companionX" | "companionY" => Some(("companionX", "companionY")),
+            _ => None,
+        };
+        if pair.is_some_and(|(x, y)| !patch.contains_key(x) || !patch.contains_key(y)) {
+            continue;
+        }
+        if merged.get(key).is_some() {
+            merged[key] = value.clone();
+        }
     }
-    if !o.is_some_and(|m| m.contains_key("popupTextAlign")) {
-        next.popup_text_align = current.popup_text_align;
+    validate_settings(&merged)
+}
+
+/// Preserve opaque disk fields without exposing them to the webview or accepting
+/// them from IPC. Match actions by stable ID so deletion and reordering work.
+pub fn settings_for_disk(next: &Settings, previous: &Value) -> Value {
+    let mut out = serde_json::to_value(next).unwrap();
+    fn retain_extra(dst: &mut Value, src: &Value, known: &[&str]) {
+        if let Some(fields) = src.as_object() {
+            for (key, value) in fields {
+                if !known.contains(&key.as_str()) && dst.get(key).is_none() {
+                    dst[key] = value.clone();
+                }
+            }
+        }
     }
-    if !o.is_some_and(|m| m.contains_key("popupTextDir")) {
-        next.popup_text_dir = current.popup_text_dir;
+    retain_extra(&mut out, previous, &[]);
+    if let Some(old) = previous["customActions"].as_array() {
+        for action in out["customActions"].as_array_mut().unwrap() {
+            if let Some(src) = old.iter().find(|a| a["id"] == action["id"]) {
+                retain_extra(
+                    action,
+                    src,
+                    &["kind", "parent", "icon", "provider", "model"],
+                );
+            }
+        }
     }
-    // Set by dragging the card, not by the Settings page, which leaves these keys out.
-    if !o.is_some_and(|m| m.contains_key("popupWidth") && m.contains_key("popupHeight")) {
-        (next.popup_width, next.popup_height) = (current.popup_width, current.popup_height);
+    if let Some(old) = previous["builtinOverrides"].as_object() {
+        for (id, src) in old {
+            let mut item = out["builtinOverrides"]
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| Value::Object(Map::new()));
+            retain_extra(
+                &mut item,
+                src,
+                &["label", "prompt", "hidden", "provider", "model"],
+            );
+            if item.as_object().is_some_and(|m| !m.is_empty()) {
+                out["builtinOverrides"][id] = item;
+            }
+        }
     }
-    // Set by dragging the companion, not by the Settings page.
-    if !o.is_some_and(|m| m.contains_key("companionX") && m.contains_key("companionY")) {
-        (next.companion_x, next.companion_y) = (current.companion_x, current.companion_y);
-    }
-    Ok(next)
+    out
 }
 
 /// Settings from a saved file: defaults fill what is missing; if a default shortcut now clashes with one the
 /// user chose, the clashing one gets its fallback, never the whole file reset.
 pub fn migrate_settings(file: &Value) -> Settings {
+    try_migrate_settings(file).unwrap_or_default()
+}
+
+/// Loading may fall back to defaults. Never silently persist that fallback over an invalid file.
+pub fn try_migrate_settings(file: &Value) -> Option<Settings> {
+    file.as_object()?;
     let mut raw = serde_json::to_value(Settings::default()).unwrap();
     if let (Some(r), Some(f)) = (raw.as_object_mut(), file.as_object()) {
         for (k, v) in f {
@@ -1088,11 +1136,11 @@ pub fn migrate_settings(file: &Value) -> Settings {
                 cand[*k] = Value::String((*v).into());
             }
             if let Ok(s) = validate_settings(&cand) {
-                return s;
+                return Some(s);
             }
         }
     }
-    Settings::default()
+    None
 }
 
 #[cfg(test)]
@@ -1685,6 +1733,58 @@ mod tests {
         assert_eq!(migrated.popup_font_size, DEFAULT_POPUP_FONT_SIZE);
         assert_eq!(migrated.popup_text_align, PopupTextAlign::Start);
         assert_eq!(migrated.popup_text_dir, PopupTextDir::Auto);
+    }
+
+    #[test]
+    fn recoverable_extras_follow_action_ids_without_reviving_removed_fields() {
+        let raw = json!({
+            "customActions":[
+                {"id":"poem","label":"Poem","prompt":"Write","future":1,"provider":"openai"},
+                {"id":"rhyme","label":"Rhyme","prompt":"Write","future":2},
+                {"id":"unused","label":"Remove","prompt":"Write","future":3}
+            ],
+            "builtinOverrides":{"translate":{"label":"Local","future":"extra"}}
+        });
+        let mut settings = try_migrate_settings(&raw).unwrap();
+        settings.custom_actions.pop();
+        settings.custom_actions.reverse();
+        settings.custom_actions[1].provider = None;
+        settings.builtin_overrides.clear();
+        let saved = settings_for_disk(&settings, &raw);
+        assert_eq!(saved["customActions"].as_array().unwrap().len(), 2);
+        assert_eq!(saved["customActions"][0]["future"], 2);
+        assert_eq!(saved["customActions"][1]["future"], 1);
+        assert!(saved["customActions"][1].get("provider").is_none());
+        assert_eq!(
+            saved["builtinOverrides"]["translate"],
+            json!({"future":"extra"})
+        );
+        assert_eq!(try_migrate_settings(&saved), Some(settings));
+    }
+
+    #[test]
+    fn recoverable_partial_save_keeps_unrelated_choices() {
+        let current = Settings {
+            history: true,
+            language: "French".into(),
+            popup_width: 600,
+            popup_height: 420,
+            companion_x: -80,
+            companion_y: 88,
+            ..Settings::default()
+        };
+        let next = validate_settings_with_current(
+            &json!({"theme":"dark","popupWidth":420,"companionY":40}),
+            &current,
+        )
+        .unwrap();
+        assert_eq!(
+            next,
+            Settings {
+                theme: Theme::Dark,
+                ..current
+            }
+        );
     }
 
     #[test]

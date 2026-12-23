@@ -1,9 +1,7 @@
 //! Selection capture and replace. UI Automation first (clipboard untouched), else Ctrl+C with the clipboard restored.
 use crate::{clipboard, keys, uia::Uia};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-const POLL: Duration = Duration::from_millis(25);
-const TIMEOUT: Duration = Duration::from_millis(600);
 /// Apps that answer slower than this are read through the clipboard instead.
 const UIA_TIMEOUT: Duration = Duration::from_millis(400);
 /// Let the target app read the clipboard before it is restored.
@@ -52,20 +50,10 @@ impl Capture {
         if !read.trim().is_empty() {
             return read;
         }
-        let saved = clipboard::snapshot();
-        clipboard::clear();
-        keys::send_copy();
-        let deadline = Instant::now() + TIMEOUT;
-        let mut out = String::new();
-        while Instant::now() < deadline {
-            if let Some(t) = clipboard::read_text() {
-                out = t;
-                break;
-            }
-            std::thread::sleep(POLL);
-        }
-        clipboard::restore(&saved);
-        out
+        let target = keys::grab_foreground();
+        clipboard::snapshot()
+            .and_then(|saved| clipboard::copied_text(&saved, target))
+            .unwrap_or_default()
     }
 
     /// Pastes `text` over the still-selected text in the focused app, then restores the clipboard.
@@ -75,17 +63,22 @@ impl Capture {
 
     /// Recheck the destination after the potentially blocking clipboard operations.
     pub fn replace_selection_if(&self, text: &str, current: impl Fn() -> bool) -> bool {
-        let saved = clipboard::snapshot();
+        let Some(saved) = clipboard::snapshot() else {
+            return false;
+        };
         if !current() {
             return false;
         }
-        if !clipboard::set_text(text) || !current() {
-            clipboard::restore(&saved);
+        let Some(version) = clipboard::temporary_text(&saved, text) else {
+            return false;
+        };
+        if !current() || !clipboard::unchanged(version) {
+            clipboard::restore(&saved, version);
             return false;
         }
         keys::send_paste();
         std::thread::sleep(PASTE_SETTLE);
-        clipboard::restore(&saved);
+        clipboard::restore(&saved, version);
         true
     }
 }

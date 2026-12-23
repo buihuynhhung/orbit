@@ -39,6 +39,7 @@ pub struct CompanionState {
     pub fg: isize,
     /// The app the user was in when the panel opened, for the model (only with Share context on).
     pub ctx: Option<String>,
+    origin: Option<String>,
     /// That app's window, for a command or a link from the panel.
     pub target: Option<Target>,
     serial: u64,
@@ -533,7 +534,10 @@ impl App {
             }
             "companion-continue" => {
                 // Carries the panel's conversation over to the chat window, where it goes on.
-                if let Some(messages) = orbit_core::chat::parse_chat(&a[0]) {
+                if let Some(messages) = orbit_core::chat::parse_history(&a[0]) {
+                    let Some(origin) = self.companion.origin.clone() else {
+                        return;
+                    };
                     let list: Vec<Value> = messages
                         .iter()
                         .map(|m| json!({"role": m.role, "content": m.content}))
@@ -543,7 +547,8 @@ impl App {
                         self.toggle_chat(target);
                     }
                     if let Some(c) = self.chat.as_mut() {
-                        c.emit("chat-load", &json!(list));
+                        self.chat_origin = Some(origin.clone());
+                        c.emit("chat-load", &json!({"messages":list,"route":origin}));
                     }
                 }
             }
@@ -765,7 +770,17 @@ impl App {
             }
             Some(mut messages) => {
                 let shared = self.shared.clone();
-                let ctx = self.companion.ctx.clone();
+                let cfg = shared.store.load_settings();
+                let info = pipeline::chat_info(&cfg);
+                if let Err(message) =
+                    pipeline::accept_chat(&mut self.companion.origin, messages.len(), &info, &info)
+                {
+                    if let Some(w) = self.companion.win.as_mut() {
+                        w.emit("companion-error", &json!({"id":id,"message":message}));
+                    }
+                    return;
+                }
+                let ctx = self.companion.ctx.clone().filter(|_| cfg.share_context);
                 // FK-10: the page's chip says the window goes with the question (the user can take it off).
                 // The panel accepts typed history only. Never trust page-supplied attachments.
                 for message in &mut messages {
@@ -859,6 +874,7 @@ impl App {
                             turn.serial,
                             messages,
                             ctx,
+                            info,
                             ChatTo::Companion,
                             turn.cancel,
                         )

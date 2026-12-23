@@ -56,7 +56,7 @@
     onPopup: on("popup-state"),
     onPopupPartial: on("popup-partial"),
     onPopupEdit: on("popup-edit"),
-    popupCopy: () => send("popup-copy"),
+    popupCopy: () => call("popup-copy"),
     popupCancel: () => send("popup-cancel"),
     popupSend: () => send("popup-send"),
     popupSettings: () => send("popup-settings"),
@@ -88,7 +88,8 @@
     onTutorialNext: on("tutorial-next"),
     tutorialDone: () => send("tutorial-done"),
     chatInfo: () => call("chat-info"),
-    chatSend: (id, messages) => send("chat-send", id, messages),
+    onChatInfo: on("chat-info"),
+    chatSend: (id, messages, shown) => send("chat-send", id, messages, shown),
     chatStop: () => send("chat-stop"),
     chatScreen: () => send("chat-screen"),
     chatAct: (task) => send("chat-act", task),
@@ -97,7 +98,7 @@
     chatDictateStop: (id) => send("chat-dictate-stop", id),
     chatDictateCancel: (id) => send("chat-dictate-cancel", id),
     onChatDictation: on("chat-dictation"),
-    chatCopy: (text) => send("chat-copy", text),
+    chatCopy: (text) => call("chat-copy", text),
     chatClose: () => send("chat-close"),
     chatSettings: () => send("chat-settings"),
     onChatDelta: on("chat-delta"),
@@ -481,11 +482,12 @@
       if (!text || live || !panelOpen) return;
       clearActions();
       plog.querySelectorAll(".pm.error").forEach((m) => m.remove());
-      while (history.length > MAX_MESSAGES - 2) history.splice(0, 2);
+      // Restore the oldest pair if the host rejects this turn (e.g. destination changed).
+      const dropped = history.length > MAX_MESSAGES - 2 ? history.splice(0, 2) : [];
       history.push({ role: "user", content: text });
       const u = msgEl("user", text);
       const a = msgEl("assistant typing", "");
-      live = { id: ++turn, u, a, text: "", typed: text };
+      live = { id: ++turn, u, a, text: "", typed: text, dropped };
       input.value = "";
       setBusy(true);
       syncEmpty();
@@ -498,6 +500,7 @@
       live.u.remove();
       live.a.remove();
       history.pop();
+      history.unshift(...live.dropped);
       input.value = live.typed;
     };
     document.getElementById("p-form").addEventListener("submit", (e) => {

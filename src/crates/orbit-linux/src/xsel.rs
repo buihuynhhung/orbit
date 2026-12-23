@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use x11rb::connection::Connection;
+use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, CreateWindowAux, EventMask,
     PropMode, Property, SelectionNotifyEvent, SelectionRequestEvent, Window, WindowClass,
@@ -34,7 +34,21 @@ const META: [&str; 7] = [
 /// Biggest snapshot kept (a huge image copy is not worth holding in memory twice).
 const MAX_SNAPSHOT: usize = 64 << 20;
 
+#[derive(Clone, Copy)]
+pub(crate) struct Version {
+    pub owner: Window,
+    pub(crate) generation: u64,
+    time: u32,
+}
+
+impl Version {
+    fn matches(self, owner: Option<Window>, generation: u64) -> bool {
+        owner == Some(self.owner) && generation == self.generation
+    }
+}
+
 pub struct Sel {
+    generation: Mutex<u64>,
     conn: RustConnection,
     win: Window,
     pub clipboard: Atom,
@@ -95,6 +109,7 @@ impl Sel {
             )
         };
         let s = Sel {
+            generation: Mutex::new(0),
             clipboard: atom("CLIPBOARD")?,
             utf8: atom("UTF8_STRING")?,
             targets: atom("TARGETS")?,
@@ -133,14 +148,55 @@ impl Sel {
     }
 
     pub fn owner(&self, selection: Atom) -> Option<Window> {
-        let w = self
-            .conn
-            .get_selection_owner(selection)
-            .ok()?
-            .reply()
-            .ok()?
-            .owner;
-        (w != x11rb::NONE).then_some(w)
+        self.owner_id(selection).filter(|w| *w != x11rb::NONE)
+    }
+
+    // NONE means empty. A failed query must never authorize a destructive operation.
+    fn owner_id(&self, selection: Atom) -> Option<Window> {
+        Some(
+            self.conn
+                .get_selection_owner(selection)
+                .ok()?
+                .reply()
+                .ok()?
+                .owner,
+        )
+    }
+
+    // The server rejects SetSelectionOwner with a time older than its last ownership
+    // change, including another copy from the same client. Use a separate property
+    // so a delayed selection response cannot supply the timestamp.
+    pub(crate) fn version(&self, selection: Atom) -> Option<Version> {
+        let _one = lock(&self.read_lock);
+        let clock = self.atom("ORBIT_SELECTION_CLOCK")?;
+        let (tx, rx) = channel();
+        *lock(&self.forward) = Some(tx);
+        let time = (|| {
+            self.conn
+                .change_property8(PropMode::REPLACE, self.win, clock, AtomEnum::STRING, &[0])
+                .ok()?;
+            self.conn.flush().ok()?;
+            let deadline = Instant::now() + Duration::from_millis(300);
+            loop {
+                if let Event::PropertyNotify(e) = next(&rx, deadline)? {
+                    if e.atom == clock && e.time != CURRENT_TIME {
+                        return Some(e.time);
+                    }
+                }
+            }
+        })();
+        *lock(&self.forward) = None;
+        let generation = *lock(&self.generation);
+        Some(Version {
+            owner: self.owner_id(selection)?,
+            generation,
+            time: time?,
+        })
+    }
+
+    pub(crate) fn unchanged(&self, selection: Atom, version: Version) -> bool {
+        let generation = lock(&self.generation);
+        version.matches(self.owner_id(selection), *generation)
     }
 
     pub fn resource_mask(&self) -> u32 {
@@ -174,7 +230,7 @@ impl Sel {
         self.conn.flush().ok()?;
         loop {
             match next(rx, deadline)? {
-                Event::SelectionNotify(e) if e.selection == selection => {
+                Event::SelectionNotify(e) if e.selection == selection && e.target == target => {
                     if e.property == x11rb::NONE {
                         return None;
                     }
@@ -185,11 +241,28 @@ impl Sel {
         }
         let r = self
             .conn
-            .get_property(true, self.win, self.prop, AtomEnum::ANY, 0, u32::MAX / 4)
+            .get_property(
+                true,
+                self.win,
+                self.prop,
+                AtomEnum::ANY,
+                0,
+                (MAX_SNAPSHOT / 4) as u32,
+            )
             .ok()?
             .reply()
             .ok()?;
+        if r.bytes_after != 0 || r.type_ == x11rb::NONE {
+            return None;
+        }
         if r.type_ != self.incr {
+            if target == self.targets {
+                if r.format != 32 || r.type_ != u32::from(AtomEnum::ATOM) {
+                    return None;
+                }
+            } else if r.format != 8 {
+                return None;
+            }
             return Some(r.value);
         }
         // INCR: the owner sends the data in parts, each after we delete the previous one; an empty part ends it.
@@ -201,18 +274,28 @@ impl Sel {
                 {
                     let part = self
                         .conn
-                        .get_property(true, self.win, self.prop, AtomEnum::ANY, 0, u32::MAX / 4)
+                        .get_property(
+                            true,
+                            self.win,
+                            self.prop,
+                            AtomEnum::ANY,
+                            0,
+                            (MAX_SNAPSHOT / 4) as u32,
+                        )
                         .ok()?
                         .reply()
                         .ok()?;
                     let _ = self.conn.flush();
+                    if part.bytes_after != 0 || part.format != 8 || part.type_ == x11rb::NONE {
+                        return None;
+                    }
                     if part.value.is_empty() {
                         return Some(data);
                     }
-                    data.extend_from_slice(&part.value);
-                    if data.len() > MAX_SNAPSHOT {
+                    if part.value.len() > MAX_SNAPSHOT - data.len() {
                         return None;
                     }
+                    data.extend_from_slice(&part.value);
                 }
                 _ => {}
             }
@@ -220,42 +303,76 @@ impl Sel {
     }
 
     /// The formats `selection` offers, content formats only.
-    pub fn content_targets(&self, selection: Atom, timeout: Duration) -> Vec<Atom> {
-        let Some(raw) = self.read(selection, self.targets, timeout) else {
-            return vec![];
-        };
-        let mut out: Vec<Atom> = raw
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|c| u32::from_ne_bytes(*c))
-            .collect();
-        out.dedup();
-        out.retain(|a| {
-            *a != 0
-                && self
-                    .atom_name(*a)
-                    .is_some_and(|n| !META.contains(&n.as_str()))
-        });
-        out
+    fn content_targets(&self, selection: Atom, timeout: Duration) -> Option<Vec<Atom>> {
+        let raw = self.read(selection, self.targets, timeout)?;
+        let (chunks, tail) = raw.as_chunks::<4>();
+        if !tail.is_empty() {
+            return None;
+        }
+        let mut out = Vec::new();
+        for chunk in chunks {
+            let atom = u32::from_ne_bytes(*chunk);
+            let name = self.atom_name(atom)?;
+            if !META.contains(&name.as_str()) && !out.contains(&atom) {
+                out.push(atom);
+            }
+        }
+        (!out.is_empty()).then_some(out)
     }
 
     // ---- owning -----------------------------------------------------------------------------------------------------
 
-    /// Orbit offers `items` on `selection` from now on. Empty items: the selection is emptied (no owner).
     pub fn own(&self, selection: Atom, items: Items) -> bool {
-        let empty = items.is_empty();
-        lock(&self.owned).insert(selection, items);
-        let owner = if empty { x11rb::NONE } else { self.win };
-        let ok = self
-            .conn
-            .set_selection_owner(owner, selection, CURRENT_TIME)
-            .is_ok()
-            && self.conn.flush().is_ok();
-        if empty {
-            lock(&self.owned).remove(&selection);
+        self.publish(selection, items, None).is_some()
+    }
+
+    pub(crate) fn publish(
+        &self,
+        selection: Atom,
+        items: Items,
+        expected: Option<Version>,
+    ) -> Option<Version> {
+        let mut generation = lock(&self.generation);
+        let time = if let Some(v) = expected {
+            if !v.matches(self.owner_id(selection), *generation) {
+                return None;
+            }
+            v.time
+        } else {
+            CURRENT_TIME
+        };
+        // We can receive INCR, but can only serve a single ChangeProperty request.
+        if items
+            .iter()
+            .any(|(_, data)| data.len() > self.conn.maximum_request_bytes().saturating_sub(28))
+        {
+            return None;
         }
-        ok && (empty || self.owner(selection) == Some(self.win))
+        let owner = if items.is_empty() {
+            x11rb::NONE
+        } else {
+            self.win
+        };
+        let mut owned = lock(&self.owned);
+        self.conn
+            .set_selection_owner(owner, selection, time)
+            .ok()?
+            .check()
+            .ok()?;
+        if self.owner_id(selection)? != owner {
+            return None;
+        }
+        if items.is_empty() {
+            owned.remove(&selection);
+        } else {
+            owned.insert(selection, items);
+        }
+        *generation += 1;
+        Some(Version {
+            owner,
+            generation: *generation,
+            time,
+        })
     }
 
     pub fn served(&self) -> u64 {
@@ -321,7 +438,10 @@ impl Sel {
             match ev {
                 Event::SelectionRequest(r) => self.answer(&r),
                 Event::SelectionClear(c) => {
-                    lock(&self.owned).remove(&c.selection);
+                    let mut owned = lock(&self.owned);
+                    if self.owner_id(c.selection) != Some(self.win) {
+                        owned.remove(&c.selection);
+                    }
                 }
                 e @ (Event::SelectionNotify(_) | Event::PropertyNotify(_)) => {
                     if let Some(tx) = lock(&self.forward).as_ref() {
@@ -343,25 +463,40 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Saves every content format of `selection`, for putting it back later. Empty when nothing is there.
-pub fn snapshot(s: &Sel, selection: Atom) -> Items {
-    let mut out = Items::new();
-    let mut size = 0;
-    for t in s.content_targets(selection, Duration::from_millis(300)) {
-        if let Some(b) = s.read(selection, t, Duration::from_millis(300)) {
-            size += b.len();
-            if size > MAX_SNAPSHOT {
-                break;
-            }
-            out.push((t, b));
-        }
-    }
-    out
+/// Either every content target is restorable or the clipboard must be left alone.
+pub(crate) fn snapshot(s: &Sel, selection: Atom) -> Option<(Version, Items)> {
+    let version = s.version(selection)?;
+    let items = if version.owner == x11rb::NONE {
+        vec![]
+    } else {
+        let timeout = Duration::from_millis(300);
+        let targets = s.content_targets(selection, timeout)?;
+        let max_item = s.conn.maximum_request_bytes().saturating_sub(28);
+        orbit_core::clipboard::collect_formats(targets, MAX_SNAPSHOT, |t| {
+            s.read(selection, t, timeout)
+                .filter(|data| data.len() <= max_item)
+        })?
+    };
+    s.unchanged(selection, version).then_some((version, items))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restore_requires_same_owner_and_no_new_local_copy() {
+        let v = Version {
+            owner: 17,
+            generation: 3,
+            time: 42,
+        };
+        assert!(v.matches(Some(17), 3));
+        assert!(!v.matches(None, 3));
+        assert!(!v.matches(Some(0), 3));
+        assert!(!v.matches(Some(18), 3));
+        assert!(!v.matches(Some(17), 4));
+    }
 
     /// Against the real X server when there is one; a private selection, so the user's clipboard is never touched.
     #[test]
@@ -371,6 +506,19 @@ mod tests {
         }
         let Some(s) = sel() else { return };
         let private = s.atom("ORBIT_TEST_SELECTION").unwrap();
+        let html = s.atom("text/html").unwrap();
+        let both = vec![
+            (s.utf8, b"hello".to_vec()),
+            (html, b"<b>hello</b>".to_vec()),
+        ];
+        assert!(s.own(private, both.clone()));
+        let (version, saved) = snapshot(s, private).unwrap();
+        let temp = s
+            .publish(private, vec![(s.utf8, b"temp".to_vec())], Some(version))
+            .unwrap();
+        s.publish(private, saved, Some(temp)).unwrap();
+        assert_eq!(snapshot(s, private).unwrap().1, both);
+
         let png = s.atom("image/png").unwrap();
         let big = vec![7u8; 3 << 20];
         assert!(s.own(
@@ -383,11 +531,14 @@ mod tests {
             Some("héllo".as_bytes())
         );
         assert_eq!(s.read(private, png, t), Some(big.clone()));
-        let saved = snapshot(s, private);
+        let (version, saved) = snapshot(s, private).unwrap();
         assert_eq!(
             saved,
             vec![(s.utf8, "héllo".as_bytes().to_vec()), (png, big)]
         );
+        assert!(s.own(private, vec![(s.utf8, b"new".to_vec())]));
+        assert!(s.publish(private, saved, Some(version)).is_none());
+        assert_eq!(s.read(private, s.utf8, t).unwrap(), b"new");
         assert!(s.own(private, vec![]));
         assert_eq!(s.owner(private), None);
         assert_eq!(s.read(private, s.utf8, Duration::from_millis(200)), None);

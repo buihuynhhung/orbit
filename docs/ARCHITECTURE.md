@@ -78,6 +78,12 @@ The diagram follows a successful prompt action. A pick can precede capture. In `
 3. [prompts.rs](../src/crates/orbit-core/src/prompts.rs) builds the request. Optional [context](../src/crates/orbit-core/src/context.rs) adds app and title. [stream.rs](../src/crates/orbit-providers/src/stream.rs) buffers bytes across chunks for SSE or Ollama line-delimited JSON. `orbit_providers::complete` accumulates deltas, retries eligible streaming errors once without streaming and waits 2 s then 5 s on `Busy`. `run_follow_up` calls the adapter directly without that wrapper.
 4. `Shared` keeps distinct cancellation tokens for the result card, chat and companion. Jobs return `Ev` through `EventLoopProxy`. `LastRun` holds follow-up state in memory. A successful selection result can be replaced. Manual and OCR input cannot. Opt-in action history is separate from chat.
 
+### Chat destinations
+
+[Chat](../src/ui/chat/chat.html) receives provider, host, model and an opaque destination ID on open and after a successful settings save. Send echoes the displayed information. [Native IPC](../src/crates/orbit-app/src/main.rs) compares it with current settings and checks the conversation's original destination. [The worker](../src/crates/orbit-app/src/pipeline.rs) checks again before constructing the adapter from the same settings snapshot. Stale sends restore the draft and require another click or Enter.
+
+A provider or custom base URL change (including its path) blocks reuse of prior turns until New or a return to the original destination. A model change alone refreshes the label. [Companion](../src/crates/orbit-app/src/companion_win.rs) keeps its own destination and passes it along with completed turns on Continue in chat. Disabling context sharing clears both cached app/title notes. Request construction checks the setting again. Window images and explicit screen attachments have separate controls.
+
 ## Window and IPC lifecycle
 
 [main.rs](../src/crates/orbit-app/src/main.rs) installs the panic hook, claims the single instance, starts Tokio, builds the Tao loop and tray, and queues warm-up and startup. A second ordinary launch signals the existing process. A worker posts ticks while needed. Window state, hotkeys, Esc ownership and dispatch live on the event thread. Capture and blocking native calls use workers.
@@ -110,6 +116,14 @@ The diagram follows a successful prompt action. A pick can precede capture. In `
 
 [Store](../src/crates/orbit-app/src/store.rs) prefers `ORBIT_RS_DATA`, then Windows portable `data` beside an executable with `portable.txt`, then the settings root. Non-portable reads can fall back to the sibling legacy `orbit` folder under the roaming root. `Store::key` checks `ORBIT_API_KEY`, then `<PROVIDER>_API_KEY`, then platform storage. The normal web profile uses `sys::paths::local()/orbit-rs/webview` or portable `data/webview`.
 
-`settings.json` is BOM-tolerant on read. Migration merges defaults, tries shortcut fallbacks and ultimately returns defaults on invalid input. Settings saves validate against current values, apply runtime changes and then persist. `approved-destinations.json` stores host approvals. [History](../src/crates/orbit-core/src/history.rs) is plain local JSON, off by default and capped at 200 entries on insertion. Reads and an hourly worker prune entries older than seven days. [Crash logging](../src/crates/orbit-core/src/crash.rs) truncates panic messages. Treat diagnostics as private.
+### Settings compatibility and recovery
+
+- [Store](../src/crates/orbit-app/src/store.rs) reads UTF-8 with or without a BOM. Only a missing local file permits a legacy settings read. Writes target the local folder only. [Migration](../src/crates/orbit-core/src/settings.rs) fills missing fields and tries shortcut fallbacks. If parsing or migration fails, loading can use defaults but saving refuses to overwrite the unrecognized document.
+- A Settings page patch updates known fields on the current configuration. Width and height, and the two companion coordinates, each change as a pair. Unknown fields come from disk only. Custom actions retain extra fields by ID, even when reordered. Deleting an action drops its extras. Resetting a built-in override removes known values and keeps its extra fields.
+- [Settings IPC](../src/crates/orbit-app/src/settings_ipc.rs) reserves new shortcuts while keeping existing registrations. The store syncs a new UTF-8 file without a BOM in the same directory, then renames it over `settings.json`. A collision or write failure releases only new registrations. Restart ignores leftover temporary files. Only after replacement does Orbit retire old bindings, switch roles and apply theme, mouse, voice and installed-build autostart settings. OS autostart requests remain best effort.
+
+### Other local data
+
+`approved-destinations.json` stores host approvals. [History](../src/crates/orbit-core/src/history.rs) is plain local JSON, off by default and capped at 200 entries on insertion. Reads and an hourly worker prune entries older than seven days. [Crash logging](../src/crates/orbit-core/src/crash.rs) truncates panic messages. Treat diagnostics as private.
 
 The [updater](../src/crates/orbit-app/src/updater.rs) retains upstream machinery behind `UPDATES_ENABLED = false`. The [release workflow](../.github/workflows/release.yml) publishes packages independently. See [development](DEVELOPMENT.md#release-process).

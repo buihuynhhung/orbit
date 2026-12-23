@@ -1,5 +1,5 @@
 {
- "exact": [["Drag to resize · double-click to fit the text","Boyutlandırmak için sürükleyin · metne sığdırmak için çift tıklayın"],["Answer box size is not valid.","Yanıt kutusu boyutu geçerli değil."],["Show in","Göster"],["Main menu","Ana menü"],["More actions","Diğer işlemler"],["At most 24 sub-actions.","En fazla 24 alt işlem."],["At most 6 sub-actions under one action.","Bir işlemin altında en fazla 6 alt işlem."],["Sub-action is under an action that does not exist.","Alt işlem, var olmayan bir işlemin altında."],["Menu size","Menü boyutu"],["How big the action menu looks on screen","İşlem menüsünün ekranda ne kadar büyük görüneceği"],["Menu size is not valid.","Menü boyutu geçerli değil."],["Ollama is not installed. Get it from ollama.com/download.","Ollama yüklü değil. ollama.com/download adresinden indirin."],["Icon","Simge"],["Icon of its type","Türünün simgesi"],["Action icon is not valid.","Eylem simgesi geçerli değil."],["Press keys","Tuşlara bas"],["Keys to press, for example Ctrl+Shift+T or Win+D","Basılacak tuşlar, örneğin Ctrl+Shift+T veya Win+D"],["Enter keys such as Ctrl+Shift+T or Win+D.","Ctrl+Shift+T veya Win+D gibi tuşlar girin."],["Could not press the keys.","Tuşlara basılamadı."],["Hold time","Basılı tutma süresi"],["How long to hold the right button before the menu opens","Menü açılmadan önce sağ düğmeyi ne kadar basılı tutacağınız"],["Hold time is not valid.","Basılı tutma süresi geçerli değil."],["Hold right button","Sağ tuşu basılı tutmak"],["Floating selection button","Kayan seçim düğmesi"],["Show a small Orbit button near text you select. The Orbit mark opens the menu; the other half runs the action that fits: Translate for a word, Explain for a sentence, Summarize for a paragraph","Seçtiğiniz metnin yanında küçük bir Orbit düğmesi gösterir. Orbit işareti menüyü açar, diğer yarısı uygun eylemi çalıştırır: bir sözcük için Çevir, bir cümle için Açıkla, bir paragraf için Özetle"],["Mouse shortcut","Fare kısayolu"],["Open the action menu from anywhere with the mouse. Middle-click takes over middle-click in every app (opening links in a new tab, for example)","İşlem menüsünü fareyle her yerden açar. Orta tıklama, tüm uygulamalarda orta tıklamanın yerini alır (örneğin bağlantıları yeni sekmede açmak)"],["Off","Kapalı"],["Alt + Right-click","Alt + sağ tıklama"],["Ctrl + Right-click","Ctrl + sağ tıklama"],["Middle-click","Orta tıklama"],["Orbit · Right-click: Translate","Orbit · Sağ tıklama: Çevir"],["Mouse shortcut is not valid.","Fare kısayolu geçerli değil."],["Text formatting","Metin biçimlendirme"],["Smaller text","Daha küçük metin"],["Larger text","Daha büyük metin"],["Align right","Sağa hizala"],["Justify","İki yana yasla"],["Align left","Sola hizala"],["Text direction","Metin yönü"],["Auto","Otomatik"],["What this action does","Bu işlem ne yapar"],["Ask AI","Yapay zekâya sor"],["Open website","Web sitesi aç"],["Run program","Program çalıştır"],["Website address","Web sitesi adresi"],["Full path of the program","Programın tam yolu"],["Enter a website address that starts with https://","https:// ile başlayan bir web sitesi adresi girin"],["Enter the full path of the program to run.","Çalıştırılacak programın tam yolunu girin."],["Could not open the website.","Web sitesi açılamadı."],["Could not start the program.","Program başlatılamadı."],
+ "exact": [["The destination changed. Check the chat header and send again.","Hedef değişti. Sohbet başlığını kontrol edip tekrar gönderin."],["Start a new chat or switch back to the previous destination.","Yeni bir sohbet başlatın veya önceki hedefe dönün."],["Drag to resize · double-click to fit the text","Boyutlandırmak için sürükleyin · metne sığdırmak için çift tıklayın"],["Answer box size is not valid.","Yanıt kutusu boyutu geçerli değil."],["Show in","Göster"],["Main menu","Ana menü"],["More actions","Diğer işlemler"],["At most 24 sub-actions.","En fazla 24 alt işlem."],["At most 6 sub-actions under one action.","Bir işlemin altında en fazla 6 alt işlem."],["Sub-action is under an action that does not exist.","Alt işlem, var olmayan bir işlemin altında."],["Menu size","Menü boyutu"],["How big the action menu looks on screen","İşlem menüsünün ekranda ne kadar büyük görüneceği"],["Menu size is not valid.","Menü boyutu geçerli değil."],["Ollama is not installed. Get it from ollama.com/download.","Ollama yüklü değil. ollama.com/download adresinden indirin."],["Icon","Simge"],["Icon of its type","Türünün simgesi"],["Action icon is not valid.","Eylem simgesi geçerli değil."],["Press keys","Tuşlara bas"],["Keys to press, for example Ctrl+Shift+T or Win+D","Basılacak tuşlar, örneğin Ctrl+Shift+T veya Win+D"],["Enter keys such as Ctrl+Shift+T or Win+D.","Ctrl+Shift+T veya Win+D gibi tuşlar girin."],["Could not press the keys.","Tuşlara basılamadı."],["Hold time","Basılı tutma süresi"],["How long to hold the right button before the menu opens","Menü açılmadan önce sağ düğmeyi ne kadar basılı tutacağınız"],["Hold time is not valid.","Basılı tutma süresi geçerli değil."],["Hold right button","Sağ tuşu basılı tutmak"],["Floating selection button","Kayan seçim düğmesi"],["Show a small Orbit button near text you select. The Orbit mark opens the menu; the other half runs the action that fits: Translate for a word, Explain for a sentence, Summarize for a paragraph","Seçtiğiniz metnin yanında küçük bir Orbit düğmesi gösterir. Orbit işareti menüyü açar, diğer yarısı uygun eylemi çalıştırır: bir sözcük için Çevir, bir cümle için Açıkla, bir paragraf için Özetle"],["Mouse shortcut","Fare kısayolu"],["Open the action menu from anywhere with the mouse. Middle-click takes over middle-click in every app (opening links in a new tab, for example)","İşlem menüsünü fareyle her yerden açar. Orta tıklama, tüm uygulamalarda orta tıklamanın yerini alır (örneğin bağlantıları yeni sekmede açmak)"],["Off","Kapalı"],["Alt + Right-click","Alt + sağ tıklama"],["Ctrl + Right-click","Ctrl + sağ tıklama"],["Middle-click","Orta tıklama"],["Orbit · Right-click: Translate","Orbit · Sağ tıklama: Çevir"],["Mouse shortcut is not valid.","Fare kısayolu geçerli değil."],["Text formatting","Metin biçimlendirme"],["Smaller text","Daha küçük metin"],["Larger text","Daha büyük metin"],["Align right","Sağa hizala"],["Justify","İki yana yasla"],["Align left","Sola hizala"],["Text direction","Metin yönü"],["Auto","Otomatik"],["What this action does","Bu işlem ne yapar"],["Ask AI","Yapay zekâya sor"],["Open website","Web sitesi aç"],["Run program","Program çalıştır"],["Website address","Web sitesi adresi"],["Full path of the program","Programın tam yolu"],["Enter a website address that starts with https://","https:// ile başlayan bir web sitesi adresi girin"],["Enter the full path of the program to run.","Çalıştırılacak programın tam yolunu girin."],["Could not open the website.","Web sitesi açılamadı."],["Could not start the program.","Program başlatılamadı."],
   [
    "General",
    "Genel"
@@ -445,6 +445,18 @@
    "iptal et"
   ],
   [
+   "Could not copy the screenshot to the clipboard.",
+   "Ekran görüntüsü panoya kopyalanamadı."
+  ],
+  [
+   "Screenshot saved in Pictures/Orbit, but it could not be copied to the clipboard.",
+   "Ekran görüntüsü Resimler/Orbit klasörüne kaydedildi ancak panoya kopyalanamadı."
+  ],
+  [
+   "Could not copy the screenshot to the clipboard or save it to Pictures/Orbit.",
+   "Ekran görüntüsü panoya kopyalanamadı veya Resimler/Orbit klasörüne kaydedilemedi."
+  ],
+  [
    "Screenshot copied to the clipboard.",
    "Ekran görüntüsü panoya kopyalandı."
   ],
@@ -879,20 +891,20 @@
    "Orbit metninizi nasıl işler?"
   ],
   [
-   "Orbit only acts when you press the shortcut and choose an action.",
-   "Orbit yalnızca kısayola basıp bir işlem seçtiğinizde çalışır."
+   "Check the destination before sending sensitive information.",
+   "Hassas bilgileri göndermeden önce hedefi kontrol edin."
   ],
   [
-   "- The selected text is sent to the AI provider you choose in Settings (Anthropic, Google Gemini or OpenAI; with Ollama it stays on this PC). Their own terms and privacy policy apply.",
-   "- Seçili metin Ayarlar’da seçtiğiniz yapay zekâ sağlayıcısına (Anthropic, Google Gemini veya OpenAI) gönderilir. Ollama kullanıyorsanız metin bu bilgisayarda kalır. Sağlayıcının kendi koşulları ve gizlilik politikası geçerlidir."
+   "- AI actions and chat send content to the selected provider, including Ollama or a custom server. Sharing the app name and window title is optional.",
+   "- Yapay zekâ eylemleri ve sohbet, içeriği seçtiğiniz sağlayıcıya gönderir. Bu, Ollama veya özel bir sunucu olabilir. Uygulama adı ve pencere başlığını paylaşmak isteğe bağlıdır."
   ],
   [
-   "- To read your selection, Orbit briefly copies it with Ctrl+C and then restores your clipboard. A clipboard manager may record that copy.",
-   "- Orbit, seçili metni okumak için Ctrl+C ile kısa süreliğine kopyalar ve ardından panonun önceki içeriğini geri yükler. Bir pano yöneticisi bu kopyayı kaydedebilir."
+   "- Orbit may use Ctrl+C to read selected text. A clipboard manager may keep a copy.",
+   "- Orbit, seçimi okumak için Ctrl+C kullanabilir. Pano yöneticisi bir kopya saklayabilir."
   ],
   [
-   "- Orbit keeps no history of your text.",
-   "- Orbit metin geçmişinizi tutmaz."
+   "- Action history is off by default. If enabled, it is stored locally. Orbit does not save chat conversations to disk.",
+   "- Eylem geçmişi varsayılan olarak kapalıdır. Açılırsa yerel olarak saklanır. Orbit sohbetleri diske kaydetmez."
   ],
   [
    "- Your API key is stored encrypted on this PC and is only sent to the provider.",
@@ -1087,8 +1099,8 @@
    "Güncellemek için yeniden başlat"
   ],
   [
-   "- Orbit checks GitHub for a newer version at startup and daily and downloads it in the background. It sends no data, asks before restarting, and you can turn it off in Settings.",
-   "- Orbit açılışta ve günde bir kez GitHub’da yeni sürüm olup olmadığını kontrol eder ve varsa arka planda indirir. Veri göndermez ve yeniden başlatmadan önce size sorar. Bu özelliği Ayarlar’dan kapatabilirsiniz."
+   "- Automatic update checks are disabled. Install updates manually.",
+   "- Otomatik güncelleme denetimi kapalıdır. Güncellemeleri elle yükleyin."
   ],
   [
    "Updates",

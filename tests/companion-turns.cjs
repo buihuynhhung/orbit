@@ -87,3 +87,17 @@ test("command, link and highlight clicks refer to their originating answer", () 
     assert.deepEqual(sent.at(-1), { ch: channel, a: [1] });
   }
 });
+
+test("a blocked destination change preserves all twelve panel messages", () => {
+  const { sent, ask, emit, get } = panel();
+  for (let id=1; id<=6; id++) {
+    ask();
+    emit("companion-done", { id, text: "answer " + id });
+  }
+  ask();
+  emit("companion-error", { id:7, message:"Start a new chat or switch back to the previous destination." });
+  get("p-cont").click();
+  const list = sent.find(m => m.ch === "companion-continue").a[0];
+  assert.equal(list.length, 12);
+  assert.equal(list[1].content, "answer 1");
+});

@@ -331,6 +331,7 @@ struct App {
     companion: companion_win::CompanionState,
     /// Fork: the app in front when the chat was opened, told to the model with each message.
     chat_ctx: Option<String>,
+    chat_origin: Option<String>,
     rs: RingState,
     cs: CardState,
     esc: Vec<EscOwner>,
@@ -1544,8 +1545,10 @@ impl App {
                 }
             }
             "popup-copy" => {
-                if !self.cs.last_text.is_empty() {
-                    clipboard::set_text(&self.cs.last_text);
+                if let (Some(id), Some(c)) = (msg["id"].as_u64(), self.card.as_ref()) {
+                    let ok =
+                        !self.cs.last_text.is_empty() && clipboard::set_text(&self.cs.last_text);
+                    c.resolve(id, &json!(ok));
                 }
             }
             // Hover pauses the countdown. The window never takes focus but still receives mouse events.
@@ -1699,6 +1702,10 @@ impl App {
         self.chat_ctx = if share { context_now() } else { None };
         let Some(c) = self.chat.as_mut() else { return };
         c.show();
+        c.emit(
+            "chat-info",
+            &pipeline::chat_info(&self.shared.store.load_settings()),
+        );
         c.emit("chat-focus", &Value::Null);
     }
 
@@ -1715,7 +1722,7 @@ impl App {
             }
             "chat-info" => {
                 if let (Some(id), Some(c)) = (msg["id"].as_u64(), self.chat.as_ref()) {
-                    c.resolve(id, &pipeline::chat_info(&self.shared.store));
+                    c.resolve(id, &pipeline::chat_info(&self.shared.store.load_settings()));
                 }
             }
             "chat-send" => {
@@ -1731,12 +1738,27 @@ impl App {
                     }
                     Some(messages) => {
                         let shared = self.shared.clone();
-                        let ctx = self.chat_ctx.clone();
+                        let cfg = shared.store.load_settings();
+                        let info = pipeline::chat_info(&cfg);
+                        if let Err(message) = pipeline::accept_chat(
+                            &mut self.chat_origin,
+                            messages.len(),
+                            &a[2],
+                            &info,
+                        ) {
+                            if let Some(c) = self.chat.as_mut() {
+                                c.emit("chat-info", &info);
+                                c.emit("chat-error", &json!({"id":id,"message":message}));
+                            }
+                            return;
+                        }
+                        let ctx = self.chat_ctx.clone().filter(|_| cfg.share_context);
                         self.rt.spawn(pipeline::run_chat(
                             shared,
                             id,
                             messages,
                             ctx,
+                            info,
                             pipeline::ChatTo::Window,
                             self.shared.begin_chat(pipeline::ChatTo::Window),
                         ));
@@ -1745,8 +1767,12 @@ impl App {
             }
             "chat-stop" => self.shared.stop_chat(),
             "chat-copy" => {
-                if let Some(t) = a[0].as_str().filter(|t| t.len() <= 200_000) {
-                    clipboard::set_text(t);
+                if let (Some(id), Some(c)) = (msg["id"].as_u64(), self.chat.as_ref()) {
+                    let ok = a[0]
+                        .as_str()
+                        .filter(|t| t.len() <= 200_000)
+                        .is_some_and(clipboard::set_text);
+                    c.resolve(id, &json!(ok));
                 }
             }
             "chat-close" => self.hide_chat(),
@@ -2225,6 +2251,7 @@ fn main() {
         tray_companion: companion_item,
         companion: Default::default(),
         chat_ctx: None,
+        chat_origin: None,
         rs: RingState::default(),
         cs: CardState::default(),
         esc: vec![],

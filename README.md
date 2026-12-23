@@ -160,7 +160,8 @@ You can change them in Settings.
 
 - Orbit briefly copies your selection to read it, then restores your clipboard. A clipboard manager may record that copy.
 - Online read-aloud voices send the spoken text to Google or OpenAI. The Windows voices work offline.
-- History is off by default. If you turn it on, results stay on your PC for 7 days.
+- Action history is off by default. If you turn it on, results stay on your PC for 7 days.
+- Chat and Companion keep conversations in memory. If you change the provider or server address, start a new conversation or switch back to continue. Changing only the model keeps the conversation.
 - Computer control refuses to type in password fields.
 
 </details>
