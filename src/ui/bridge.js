@@ -68,6 +68,7 @@
     popupGrab: (kind) => send("popup-grab", kind),
     popupStyle: (s) => send("popup-style", s),
     getSettings: () => call("settings-get"),
+    profileApps: () => call("settings-profile-apps"),
     saveSettings: (s) => call("settings-save", s),
     setKey: (p, k) => call("settings-key-set", p, k),
     clearKey: (p) => call("settings-key-clear", p),

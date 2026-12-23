@@ -303,6 +303,15 @@ impl Drop for Awake {
     }
 }
 
+fn active_window(wins: Vec<(Obj, bool)>, require_unique: bool) -> Option<Obj> {
+    let mut active = wins.into_iter().filter(|(_, active)| *active);
+    let (win, _) = active.next()?;
+    if require_unique && active.next().is_some() {
+        return None;
+    }
+    Some(win)
+}
+
 impl Uia {
     pub fn new() -> Uia {
         Uia
@@ -318,14 +327,32 @@ impl Uia {
 
     /// The process of the app whose window is active, from its connection to the accessibility bus.
     pub fn active_pid(&self) -> Option<u32> {
-        let (win, _) = windows().into_iter().find(|(_, active)| *active)?;
+        self.active_pid_for(false)
+    }
+
+    pub(crate) fn active_pid_for(&self, require_unique: bool) -> Option<u32> {
+        let win = active_window(windows(), require_unique)?;
+        Self::window_pid(&win.0)
+    }
+
+    pub(crate) fn profile_pids() -> Vec<u32> {
+        windows()
+            .into_iter()
+            .map(|((bus_name, _), _)| bus_name)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .filter_map(|name| Self::window_pid(&name))
+            .collect()
+    }
+
+    fn window_pid(name: &str) -> Option<u32> {
         bus()?
             .call_sync(
                 Some("org.freedesktop.DBus"),
                 "/org/freedesktop/DBus",
                 "org.freedesktop.DBus",
                 "GetConnectionUnixProcessID",
-                Some(&(win.0.as_str(),).to_variant()),
+                Some(&(name,).to_variant()),
                 Some(VariantTy::new("(u)").ok()?),
                 gio::DBusCallFlags::NONE,
                 500,
@@ -384,6 +411,18 @@ pub struct Control {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_requires_a_unique_active_window() {
+        let a: Obj = ("a".into(), "/1".into());
+        let b: Obj = ("b".into(), "/2".into());
+        assert_eq!(active_window(vec![(a.clone(), false)], true), None);
+        let mut wins = vec![(a.clone(), true), (b, false)];
+        assert_eq!(active_window(wins.clone(), true), Some(a.clone()));
+        wins[1].1 = true;
+        assert_eq!(active_window(wins.clone(), true), None);
+        assert_eq!(active_window(wins, false), Some(a));
+    }
 
     #[test]
     fn state_words_become_one_set() {

@@ -10,6 +10,86 @@ use serde_json::{json, Value};
 const LANGUAGES: &str = include_str!("../../../ui/languages.json");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+fn profile_templates(lang: orbit_core::i18n::UiLang) -> Value {
+    orbit_core::profiles::TEMPLATES
+        .into_iter()
+        .map(|(name, ids)| {
+            json!({
+                "name": orbit_core::i18n::tr(lang, name, &[]),
+                "actionIds": ids
+            })
+        })
+        .collect()
+}
+
+fn profile_apps_payload(mut names: Vec<String>) -> Value {
+    names.retain(|s| {
+        !s.trim().is_empty()
+            && !s.contains(['/', '\\', char::REPLACEMENT_CHARACTER])
+            && !s.chars().any(char::is_control)
+    });
+    names.sort_by_cached_key(|s| s.to_ascii_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    json!(names)
+}
+
+#[test]
+fn profile_templates_preserve_order_and_do_not_replace_existing_settings() {
+    use orbit_core::i18n::UiLang;
+    let templates = profile_templates(UiLang::En);
+    assert_eq!(
+        templates,
+        json!([
+            {"name":"Coding","actionIds":["explain","fix","simplify","translate","examples"]},
+            {"name":"Writing","actionIds":["rewrite","fix","synonyms","simplify","translate"]},
+            {"name":"Messaging","actionIds":["translate","rewrite","fix","explain"]}
+        ])
+    );
+    let fr = profile_templates(UiLang::Fr);
+    let current = validate_settings_with_current(
+        &json!({
+            "builtinOverrides":{"fix":{"prompt":"Existing custom instructions"}},
+            "customActions":[{"id":"review","label":"Review","prompt":"Existing review"}],
+            "contextProfiles":{"enabled":true,"profiles":[
+                {"id":"existing","name":"Coding","applications":["editor"],"actionIds":["review"]}
+            ]}
+        }),
+        &Settings::default(),
+    )
+    .unwrap();
+    for (i, template) in templates.as_array().unwrap().iter().enumerate() {
+        assert_ne!(fr[i]["name"], template["name"]);
+        assert_eq!(fr[i]["actionIds"], template["actionIds"]);
+        let patch = json!({
+            "contextProfiles": {"profiles": [
+                current.context_profiles.profiles[0],
+                {"id":"new","name":template["name"],"applications":[],"actionIds":template["actionIds"]}
+            ]}
+        });
+        let mut next = validate_settings_with_current(&patch, &current).unwrap();
+        let added = next.context_profiles.profiles.pop().unwrap();
+        assert_eq!(json!(added.action_ids), template["actionIds"]);
+        assert!(added.applications.is_empty());
+        assert_eq!(next, current);
+    }
+}
+
+#[test]
+fn profile_picker_excludes_paths_and_duplicate_programs() {
+    let names = [
+        "editor",
+        "Editor",
+        "/home/example/app",
+        r"C:\example\app",
+        "",
+        "chat",
+    ];
+    assert_eq!(
+        profile_apps_payload(names.map(String::from).to_vec()),
+        json!(["chat", "editor"])
+    );
+}
+
 fn provider_id(v: &Value) -> Option<ProviderId> {
     v.as_str()
         .filter(|s| PROVIDERS.iter().any(|p| p.id == *s))
@@ -76,6 +156,7 @@ impl App {
             "providers": providers,
             "defaults": Settings::default(),
             "builtins": builtins,
+            "profileTemplates": profile_templates(self.ui_lang),
             "version": VERSION,
             "platform": std::env::consts::OS,
             "portable": crate::sys::paths::portable_data().is_some(),
@@ -93,6 +174,27 @@ impl App {
         let a = &msg["a"];
         let reply = match ch {
             "settings-get" => self.settings_payload(),
+            "settings-profile-apps" => {
+                let Some(id) = id else { return };
+                let proxy = self.proxy.clone();
+                self.rt.spawn(async move {
+                    // A slow accessibility bus must not block Settings or queue repeated scans.
+                    let task = tokio::task::spawn_blocking(|| {
+                        static SCAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                        let Ok(_guard) = SCAN.try_lock() else {
+                            return Vec::new();
+                        };
+                        crate::sys::input::profile_apps()
+                    });
+                    let names = tokio::time::timeout(std::time::Duration::from_secs(3), task)
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .unwrap_or_default();
+                    let _ = proxy.send_event(Ev::Resolve(id, profile_apps_payload(names)));
+                });
+                return;
+            }
             "companion-image" => self.companion_set_image(&a[0]),
             "settings-save" => {
                 let current = self.shared.store.load_settings();
@@ -105,7 +207,7 @@ impl App {
                                 let _ = self.proxy.send_event(Ev::UpdateCheck(None));
                                 let _ = self.proxy.send_event(Ev::RefreshUi);
                                 let _ = self.proxy.send_event(Ev::CompanionSync);
-                                json!({"ok": true})
+                                json!({"ok": true, "contextProfiles": next.context_profiles})
                             }
                             Err(error) => json!({"ok": false, "error": error}),
                         }
