@@ -2,8 +2,8 @@ name: release
 # Fork: publishes a GitHub release of this repository from main, built on GitHub's runners: the Windows installer and portable
 # zip, and the Linux .deb, .rpm, AppImage and .tar.gz for x86_64 and arm64, with one SHA256SUMS.
 # Runs by itself on every push to main that changes code (docs, media, the product site and Markdown alone do not release), and by hand (Run
-# workflow) to preview or publish a chosen bump. The version is the next patch after the highest of orbit-app/Cargo.toml and the
-# existing tags (scripts/set_version.py); it is written before building, so the app, the installer and the file names carry
+# workflow) to preview or publish a chosen bump. Automatic releases start at 1.1.0, then patch the highest app version or
+# matching tag (scripts/set_version.py). The version is written before building, so the app, the installer and the file names carry
 # it, and committed to main as "Released: version X" before creating the release, with the tag vX on that commit.
 # The installers are not signed, and the app's own update check stays off (updater.rs, UPDATES_ENABLED), so a release is
 # installed by hand.
@@ -26,9 +26,9 @@ on:
         type: boolean
         default: true
       bump:
-        description: Which part of the version to raise
+        description: Choose auto to match a push to main or select an explicit bump
         type: choice
-        options: [patch, minor, major]
+        options: [patch, minor, major, auto]
         default: patch
 concurrency:
   group: release
@@ -51,7 +51,7 @@ jobs:
           /usr/bin/python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
       - id: next
         env:
-          BUMP: ${{ inputs.bump || 'patch' }}
+          BUMP: ${{ inputs.bump || 'auto' }}
         run: |
           version=$(python3 scripts/set_version.py --next "$BUMP" $(git tag))
           echo "version=$version" >> "$GITHUB_OUTPUT"

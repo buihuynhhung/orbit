@@ -1,8 +1,10 @@
 """Exercise the actual release graph without invoking a publisher or using GitHub credentials."""
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import yaml
+from scripts import set_version
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +38,33 @@ def reaches_publish(failing_os, failing_command):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_push_and_auto_rehearsal_use_the_same_selector(self):
+        step = next(s for s in JOBS["version"]["steps"] if s.get("id") == "next")
+        self.assertEqual(step["env"]["BUMP"], "${{ inputs.bump || 'auto' }}")
+        self.assertIn('scripts/set_version.py --next "$BUMP" $(git tag)', step["run"])
+        bump = FLOW["on"]["workflow_dispatch"]["inputs"]["bump"]
+        self.assertIn("auto", bump["options"])
+        self.assertEqual(bump["default"], "patch")
+
+    def test_profiles_release_once_then_patch_from_highest_version(self):
+        cases = [
+            ((1, 0, 24), ["v1.0.24"], "1.1.0"),
+            ((1, 0, 24), ["v1.0.25", "unrelated"], "1.1.0"),
+            ((1, 0, 24), ["v1.1.0"], "1.1.1"),
+            ((1, 1, 0), ["v1.0.24"], "1.1.1"),
+            ((1, 1, 1), ["v1.1.1"], "1.1.2"),
+            ((1, 1, 2), ["fork-v2.0.3"], "2.0.4"),
+        ]
+        for current, tags, expected in cases:
+            with self.subTest(current=current, tags=tags), patch.object(set_version, "current", return_value=current):
+                self.assertEqual(set_version.next_version("auto", tags), expected)
+
+    def test_manual_bumps_stay_explicit(self):
+        with patch.object(set_version, "current", return_value=(1, 0, 24)):
+            self.assertEqual(set_version.next_version("patch", []), "1.0.25")
+            self.assertEqual(set_version.next_version("minor", ["v1.1.0"]), "1.2.0")
+            self.assertEqual(set_version.next_version("major", []), "2.0.0")
+
     def test_each_os_failure_blocks_publish(self):
         self.assertTrue(reaches_publish(None, None))
         for os in ("windows", "linux"):
