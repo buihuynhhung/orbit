@@ -2,14 +2,15 @@
 //! Every command validates its input again here; the model's words never reach a shell.
 use std::time::{Duration, Instant};
 use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, POINT};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_INFORMATION,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, SetCursorPos,
+    EnumWindows, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindowVisible, SetCursorPos,
 };
 
 fn key_event(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
@@ -230,7 +231,7 @@ pub fn press_combo(combo: &str) -> Result<(), String> {
 
 /// The app in front: its process name, and whether Orbit may not look into it (elevated or protected).
 pub fn foreground() -> Option<(String, bool)> {
-    // SAFETY: queries on handles the OS returned; the process handle is closed before returning.
+    // SAFETY: these calls only query the foreground window and its process ID.
     unsafe {
         let h = GetForegroundWindow();
         if h.0.is_null() {
@@ -238,6 +239,42 @@ pub fn foreground() -> Option<(String, bool)> {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, Some(&mut pid));
+        program_for_pid(pid)
+    }
+}
+
+/// Only visible top-level windows, never titles, command lines or document paths.
+pub fn profile_apps() -> Vec<String> {
+    unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> windows::core::BOOL {
+        // SAFETY: EnumWindows calls synchronously with our live, exclusively borrowed set.
+        unsafe {
+            if IsWindowVisible(hwnd).as_bool() {
+                let mut pid = 0;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                if pid != 0 && pid != std::process::id() {
+                    (*(data.0 as *mut std::collections::BTreeSet<u32>)).insert(pid);
+                }
+            }
+        }
+        true.into()
+    }
+    let mut pids = std::collections::BTreeSet::<u32>::new();
+    // SAFETY: the set stays alive and is only accessed by collect until enumeration returns.
+    unsafe {
+        let _ = EnumWindows(
+            Some(collect),
+            LPARAM(std::ptr::from_mut(&mut pids) as isize),
+        );
+    }
+    pids.into_iter()
+        .filter_map(program_for_pid)
+        .filter_map(|(name, blocked)| (!blocked).then_some(name))
+        .collect()
+}
+
+fn program_for_pid(pid: u32) -> Option<(String, bool)> {
+    // SAFETY: handles come from OpenProcess and are closed before returning.
+    unsafe {
         let unreadable = match OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid)
         {
             Ok(p) => {
@@ -269,6 +306,16 @@ pub fn foreground() -> Option<(String, bool)> {
             .unwrap_or_default();
         Some((name, unreadable))
     }
+}
+
+/// Ignore Orbit's own windows and any switch during the process query.
+pub fn profile_foreground() -> Option<(String, bool)> {
+    let window = crate::keys::grab_foreground();
+    if window == 0 || crate::keys::foreground_is_self() {
+        return None;
+    }
+    let result = foreground()?;
+    (window == crate::keys::grab_foreground()).then_some(result)
 }
 
 /// Fork: the title of the window in front (empty when there is none).

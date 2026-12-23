@@ -66,6 +66,10 @@ There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 
 ## What this fork adds
 
+**Smart Context Profiles (in development).** Open **Settings → Profiles** and enable Smart Context Profiles. Choose **New profile** for an empty list or start with **Coding**, **Writing** or **Messaging**. Each template opens a new draft with no apps assigned. You can rename it, pick a running app or enter its program name, then customize up to 12 actions. Drag to reorder or focus an action and press Alt+↑ or Alt+↓. Choose **Save** to apply the changes on the next menu opening. **Cancel** discards pending profile edits. Profiles are off by default. Orbit matches apps locally and shows the global menu when no profile applies.
+
+Matching a profile does not share the program name or window title with a provider. Context sharing is a separate setting. A profile changes which actions appear. Selecting a website, program or shortcut still performs that action immediately. See the [1.1.0 validation record](documentation/02-feature-parity-spec.md#scp-06-release-readiness) for platform coverage.
+
 ### A companion on your desktop
 
 A small character (robot, cat, girl or a picture of your own) sits in a corner of the screen. Click it and a chat panel opens right above it, without taking focus from the app you are in. It smiles when an answer is done, droops on an error, falls asleep after 5 minutes and greets you by the time of day. Double-click opens the full chat, drag moves it, right-click hides it.

@@ -285,6 +285,15 @@ fn press_vks(vks: &[u16]) -> Result<(), String> {
 
 /// The app in front: its program name, and whether Orbit may not look into it (another user's or root's process).
 pub fn foreground() -> Option<(String, bool)> {
+    foreground_with(false)
+}
+
+/// Profiles require an unambiguous active window and the complete executable name.
+pub fn profile_foreground() -> Option<(String, bool)> {
+    foreground_with(true)
+}
+
+fn foreground_with(profile: bool) -> Option<(String, bool)> {
     let x = x()?;
     let win = x
         .root_cardinals("_NET_ACTIVE_WINDOW")?
@@ -294,13 +303,36 @@ pub fn foreground() -> Option<(String, bool)> {
     if win == 0 {
         // A Wayland app has the keyboard: X11 knows nothing of it, the accessibility bus does.
         let pid = crate::wayland::active()
-            .then(|| crate::uia::Uia.active_pid())
+            .then(|| crate::uia::Uia.active_pid_for(profile))
             .flatten();
-        return Some(pid_program(pid));
+        return Some(pid_program(pid, profile));
     }
+    Some(pid_program(window_pid(win), profile))
+}
+
+/// Use the same program names as profile_foreground, without requesting window titles.
+pub fn profile_apps() -> Vec<String> {
+    let mut pids: std::collections::BTreeSet<_> = x()
+        .and_then(|x| x.root_cardinals("_NET_CLIENT_LIST"))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(window_pid)
+        .collect();
+    if crate::wayland::active() {
+        pids.extend(crate::uia::Uia::profile_pids());
+    }
+    pids.into_iter()
+        .filter_map(|pid| {
+            let (name, blocked) = pid_program(Some(pid), true);
+            (!blocked).then_some(name)
+        })
+        .collect()
+}
+
+fn window_pid(win: u32) -> Option<u32> {
+    let x = x()?;
     let pid_atom = x.atom("_NET_WM_PID")?;
-    let pid = x
-        .conn
+    x.conn
         .get_property(
             false,
             win,
@@ -313,8 +345,7 @@ pub fn foreground() -> Option<(String, bool)> {
         .reply()
         .ok()?
         .value32()
-        .and_then(|mut v| v.next());
-    Some(pid_program(pid))
+        .and_then(|mut v| v.next())
 }
 
 /// Fork: the title of the window in front (empty on Wayland or when there is none).
@@ -333,8 +364,15 @@ pub fn foreground_title() -> String {
 }
 
 /// The program name of a process, and whether Orbit may not look into it (unknown, another user's or root's).
-fn pid_program(pid: Option<u32>) -> (String, bool) {
+fn pid_program(pid: Option<u32>, profile: bool) -> (String, bool) {
     match pid.map(|p| std::fs::read_link(format!("/proc/{p}/exe"))) {
+        Some(Ok(path)) if profile && pid != Some(std::process::id()) => {
+            match path.file_name().and_then(|name| name.to_str()) {
+                Some(name) if !name.ends_with(" (deleted)") => (name.to_owned(), false),
+                _ => (String::new(), true),
+            }
+        }
+        _ if profile => (String::new(), true),
         Some(Ok(path)) => (program_name(&path), false),
         _ => (String::new(), true),
     }
@@ -390,6 +428,15 @@ mod tests {
         assert_eq!(char_keysym('ع'), Some(0x0100_0639));
         assert_eq!(char_keysym('\n'), Some(0xff0d));
         assert_eq!(char_keysym('\r'), None);
+    }
+
+    #[test]
+    fn profile_rejects_unknown_and_own_process() {
+        assert_eq!(pid_program(None, true), (String::new(), true));
+        assert_eq!(
+            pid_program(Some(std::process::id()), true),
+            (String::new(), true)
+        );
     }
 
     #[test]

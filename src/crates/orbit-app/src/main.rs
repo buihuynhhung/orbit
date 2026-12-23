@@ -4,9 +4,12 @@ mod agent_run;
 mod chat_win;
 mod companion_win;
 mod keymap;
+#[cfg(test)]
+mod menu_tests;
 mod overlay;
 mod pipeline;
 mod platform;
+mod profile_lookup;
 mod screen_share;
 mod screen_tool;
 mod settings_ipc;
@@ -206,6 +209,8 @@ const MAX_NUMBER_KEYS: usize = 9;
 
 #[derive(Default)]
 struct RingState {
+    lookup: profile_lookup::Lookup,
+    profile_id: Option<String>,
     items: Vec<Action>,
     index: usize,
     touched: bool,
@@ -223,6 +228,49 @@ struct RingState {
     sub: Option<usize>,
     /// Menu size setting as a factor (1.0 = 100 %), set on every open before the window is placed.
     zoom: f64,
+}
+
+impl RingState {
+    fn prepare(&mut self, cfg: &Settings, profile_id: Option<String>, screen_text: Option<&str>) {
+        let global = ring_actions(&cfg.custom_actions, &cfg.builtin_overrides);
+        let visible = profile_id
+            .as_deref()
+            .and_then(|id| cfg.context_profiles.resolve_id(id, &global));
+        // A profile with no visible actions must also restore automatic ordering.
+        self.profile_id = visible.as_ref().and(profile_id);
+        let mut items = visible.unwrap_or(global);
+        if screen_text.is_none() {
+            items.extend(TOOLS.iter().map(|(id, label)| Action {
+                id: (*id).into(),
+                label: (*label).into(),
+                icon: None,
+                subs: vec![],
+            }));
+        }
+        self.items = items;
+        self.index = 0;
+        self.sub = None;
+        self.touched = false;
+        self.from_screen = screen_text.is_some();
+        self.open_id += 1;
+        if let Some(text) = screen_text {
+            self.apply_capture(self.open_id, text);
+        }
+    }
+
+    fn apply_capture(&mut self, id: u64, text: &str) -> bool {
+        if self.profile_id.is_some() || id != self.open_id || self.touched || text.is_empty() {
+            return false;
+        }
+        let ids: Vec<String> = self.items.iter().map(|a| a.id.clone()).collect();
+        let order = order_action_ids(&ids, classify_selection(Some(text))); // only the kind is derived; the text is never logged
+        let mut by_id: HashMap<String, Action> =
+            self.items.drain(..).map(|a| (a.id.clone(), a)).collect();
+        self.items = order.iter().filter_map(|i| by_id.remove(i)).collect();
+        self.index = 0;
+        self.sub = None;
+        true
+    }
 }
 
 struct CardState {
@@ -619,38 +667,20 @@ impl App {
     /// Opens the menu with an explicit text source (pre-captured, screen OCR, or captured on open).
     fn ring_show(&mut self, target: &EventLoopWindowTarget<Ev>, source: RingSource) {
         let cfg = self.shared.store.load_settings();
-        let mut items = ring_actions(&cfg.custom_actions, &cfg.builtin_overrides);
         let (from_screen, known_text) = match source {
             RingSource::Capture => (false, None),
             RingSource::PreCaptured(t) => (false, Some(t)),
             RingSource::ScreenText(t) => (true, Some(t)),
         };
-        if !from_screen {
-            items.extend(TOOLS.iter().map(|(id, label)| Action {
-                id: (*id).into(),
-                label: (*label).into(),
-                icon: None,
-                subs: vec![],
-            }));
-        } else if let Some(t) = &known_text {
-            let ids: Vec<String> = items.iter().map(|a| a.id.clone()).collect();
-            let order = order_action_ids(&ids, classify_selection(Some(t))); // only the kind is derived; the text is never logged
-            let mut by_id: HashMap<String, Action> =
-                items.drain(..).map(|a| (a.id.clone(), a)).collect();
-            items = order.iter().filter_map(|i| by_id.remove(i)).collect();
-        }
+        let profile = self.rs.lookup.on_open(&cfg.context_profiles);
+        self.rs
+            .prepare(&cfg, profile, known_text.as_deref().filter(|_| from_screen));
         let style = cfg.menu_style;
-        self.ensure_ring(target, style, items.len());
+        self.ensure_ring(target, style, self.rs.items.len());
         self.rs.zoom = f64::from(cfg.menu_scale) / 100.0;
         if let Some(r) = self.ring.as_ref() {
             r.zoom(self.rs.zoom); // the page scales; ring_place sizes the window to match
         }
-        self.rs.items = items;
-        self.rs.index = 0;
-        self.rs.sub = None;
-        self.rs.touched = false;
-        self.rs.from_screen = from_screen;
-        self.rs.open_id += 1;
         let id = self.rs.open_id;
         let bounds = self.ring_place();
         self.ring_send(true);
@@ -740,6 +770,7 @@ impl App {
     }
 
     fn ring_hide(&mut self) {
+        self.rs.profile_id = None;
         self.rs.open_id += 1; // a capture still in flight must not reorder a closed ring
         self.rs.hide_at = None;
         self.unbind_nav_keys();
@@ -752,17 +783,9 @@ impl App {
     }
 
     fn on_captured(&mut self, id: u64, text: String) {
-        if id != self.rs.open_id || self.rs.touched || text.is_empty() || !self.ring_open() {
-            return;
+        if self.ring_open() && self.rs.apply_capture(id, &text) {
+            self.ring_send(false);
         }
-        let ids: Vec<String> = self.rs.items.iter().map(|a| a.id.clone()).collect();
-        let order = order_action_ids(&ids, classify_selection(Some(&text))); // only the kind is derived; the text is never logged
-        let mut by_id: HashMap<String, Action> =
-            self.rs.items.drain(..).map(|a| (a.id.clone(), a)).collect();
-        self.rs.items = order.iter().filter_map(|i| by_id.remove(i)).collect();
-        self.rs.index = 0;
-        self.rs.sub = None;
-        self.ring_send(false);
     }
 
     fn ring_place(&mut self) -> Option<sys::wheel::RectI> {

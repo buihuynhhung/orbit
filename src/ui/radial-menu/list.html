@@ -177,7 +177,10 @@
   window.orbit.onState(({ actions, index, sub, reveal }) => {
     lastPtr = null;
     acts = actions;
-    if (reveal) subs.reset();
+    if (reveal) {
+      under = -1;
+      subs.reset();
+    }
     const sig = JSON.stringify(actions.map((x) => x.id + ":" + x.label).sort());
     if (sig !== built) { // a custom action was added, renamed or removed: rebuild
       rows.forEach((el) => el.remove());

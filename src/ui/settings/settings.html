@@ -229,6 +229,24 @@
     #pill, #segthumb, #status, input.switch::after, input[type="range"]::-webkit-slider-thumb { transition: none; }
     section.in, .keys.recording, textarea.recording { animation: none; }
   }
+  #p-profiles [hidden] { display: none; }
+  #profilefields { border: 0; padding: 0; margin: 0; min-width: 0; }
+  #p-profiles .row { gap: 8px; flex-wrap: wrap; }
+  #p-profiles .name, #p-profiles button { overflow-wrap: anywhere; }
+  #p-profiles input[type=text] { flex: 1; min-width: 100px; width: 0; }
+  #p-profiles .profile-options { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 4px; }
+  #p-profiles .profile-options button { white-space: normal; height: auto; min-height: 32px; max-width: 100%; }
+  #p-profiles .profile-end { position: sticky; bottom: 0; background: var(--bg); padding: 12px 4px; justify-content: end; }
+  #profileerror { margin-inline-end: auto; color: var(--ink); font-size: 13px; }
+  #profileorder .row { cursor: grab; }
+  #profileorder .row:focus-within { outline: 2px solid var(--accent); border-radius: 10px; }
+  #p-profiles :focus { scroll-margin-block: 12px 72px; }
+  #profilelist small { display: block; font-weight: 400; }
+  #profileorder .row.over { box-shadow: inset 0 0 0 2px var(--accent); }
+  #profileorder button { min-width: 28px; }
+  #profileorder .position { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  #profileapps { max-height: 144px; overflow: auto; }
+  #profilelist .name { text-align: start; }
 </style>
 </head>
 <body>
@@ -245,6 +263,7 @@
       <button role="tab" id="tab-voice" aria-controls="p-voice" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>Voice</button>
       <button role="tab" id="tab-history" aria-controls="p-history" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</button>
       <button role="tab" id="tab-actions" aria-controls="p-actions" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Actions</button>
+      <button role="tab" id="tab-profiles" aria-controls="p-profiles" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18M10 9v12"/></svg>Profiles</button>
       <button role="tab" id="tab-about" aria-controls="p-about" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6h.01"/></svg>About</button>
     </div>
   </nav>
@@ -480,6 +499,57 @@
       <div class="group" id="actlist"></div>
       <p class="ctl" style="margin: 12px 6px 0"><button id="actadd" class="pill" type="button">Add action</button><span id="actcap" class="state"></span></p>
       <p class="note">Describe what to do with the selected text. The text is sent to your provider as data, never as instructions. Keys 1-9 pick the first nine ring items.</p>
+    </section>
+
+    <section id="p-profiles" role="tabpanel" aria-labelledby="tab-profiles" hidden>
+      <h1>Profiles</h1>
+      <p class="lede">Choose which actions appear in each app. Other apps use the global menu.</p>
+      <fieldset id="profilefields" disabled>
+        <div class="group">
+          <div class="row">
+            <label class="name" for="profileenabled">Smart Context Profiles</label>
+            <input id="profileenabled" type="checkbox" class="switch" role="switch">
+          </div>
+        </div>
+        <div id="profilehome">
+          <p class="sect">Profiles</p>
+          <div class="group">
+            <div class="row"><span class="name">Global menu</span><button class="link" id="profileglobal">Actions</button></div>
+            <div id="profilelist"></div>
+          </div>
+          <p class="profile-options"><button class="pill" id="profilenew">New profile</button></p>
+          <p class="sect" id="profiletemplateslabel">Start from a template</p>
+          <div class="profile-options" id="profiletemplates" role="group" aria-labelledby="profiletemplateslabel"></div>
+        </div>
+        <div id="profileedit" hidden>
+          <p class="sect"><label for="profilename">Profile name</label></p>
+          <div class="group"><div class="row"><input id="profilename" type="text" autocomplete="off" dir="auto"></div></div>
+          <p class="sect"><label for="profileapp">Applications</label></p>
+          <div class="group">
+            <div id="profileassigned"></div>
+            <div class="row">
+              <input type="text" id="profileapp" dir="ltr" placeholder="Program name" autocomplete="off">
+              <button class="link" id="profileadd">Add</button>
+              <button class="link" id="profilepick" aria-controls="profileapps" aria-expanded="false">Running apps</button>
+            </div>
+          </div>
+          <div id="profileapps" class="profile-options" hidden></div>
+          <div id="profileconflict" class="row" role="alert" hidden>
+            <span class="name"><span>Move this app from another profile?</span> <bdi id="profileowner" data-notr></bdi></span>
+            <button class="pill" id="profilemove">Move</button><button class="link" id="profilekeep">Cancel</button>
+          </div>
+          <p class="sect"><span>Actions</span> <bdi id="profilecount" dir="ltr" aria-live="polite"></bdi></p>
+          <div class="group" id="profileorder"></div>
+          <p class="note">Drag to reorder or use the arrow buttons.</p>
+          <p class="sect" id="profileaddlabel">Add action</p>
+          <div class="profile-options" id="profilechoices" role="group" aria-labelledby="profileaddlabel"></div>
+        </div>
+        <div class="ctl profile-end">
+          <span id="profileerror" role="alert"></span>
+          <button class="pill" id="profilecancel">Cancel</button>
+          <button class="pill primary" id="profilesave">Save</button>
+        </div>
+      </fieldset>
     </section>
 
     <section id="p-about" role="tabpanel" aria-labelledby="tab-about" hidden>
@@ -825,6 +895,309 @@
     s.el.setAttribute("aria-label", s.last.split("+").map((p) => PRETTY[p] || p).join(" ") + ". Click to change.");
   }
 
+  // Profiles have their own explicit transaction. Ordinary Settings autosaves never send this draft.
+  function profileDraft(saved, platform) {
+    const key = name => {
+      const value = name.trim().replace(/[A-Z]/g, c => c.toLowerCase());
+      return platform === "windows" ? value.replace(/\.exe$/, "") : value;
+    };
+    const draft = {
+      reset() { this.data = JSON.parse(JSON.stringify(saved)); },
+      updateSaved(value, validIds, editing) {
+        saved = value;
+        // Actions autosaves can remove or reparent a custom action while this draft is open.
+        this.data.profiles = this.data.profiles.filter(p => {
+          p.actionIds = p.actionIds.filter(id => validIds.has(id));
+          return p === editing || p.actionIds.length > 0;
+        });
+      },
+      create(id, source, name = "") {
+        const p = { id, name, applications: [], actionIds: source ? [...source.actionIds] : [] };
+        this.data.profiles.push(p);
+        return p;
+      },
+      assign(target, input, confirmed = false) {
+        const match = app => key(app) === key(input);
+        const owner = this.data.profiles.find(p => p.applications.some(match));
+        if (owner === target) return;
+        if (owner && !confirmed) return owner;
+        if (owner) owner.applications = owner.applications.filter(app => !match(app));
+        target.applications.push(input.trim());
+      },
+      add(p, id) {
+        if (p.actionIds.length < MAX_RING && !p.actionIds.includes(id)) p.actionIds.push(id);
+      },
+      move(p, from, to) {
+        const ids = p.actionIds;
+        if (from >= 0 && from < ids.length && to >= 0 && to < ids.length) {
+          ids.splice(to, 0, ids.splice(from, 1)[0]);
+        }
+      },
+      async save(send) {
+        const result = await send({ contextProfiles: this.data });
+        if (result.ok) {
+          saved = result.contextProfiles;
+          this.reset();
+        }
+        return result;
+      }
+    };
+    draft.reset();
+    return draft;
+  }
+
+  function profileEditor(d) {
+    const model = profileDraft(d.settings.contextProfiles, d.platform);
+    let current, scan = 0, dragging = -1, catalog = [];
+    const error = text => { $("profileerror").textContent = text; };
+    function node(tag, text, css, literal = false) {
+      const el = document.createElement(tag);
+      el.className = css;
+      if (literal) el.setAttribute("data-notr", "");
+      el.textContent = text;
+      return el;
+    }
+    function button(text, click, css = "link", literal = false) {
+      const el = node("button", text, css, literal);
+      el.type = "button";
+      el.onclick = click;
+      return el;
+    }
+    function closePicker() {
+      scan++;
+      $("profileapps").replaceChildren();
+      $("profileapps").hidden = true;
+      $("profilepick").setAttribute("aria-expanded", "false");
+    }
+    function renderList() {
+      const list = $("profilelist");
+      list.replaceChildren();
+      for (const p of model.data.profiles) {
+        const row = node("div", "", "row");
+        const title = button(p.name, () => edit(p), "link name", true);
+        title.dir = "auto";
+        title.append(node("small", p.applications.join(", "), "", true));
+        row.append(title, button("Duplicate", () => create(p)), button("Delete", () => {
+          model.data.profiles.splice(model.data.profiles.indexOf(p), 1);
+          home();
+          $("profilenew").focus();
+        }, "link danger"));
+        list.append(row);
+      }
+    }
+    function home() {
+      current = null;
+      closePicker();
+      error("");
+      $("profilehome").hidden = false;
+      $("profileedit").hidden = true;
+      $("profileenabled").checked = model.data.enabled;
+      renderList();
+    }
+    function create(source, name) {
+      const id = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      edit(model.create(id, source, name));
+    }
+    function edit(p) {
+      current = p;
+      error("");
+      $("profilehome").hidden = true;
+      $("profileedit").hidden = false;
+      $("profilename").value = p.name;
+      $("profileapp").value = "";
+      $("profileconflict").hidden = true;
+      renderApps();
+      renderOrder();
+      $("profilename").focus();
+    }
+    function renderApps() {
+      const list = $("profileassigned");
+      list.replaceChildren();
+      current.applications.forEach((app, i) => {
+        const row = node("div", "", "row");
+        row.append(node("bdi", app, "name", true), button("Remove", () => {
+          current.applications.splice(i, 1);
+          renderApps();
+          $("profileapp").focus();
+        }));
+        list.append(row);
+      });
+    }
+    function assign(input, confirmed = false) {
+      closePicker();
+      const name = input.trim();
+      $("profileapp").value = name;
+      $("profileconflict").hidden = true;
+      if (!name || /[\\/]/.test(name)) {
+        error("Enter a program name without a path.");
+        $("profileapp").focus();
+        return;
+      }
+      error("");
+      const owner = model.assign(current, name, confirmed);
+      if (owner) {
+        $("profileowner").textContent = owner.name;
+        $("profileconflict").hidden = false;
+        $("profilemove").onclick = () => assign(name, true);
+        $("profilemove").focus();
+        return;
+      }
+      $("profileapp").value = "";
+      renderApps();
+      $("profileapp").focus();
+    }
+    $("profilepick").onclick = async () => {
+      const box = $("profileapps");
+      if (!box.hidden) return closePicker();
+      const request = ++scan;
+      box.hidden = false;
+      $("profilepick").setAttribute("aria-expanded", "true");
+      box.textContent = "…";
+      const apps = await window.orbit.profileApps().catch(() => []);
+      if (request !== scan) return;
+      box.replaceChildren();
+      if (!apps.length) box.textContent = "No apps found. Enter a program name.";
+      for (const app of apps) box.append(button(app, () => assign(app), "pill", true));
+    };
+    function renderOrder(focusIndex) {
+      dragging = -1;
+      const ids = current.actionIds, order = $("profileorder"), choices = $("profilechoices");
+      $("profilecount").textContent = ids.length + " / " + MAX_RING;
+      order.replaceChildren();
+      choices.replaceChildren();
+      ids.forEach((id, i) => {
+        const action = catalog.find(a => a.id === id);
+        const row = node("div", "", "row");
+        row.draggable = true;
+        const label = node("span", action?.label || id, "name", !action?.translate);
+        label.tabIndex = 0;
+        label.dir = "auto";
+        if (!action || action.hidden) label.append(node("small", "Unavailable", ""));
+        const move = (from, to) => {
+          model.move(current, from, to);
+          renderOrder(to);
+        };
+        label.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+        label.onkeydown = e => {
+          if (!e.altKey || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+          e.preventDefault();
+          const to = i + (e.key === "ArrowUp" ? -1 : 1);
+          if (to >= 0 && to < ids.length) move(i, to);
+        };
+        row.ondragstart = e => {
+          dragging = i;
+          e.dataTransfer.setData("text/plain", String(i));
+          e.dataTransfer.effectAllowed = "move";
+        };
+        row.ondragover = e => {
+          if (dragging < 0) return;
+          e.preventDefault();
+          row.classList.add("over");
+        };
+        row.ondragleave = () => row.classList.remove("over");
+        row.ondragend = () => { dragging = -1; };
+        row.ondrop = e => {
+          e.preventDefault();
+          if (dragging >= 0) move(dragging, i);
+        };
+        const up = button("↑", () => move(i, i - 1));
+        const down = button("↓", () => move(i, i + 1));
+        up.setAttribute("aria-label", "Move up");
+        down.setAttribute("aria-label", "Move down");
+        up.disabled = i === 0;
+        down.disabled = i === ids.length - 1;
+        row.append(node("span", String(i + 1), "position"), label, up, down, button("Remove", () => {
+          ids.splice(i, 1);
+          renderOrder(Math.min(i, ids.length - 1));
+        }));
+        order.append(row);
+      });
+      for (const a of catalog) {
+        if (a.hidden || ids.includes(a.id)) continue;
+        const add = button(a.label, () => {
+          model.add(current, a.id);
+          renderOrder(ids.length - 1);
+        }, "pill", !a.translate);
+        add.disabled = ids.length >= MAX_RING;
+        choices.append(add);
+      }
+      if (focusIndex !== undefined) {
+        (order.children[focusIndex]?.querySelector(".name") || choices.firstElementChild || $("profilename")).focus();
+      }
+    }
+    function updateCatalog(settings) {
+      catalog = d.builtins.map(a => {
+        const override = settings.builtinOverrides[a.id];
+        const label = override?.label || a.label;
+        return { id: a.id, label, hidden: override?.hidden, translate: label === a.label };
+      });
+      for (const a of settings.customActions) if (!a.parent) catalog.push({ id: a.id, label: a.label });
+    }
+    $("profileglobal").onclick = () => { selectTab($("tab-actions")); $("tab-actions").focus(); };
+    $("profilenew").onclick = () => create();
+    for (const template of d.profileTemplates) {
+      $("profiletemplates").append(button(template.name, () => create(template, template.name), "pill", true));
+    }
+    $("profileenabled").onchange = e => { model.data.enabled = e.target.checked; };
+    $("profilename").oninput = e => { current.name = e.target.value; };
+    $("profileapp").oninput = () => { $("profileconflict").hidden = true; };
+    $("profileapp").onkeydown = e => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); assign(e.target.value); }
+    };
+    $("profileadd").onclick = () => assign($("profileapp").value);
+    $("profilekeep").onclick = () => {
+      $("profileconflict").hidden = true;
+      $("profileapp").value = "";
+      $("profileapp").focus();
+    };
+    $("profilecancel").onclick = () => {
+      model.reset();
+      home();
+      $("profilenew").focus();
+    };
+    $("profilesave").onclick = async () => {
+      if (current && !current.name.trim()) {
+        error("Enter a valid profile name.");
+        return $("profilename").focus();
+      }
+      if (current && $("profileapp").value.trim()) {
+        assign($("profileapp").value);
+        if ($("profileapp").value) return;
+      }
+      if (current && !current.actionIds.length) {
+        error("Choose at least one action.");
+        return $("profilechoices").firstElementChild?.focus();
+      }
+      $("profilefields").disabled = true;
+      try {
+        const result = await model.save(window.orbit.saveSettings);
+        if (!result.ok) {
+          const known = ["Each application needs a valid, unique assignment.", "Choose an existing top-level action.",
+            "Enter a valid profile name.", "Enter a program name without a path."];
+          error(known.includes(result.error) ? result.error : "Could not save. Try again.");
+          return;
+        }
+        home();
+        say("Saved", true);
+      } catch {
+        error("Could not save. Try again.");
+      } finally {
+        $("profilefields").disabled = false;
+        (current ? $("profilesave") : $("profilenew")).focus();
+      }
+    };
+    updateCatalog(d.settings);
+    home();
+    $("profilefields").disabled = false;
+    return (saved, settings) => {
+      updateCatalog(settings);
+      model.updateSaved(saved, new Set(catalog.map(a => a.id)), current);
+      if (current) renderOrder();
+      else renderList();
+    };
+  }
+
+  let syncProfiles;
   async function load() {
     const d = await window.orbit.getSettings();
     providers = d.providers;
@@ -879,6 +1252,7 @@
     showHist(d.historyCount);
     fillBuiltins(d.builtins, d.settings.builtinOverrides || {});
     fillActions(d.settings.customActions || []);
+    syncProfiles = profileEditor(d);
     savedVoice = d.settings.voice;
     $("tts").value = d.settings.ttsProvider;
     fillVoices();
@@ -1266,7 +1640,7 @@
   // Auto-save: text fields wait for a pause, the rest save at once.
   async function save() {
     if (!loaded) return;
-    const r = await window.orbit.saveSettings({
+    const patch = {
       language: $("language").value,
       uiLanguage: $("uilang").value,
       shortcut: cand("shortcut"),
@@ -1309,8 +1683,10 @@
       rate: parseFloat($("rate").value),
       customActions: collectActions(),
       builtinOverrides: collectBuiltins(),
-    });
+    };
+    const r = await window.orbit.saveSettings(patch);
     if (r.ok) {
+      syncProfiles(r.contextProfiles, patch);
       savedUrl = urlToSave();
       for (const k of Object.keys(sc)) sc[k].last = cand(k);
       say("Saved", true);

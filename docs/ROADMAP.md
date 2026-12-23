@@ -87,3 +87,227 @@ These are review recommendations for the [audited snapshot](PROJECT_STATUS.md). 
 **Scope.** Check local Markdown links, language-list equality, translated placeholders and the documented workspace commands. Keep historical plans identified as such.
 
 **Acceptance.** A read-only check passes on the reconciled tree and fails on a broken link, divergent target list or removed placeholder in a fixture. It requires no desktop, keys or release permissions.
+
+## Proposed release sequence · 1.1.0 to 2.0.0
+
+Each release targets one complete user workflow. The versions below are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
+
+| Version | Milestone | User outcome |
+| --- | --- | --- |
+| 1.1.0 | Smart Context | Configure a different action menu for each app. |
+| 1.2.0 | Privacy & Control | Inspect and limit what leaves the device. |
+| 1.3.0 | Model Freedom | Choose a model for the current chat. |
+| 1.4.0 | Conversation History | Resume saved chats or keep a session temporary. |
+| 1.5.0 | Offline Voice | Dictate and hear text without a cloud speech service. |
+| 1.6.0 | Voice Companion | Speak with Companion and interrupt its replies. |
+| 1.7.0 | Smarter Computer Use | Review, pause and recover multi-step desktop tasks. |
+| 1.8.0 | Multi-model Agent | Choose a compatible control model independently of chat. |
+| 1.9.0 | MCP Integration | Connect tools and control their permissions. |
+| 2.0.0 | Intelligent Companion | Coordinate voice, context and approved tools in one task. |
+
+## 1.1.0 · Smart Context
+
+Ship the complete SCP-01 through SCP-06 workflow, including the editor, templates and validation. Use P1 #6 for settings recovery, #8 for destination rules and #7 for release checks. Privacy Center, model selection and conversation storage have separate milestones.
+
+### 11. Smart Context Profiles
+
+**Scope.** Let users associate an application with an ordered set of existing built-in and custom actions. Offer editable Coding, Writing and Messaging examples. Match the foreground application locally when the menu opens. Keep the global menu as the default. Reuse [action limits](../src/crates/orbit-core/src/actions.rs) and [settings validation](../src/crates/orbit-core/src/settings.rs).
+
+**Acceptance**
+
+- [ ] Assign different profiles to an editor and a messenger. Switch between them and verify the next menu shows the configured actions in order. Editing one profile leaves the other and the global menu unchanged.
+- [ ] Restart Orbit and verify assignments persist. Disabling profiles, deleting a mapping or failing to identify the app restores the global menu without exposing the previous app's actions.
+- [ ] Reject more than 12 top-level actions without losing the last valid configuration. Preserve keyboard navigation, screen tools and non-activating menu behavior.
+- [ ] Profile matching makes no network request, executes no action and grants no sharing permission. With context sharing off, a mock provider receives neither the app name nor the window title as metadata.
+
+#### Proposed implementation sequence
+
+Deliver SCP-01 through SCP-06 in order, one issue and PR per task from the latest `main`. Add focused tests before implementing each behavior. Record approved UI and behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) before coding. Keep profiles off by default and avoid publishing incomplete stages. The initial estimate is 8.5–14 engineering days, subject to desktop testing, especially on Wayland.
+
+#### SCP-01 — Profile core and settings
+
+**Scope.** Add a pure `orbit-core/src/profiles.rs` module for matching and ordering. Extend [Settings](../src/crates/orbit-core/src/settings.rs) with `contextProfiles.enabled` and `contextProfiles.profiles`. Each profile has a stable `id`, editable `name`, `applications` and ordered `actionIds`. Resolve IDs against existing actions so prompts, icons, model overrides and sub-actions stay shared. Use [settings recovery](../src/crates/orbit-app/src/store.rs) from P1 #6.
+
+**Acceptance**
+
+- [ ] Fresh installs and 1.0.x upgrades start with profiles disabled. Round-trip settings through partial saves and a restart without losing unrelated fields or changing the global menu.
+- [ ] Allow multiple apps per profile and one profile per app. Reject conflicting assignments, duplicate action IDs and lists outside 1–12 top-level actions. A failed save preserves the last valid configuration.
+- [ ] Test matching and ordering without a desktop. Renaming a profile preserves assignments. Removing an action drops stale references and falls back to the global menu if no valid actions remain.
+
+#### SCP-02 — Foreground application detection
+
+**Scope.** Resolve the foreground program locally when opening a menu. Reuse `foreground()` in [Windows](../src/crates/orbit-win/src/input.rs) and [Linux](../src/crates/orbit-linux/src/input.rs) through `crate::sys`. Normalize configured and detected identifiers consistently for each platform.
+
+**Acceptance**
+
+- [ ] Test matching on Windows, X11 and GNOME Wayland where identity is available. Use synthetic cases for empty, inaccessible, ambiguous and changing foreground identities.
+- [ ] For missing, blocked or slow lookups, show the global menu promptly. A late result cannot change an open menu or affect the next one.
+- [ ] With profiles disabled, make no profile lookup. With profiles enabled, avoid background monitoring, window titles, document contents and network requests.
+
+#### SCP-03 — Dynamic menu integration
+
+**Scope.** Resolve the action list once per opening in [`ring_show()`](../src/crates/orbit-app/src/main.rs). Preserve profile order through `Ev::Captured` and screen-text handling. Retain [selection-based ordering](../src/crates/orbit-core/src/kind.rs) for the global menu. Keep Screenshot and Screen text separate from the profile limit and preserve their existing visibility rules.
+
+**Acceptance**
+
+- [ ] Open a menu in an editor, switch to a messenger and reopen. Each opening shows the correct list immediately. Focus changes and delayed capture events cannot reorder or replace a displayed profile.
+- [ ] Check Ring, Stack, Arc and Dock from shortcuts, the selection button and Companion where supported. Verify sub-actions, number keys, arrows, Enter, Esc, mouse clicks, wheel navigation and release-to-choose against the displayed order.
+- [ ] Keep focus in the source app. Matching alone executes nothing. Disabling profiles restores existing menu behavior, including automatic ordering.
+
+#### SCP-04 — Profile management in Settings
+
+**Scope.** Add a Profiles page to [Settings](../src/ui/settings/settings.html) with an enable switch, global default, profile list and editor. Support creation, renaming, duplication, deletion, app assignment and action ordering. Use the [bridge](../src/ui/bridge.js) and validate every save in [Rust](../src/crates/orbit-app/src/settings_ipc.rs).
+
+**Acceptance**
+
+- [ ] Choose a running application or enter its identifier manually. Show no window titles or document contents. Warn before reassigning an app. Duplicating a profile leaves existing assignments intact.
+- [ ] Add or remove built-in and custom actions, show the count out of 12 and support reordering by drag or keyboard. Check translated labels, keyboard focus and RTL layout.
+- [ ] Cancel leaves persisted settings unchanged. Failed saves show a recoverable error and retain edits. Saved changes take effect on the next opening. Removing a mapping or profile restores the global menu for affected apps.
+
+#### SCP-05 — Editable profile templates
+
+**Scope.** Offer three localized starting points in the profile editor. Use the following built-in action order.
+
+| Template | Initial order |
+| --- | --- |
+| Coding | Explain → Fix → Simplify → Translate → Examples |
+| Writing | Rewrite → Fix → Synonyms → Simplify → Translate |
+| Messaging | Translate → Rewrite → Fix → Explain |
+
+**Acceptance**
+
+- [ ] Create each template as an independent editable draft with no assigned apps. Verify the initial order and allow renaming, reordering and adding custom actions before saving.
+- [ ] Creating, editing or cancelling a draft preserves existing profiles, global settings and prompt definitions. Verify template names in [translations](../data/i18n/).
+
+#### SCP-06 — Privacy, regression and release validation
+
+**Scope.** Verify the complete workflow against P1 #8 [request handling](../src/crates/orbit-app/src/pipeline.rs) and P1 #7 [release checks](../.github/workflows/release.yml). Use synthetic data, loopback providers and disposable desktop sessions.
+
+**Acceptance**
+
+- [ ] Confirm matching sends no requests and changes no approvals. With context sharing off, inspect mock requests for absence of app and title metadata. A destination change still requires the existing consent checks.
+- [ ] Verify website, program and shortcut actions run only on explicit selection. Check focus, Esc, clipboard restoration and screen tools with profiles enabled and disabled.
+- [ ] Test a 1.0.x upgrade, restart, app switching and unavailable identity on Windows, Linux X11 and GNOME Wayland. Record limitations and evidence in the [parity ledger](../documentation/02-feature-parity-spec.md). Update README and [architecture](ARCHITECTURE.md).
+- [ ] Run formatting, Clippy, Rust and JavaScript tests and release verification tests. For the 1.1.0 candidate, run the [release rehearsal](DEVELOPMENT.md) with `dry_run=true` and `bump=minor`. Verify artifacts and confirm publication was skipped.
+
+**Deferred beyond this feature.** Revisit a Browsing template, AI-based matching, domain, title or project rules, automatic execution, cloud sync, profile-specific provider or model selection and per-profile menu styling separately.
+
+## 1.2.0 · Privacy & Control
+
+### 12. Privacy Center
+
+**Scope.** Extend P1 #8 with a local preview for text actions, chat and companion requests. Show the effective provider, model, host and whether the endpoint is local or remote. List the selected text, app name, title, screenshot, files and prior messages that would be sent. Let users remove optional context, revoke [destination approvals](../src/crates/orbit-app/src/store.rs) and exclude apps from automatic companion window capture. Keep explicit full-display sharing separate.
+
+**Acceptance**
+
+- [ ] Compare previews against requests received by two loopback mocks using synthetic text, images and files. The destination and included data match. Preview and Cancel send nothing and expose no credentials.
+- [ ] Remove a screenshot or disable context after opening the preview. The next request contains no removed data. A blocked app produces neither a window image nor accessibility text, even when window sharing is enabled.
+- [ ] Revoke a destination approval and verify the next affected send requires consent again. If the destination changes during preview, invalidate the old confirmation and show the new destination before sending.
+
+## 1.3.0 · Model Freedom
+
+### 13. AI Model Switcher
+
+**Scope.** Add a provider and model selector to [chat](../src/ui/chat/chat.html) using configured providers. Apply the choice to the current conversation. Keep global defaults and per-action routing intact. Bind each [request](../src/crates/orbit-app/src/pipeline.rs) to its selected destination.
+
+**Acceptance**
+
+- [ ] Switch between two configured mock endpoints without opening Settings. Each receives only the turns addressed to it. New chats use the global default and action overrides remain unchanged.
+- [ ] During streaming, prevent a switch from redirecting the active turn or mixing replies. Stop still cancels that turn. A missing key or unavailable model leaves the draft intact and causes no silent fallback.
+- [ ] Warn before switching from local to remote. On a destination change, start with empty context by default. Transferring earlier messages or attachments requires explicit approval after preview. Cancelling keeps the original destination and conversation.
+
+## 1.4.0 · Conversation History
+
+### 14. Conversation History and Temporary Chat
+
+**Scope.** Offer opt-in local storage of chat text with search, resume, rename, pin and delete. Keep it separate from [action history](../src/crates/orbit-core/src/history.rs). Temporary Chat always bypasses storage. Before implementation, agree on storage protection, retention and deletion, then record the opt-in exception to [F-42](../documentation/02-feature-parity-spec.md) in [scope section 1.5](../documentation/01-vision-and-scope.md).
+
+**Acceptance**
+
+- [ ] Fresh and upgraded profiles keep persistence off. Enabling it does not save earlier conversations retroactively. Temporary chats leave no messages, titles or search entries after restart, even with history enabled.
+- [ ] Save two synthetic conversations, rename and pin one, restart, search and resume it. Opening a saved chat sends nothing. Continuing with a different destination follows the consent rules in #13.
+- [ ] Delete one conversation and then clear all. Verify both the list and search results after restart. Turning storage off stops new writes and explains what happens to existing records.
+- [ ] Inspect stored fixtures for excluded data. Do not persist raw attachments, screenshots, microphone recordings or API credentials. A failed write preserves previously saved conversations and shows a recoverable error.
+
+## 1.5.0 · Offline Voice
+
+### 15. Local speech recognition and playback
+
+**Scope.** Add a local speech-to-text option alongside [Gemini transcription](../src/crates/orbit-providers/src/stt.rs). Evaluate `whisper.cpp` and `sherpa-onnx` with Vietnamese and English samples before choosing an engine. Support CPU inference first and evaluate optional GPU acceleration. Let users download, select and remove speech models. Expose offline playback through the existing [speech coordinator](../src/crates/orbit-app/src/speech.rs) and [Linux system speech](../src/crates/orbit-app/src/tts.rs). Show speech and chat destinations separately.
+
+**Acceptance**
+
+- [ ] With models installed, disconnect the network and transcribe and play back synthetic Vietnamese and English samples on CPU on Windows and Linux. Record transcript errors, latency, memory and model size against the same fixture set for each candidate.
+- [ ] Interrupt a download, retry, select a model and restart. Verify the selection persists, incomplete files cannot load and deleting the active model prompts for a replacement.
+- [ ] With a missing or corrupt model, show a recoverable error. Verify no audio or text reaches a cloud fallback. Sending a transcript to a remote chat model still follows the 1.2.0 destination rules.
+- [ ] Cancel recording and playback independently. Verify [dictation](../src/crates/orbit-app/src/voice.rs) ignores late results and releases the microphone.
+
+## 1.6.0 · Voice Companion
+
+### 16. Two-way voice conversations
+
+**Scope.** Connect [Companion](../src/crates/orbit-app/src/companion_win.rs) to speech recognition, voice activity detection and spoken replies. Show listening, thinking and speaking states. Offer explicit start, interrupt, mute and end controls. Continuous conversation requires an explicit choice each session.
+
+**Acceptance**
+
+- [ ] Use two scripted utterances separated by silence. Each produces one turn, the displayed state tracks recording and playback, and the microphone indicator remains visible while recording.
+- [ ] Interrupt an answer and ask a second question. Playback stops, the old reply cannot resume and speaker output does not become another user turn.
+- [ ] Mute, end the session, hide Companion or revoke microphone permission while listening. Verify capture stops, late audio is discarded and reopening does not resume listening automatically.
+- [ ] With local recognition, a local chat model and offline speech selected, complete a conversation without external traffic. Switching to a remote destination requires consent before any transfer.
+
+## 1.7.0 · Smarter Computer Use
+
+### 17. Desktop control and multi-step recovery
+
+**Scope.** Improve the existing [control loop](../src/crates/orbit-agent/src/run.rs) and [desktop adapter](../src/crates/orbit-app/src/agent_run.rs). Prefer Windows UI Automation and Linux AT-SPI controls when available. Check the result of each action before continuing. Allow users to inspect progress, pause, resume or cancel. Preserve [action limits and safety checks](../src/crates/orbit-core/src/agent.rs).
+
+**Acceptance**
+
+- [ ] In a disposable test app, find a control, enter synthetic text and verify the result. With sufficient accessibility data, complete the task without screenshots. Unavailable controls never broaden capture permissions.
+- [ ] Simulate a moved target, a stalled window and repeated failed steps. Recheck state before retrying, stop within existing limits and report the last confirmed step without repeating a completed side effect.
+- [ ] Pause before a step, change the foreground app and resume. Revalidate focus and the plan before continuing. Password fields remain blocked, risky steps require approval and Esc prevents further input.
+
+## 1.8.0 · Multi-model Agent
+
+### 18. Independent control model selection
+
+**Scope.** Separate control model selection from chat and per-action settings. Extend the [current Gemini integration](../src/crates/orbit-agent/src/vision.rs) behind a common adapter contract. Evaluate Gemini, OpenAI, Claude and local vision models against the same tasks. Publish supported capabilities and measured trade-offs for the adapters that qualify.
+
+**Acceptance**
+
+- [ ] Complete the same synthetic task with at least two supported adapters. Record task success, targeting accuracy, latency and cost where measurable. Changing the control model leaves chat and action settings unchanged.
+- [ ] Reject unsupported inputs, malformed steps and unavailable models before execution. Every adapter passes the same approval, password, cancellation and action-limit tests.
+- [ ] Switch endpoints during an active task using two loopback receivers. Verify the new endpoint receives no prior screenshots, control data or task history without preview and fresh consent. A provider failure never silently redirects a task.
+
+## 1.9.0 · MCP Integration
+
+### 19. Model Context Protocol client and tool permissions
+
+**Scope.** Add an MCP client with server configuration, connection status, tool discovery and per-server, per-tool permissions in [Settings](../src/ui/settings/settings.html). Preview the destination and arguments before external changes. Support timeouts, cancellation, disconnect and revocation. Treat server descriptions and tool results as untrusted input.
+
+**Acceptance**
+
+- [ ] Connect two mock servers exposing identically named tools. Discovery executes nothing. Granting access on one server leaves the other blocked, including after restart.
+- [ ] Preview a write to a synthetic resource. Denial sends no call. Approval applies only to the reviewed server, tool and arguments. Changing any of them invalidates approval.
+- [ ] Simulate a timeout after a write, disconnect and revoke permission. Report an uncertain outcome without replaying the write. Ignore late results and block subsequent calls until reauthorized.
+- [ ] A tool result requesting additional access cannot grant it or trigger another action. Verify credentials stay out of model input, logs and conversation history.
+
+## 2.0.0 · Intelligent Companion
+
+### 20. Coordinated voice, desktop and tool workflows
+
+**Scope.** Combine profiles, privacy previews, model selection, optional history, voice, desktop control and MCP in one reviewable task. Show the proposed steps, data destinations and required permissions. Track confirmed outcomes and let users stop or revise a task. Keep each capability independently optional.
+
+**Acceptance**
+
+- [ ] In a disposable workspace, ask by voice to inspect a sample project's changes, run its approved tests and summarize results. Repeat by text with voice disabled. Compare the reported files and test outcomes with the fixture, including a deliberately failing test.
+- [ ] Deny screen access or a tool call midway. Verify the denied step and dependent steps do not run, no alternative route bypasses the denial and Companion reports partial progress accurately.
+- [ ] Cancel during a pending tool request or spoken reply. Verify capture and playback stop, no new actions start and late events cannot affect the next task. Resuming rechecks destinations and permissions.
+- [ ] Upgrade a 1.x fixture with saved profiles, disabled computer control and temporary chat. Verify settings survive, no new permissions are granted and temporary content remains absent from storage. Repeat the supported local workflow with external traffic blocked.
+
+## Release checks and deferred work
+
+- [ ] For each milestone, demonstrate its workflows on Windows, Linux X11 and GNOME Wayland with synthetic data. Record platform limitations and verify safe fallback when a required capability is unavailable.
+- [ ] Check a fresh install and an upgrade from the preceding supported release, translated notices, keyboard access and RTL layout. Link test results in the parity ledger and run the [release rehearsal](DEVELOPMENT.md) from P1 #7 before publishing.
+
+**Unscheduled candidates.** Revisit the Custom Action Library, screenshot annotation and a global local-only mode separately. Opt-in AI memory needs its own review. Saving a conversation grants no permission to reuse it in other chats.

@@ -197,7 +197,7 @@
       const a = actions[i];
       if (el.dataset.id === a.id) return;
       el.dataset.id = a.id;
-      el.setAttribute("aria-label", a.label + " (key " + (i + 1) + ")");
+      el.setAttribute("aria-label", i < 9 ? a.label + " (key " + (i + 1) + ")" : a.label);
       el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (a.icon || ICONS[a.id] || '<circle cx="12" cy="12" r="8"/>') + "</svg>";
     });
     shown = -1; // force the centre label to refresh
@@ -324,7 +324,10 @@
 
   window.orbit.onState(({ actions, index, sub, reveal }) => {
     lastActions = actions;
-    if (reveal) subOf = -1; // a fresh open redraws the fan
+    if (reveal) {
+      subOf = -1; // a fresh open redraws the fan
+      ptr = null; // never release onto a position from the previous opening
+    }
     lastPtr = null;
     const sig = JSON.stringify(actions.map((x) => x.id + ":" + x.label).sort());
     if (sig !== built) { // a custom action was added, renamed or removed: rebuild

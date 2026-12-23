@@ -249,6 +249,111 @@ mod recoverable {
         }
     }
     #[test]
+    fn profile_upgrade_and_switching_leave_destination_approvals_unchanged() {
+        let tmp = Temp::new();
+        let store = &tmp.0;
+        let program = if cfg!(windows) {
+            r"C:\Synthetic\Example.exe"
+        } else {
+            "/synthetic/example"
+        };
+        let old = json!({
+            "language":"English", "shareContext":false,
+            "customActions":[
+                {"id":"web","kind":"website","label":"Web","prompt":"https://example.invalid/"},
+                {"id":"launch","kind":"app","label":"Program","prompt":program},
+                {"id":"combo","kind":"keys","label":"Keys","prompt":"Ctrl+Shift+T"}
+            ]
+        });
+        fs::write(store.dir.join("settings.json"), old.to_string()).unwrap();
+        store.approve_destination("old.invalid");
+        let approvals = store.dir.join("approved-destinations.json");
+        let before = fs::read(&approvals).unwrap();
+        let initial = store.load_settings();
+        assert!(!initial.context_profiles.enabled);
+        let patch = json!({"contextProfiles":{"enabled":true,"profiles":[
+            {"id":"one","name":"Work","applications":["editor"],"actionIds":["web","launch","combo"]},
+            {"id":"two","name":"Talk","applications":["chat"],"actionIds":["rewrite"]}
+        ]}});
+        let next = orbit_core::settings::validate_settings_with_current(&patch, &initial).unwrap();
+        store.save_settings(&next).unwrap();
+        let restarted = Store {
+            dir: store.dir.clone(),
+            orbit_dir: None,
+        };
+        let mut cfg = restarted.load_settings();
+        assert_eq!(cfg.custom_actions, initial.custom_actions);
+        assert!(!cfg.share_context);
+        let mut menu = crate::RingState::default();
+        for (app, expected) in [
+            (
+                "editor",
+                &["web", "launch", "combo", "screenshot", "ocr"][..],
+            ),
+            ("chat", &["rewrite", "screenshot", "ocr"][..]),
+        ] {
+            let id = cfg
+                .context_profiles
+                .matching_profile(app)
+                .unwrap()
+                .id
+                .clone();
+            menu.prepare(&cfg, Some(id), None);
+            assert_eq!(
+                menu.items.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+                expected
+            );
+        }
+        menu.prepare(&cfg, None, None);
+        let fallback = menu.items.clone();
+        assert_eq!(fallback[0].id, "translate");
+        cfg.context_profiles.enabled = false;
+        menu.prepare(&cfg, Some("one".into()), None);
+        assert_eq!(menu.items, fallback);
+        assert!(restarted.destination_approved("old.invalid"));
+        assert!(!restarted.destination_approved("new.invalid"));
+        assert_eq!(fs::read(approvals).unwrap(), before);
+    }
+
+    #[test]
+    fn context_profiles_survive_partial_saves_restart_and_failed_edits() {
+        use orbit_core::settings::validate_settings_with_current;
+        let tmp = Temp::new();
+        let store = &tmp.0;
+        let path = store.dir.join("settings.json");
+        let old = json!({"language":"French","future":42,"popupWidth":600,"popupHeight":500});
+        fs::write(&path, old.to_string()).unwrap();
+        let save = |patch: Value| -> Result<(), String> {
+            let next = validate_settings_with_current(&patch, &store.load_settings())?;
+            store.save_settings(&next).map_err(|e| e.to_string())
+        };
+        let profiles = json!([{"id":"code","name":"Coding","applications":["editor","ide"],"actionIds":["fix","translate"]}]);
+        save(json!({"contextProfiles":{"profiles":profiles}})).unwrap();
+        save(json!({"contextProfiles":{"enabled":true}})).unwrap();
+        save(json!({"autoStart":true})).unwrap();
+        let restart = Store {
+            dir: store.dir.clone(),
+            orbit_dir: None,
+        };
+        let current = serde_json::to_value(restart.load_settings()).unwrap();
+        assert_eq!(
+            current["contextProfiles"],
+            json!({"enabled":true,"profiles":profiles})
+        );
+        assert_eq!(current["language"], "French");
+        assert_eq!(current["popupWidth"], 600);
+        assert_eq!(current["autoStart"], true);
+        assert_eq!(read_json(&path).unwrap()["future"], 42);
+        let before = fs::read(&path).unwrap();
+        let mut invalid = profiles.clone();
+        invalid[0]["actionIds"] = json!(["fix", "fix"]);
+        assert!(
+            save(json!({"contextProfiles":{"profiles":invalid},"language":"English"})).is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
     fn old_bom_file_keeps_unknown_fields_and_geometry_after_restart() {
         let tmp = Temp::new();
         let store = &tmp.0;

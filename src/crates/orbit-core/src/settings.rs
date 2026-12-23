@@ -4,6 +4,7 @@ use crate::actions::{
     default_prompt, is_builtin, ActionKind, BuiltinOverride, BuiltinOverrides, CustomAction,
     RewriteTone, BUILTIN, MAX_CUSTOM_ACTIONS, MAX_RING_ACTIONS, MAX_SUB_ACTIONS, MAX_SUB_TOTAL,
 };
+use crate::profiles::ContextProfiles;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -167,6 +168,8 @@ pub struct Settings {
     pub history: bool,
     pub custom_actions: Vec<CustomAction>,
     pub builtin_overrides: BuiltinOverrides,
+    #[serde(default)]
+    pub context_profiles: ContextProfiles,
     pub theme: Theme,
     pub popup_follow_pointer: bool,
     pub popup_auto_close_seconds: i64,
@@ -231,6 +234,7 @@ impl Default for Settings {
             history: false,
             custom_actions: vec![],
             builtin_overrides: BuiltinOverrides::new(),
+            context_profiles: ContextProfiles::default(),
             theme: Theme::System,
             popup_follow_pointer: true,
             popup_auto_close_seconds: 10,
@@ -666,6 +670,10 @@ fn shortcut_field(o: &Map<String, Value>, name: &str, default: &str) -> String {
 }
 
 pub fn validate_settings(input: &Value) -> Result<Settings, String> {
+    validate(input, Some(&[]))
+}
+
+fn validate(input: &Value, previous_actions: Option<&[CustomAction]>) -> Result<Settings, String> {
     let empty = Map::new();
     let o = input.as_object().unwrap_or(&empty);
     let d = Settings::default();
@@ -819,6 +827,22 @@ pub fn validate_settings(input: &Value) -> Result<Settings, String> {
         return Err(format!("At most {MAX_RING_ACTIONS} actions on the menu."));
     }
 
+    let mut context_profiles: ContextProfiles = match o.get("contextProfiles") {
+        None => ContextProfiles::default(),
+        Some(value) if value.is_object() => {
+            // Serde also accepts positional arrays for structs. Require named fields on disk and IPC.
+            if value["profiles"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|p| !p.is_object()))
+            {
+                return Err("Invalid context profiles.".into());
+            }
+            ContextProfiles::deserialize(value).map_err(|_| "Invalid context profiles.")?
+        }
+        Some(_) => return Err("Invalid context profiles.".into()),
+    };
+    context_profiles.validate(&custom, previous_actions)?;
+
     let secs = match o.get("popupAutoCloseSeconds") {
         None => d.popup_auto_close_seconds,
         Some(v) => match v
@@ -951,6 +975,7 @@ pub fn validate_settings(input: &Value) -> Result<Settings, String> {
         history: flag("history", false),
         custom_actions: custom,
         builtin_overrides: builtins,
+        context_profiles,
         theme,
         popup_follow_pointer: flag("popupFollowPointer", d.popup_follow_pointer),
         popup_auto_close_seconds: secs,
@@ -1031,11 +1056,17 @@ pub fn validate_settings_with_current(
         if pair.is_some_and(|(x, y)| !patch.contains_key(x) || !patch.contains_key(y)) {
             continue;
         }
+        if key == "contextProfiles" {
+            if let Some(fields) = value.as_object() {
+                merged[key].as_object_mut().unwrap().extend(fields.clone());
+                continue;
+            }
+        }
         if merged.get(key).is_some() {
             merged[key] = value.clone();
         }
     }
-    validate_settings(&merged)
+    validate(&merged, Some(&current.custom_actions))
 }
 
 /// Preserve opaque disk fields without exposing them to the webview or accepting
@@ -1052,6 +1083,16 @@ pub fn settings_for_disk(next: &Settings, previous: &Value) -> Value {
         }
     }
     retain_extra(&mut out, previous, &[]);
+    let profiles = &mut out["contextProfiles"];
+    let stored = &previous["contextProfiles"];
+    retain_extra(profiles, stored, &[]);
+    if let Some(old) = stored["profiles"].as_array() {
+        for profile in profiles["profiles"].as_array_mut().unwrap() {
+            if let Some(src) = old.iter().find(|p| p["id"] == profile["id"]) {
+                retain_extra(profile, src, &[]);
+            }
+        }
+    }
     if let Some(old) = previous["customActions"].as_array() {
         for action in out["customActions"].as_array_mut().unwrap() {
             if let Some(src) = old.iter().find(|a| a["id"] == action["id"]) {
@@ -1135,7 +1176,7 @@ pub fn try_migrate_settings(file: &Value) -> Option<Settings> {
             for (k, v) in t.iter().chain(extra.iter()) {
                 cand[*k] = Value::String((*v).into());
             }
-            if let Ok(s) = validate_settings(&cand) {
+            if let Ok(s) = validate(&cand, None) {
                 return Some(s);
             }
         }
@@ -1169,6 +1210,63 @@ mod tests {
 
     fn valid() -> Value {
         serde_json::to_value(Settings::default()).unwrap()
+    }
+
+    #[test]
+    fn context_profiles_are_opt_in_on_install_and_upgrade() {
+        let disabled = json!({"enabled":false,"profiles":[]});
+        assert_eq!(valid()["contextProfiles"], disabled);
+        let old = migrate_settings(&json!({"language":"French"}));
+        assert_eq!(old.language, "French");
+        assert_eq!(
+            serde_json::to_value(old).unwrap()["contextProfiles"],
+            disabled
+        );
+    }
+
+    #[test]
+    fn context_profiles_reject_invalid_assignments_and_action_lists() {
+        let profile =
+            json!({"id":"a","name":"Coding","applications":["editor","ide"],"actionIds":["fix"]});
+        let mut other =
+            json!({"id":"b","name":"Chat","applications":[" EDITOR "],"actionIds":["explain"]});
+        let check = |profiles: Value| {
+            validate_settings_with_current(
+                &json!({"contextProfiles":{"profiles":profiles}}),
+                &Settings::default(),
+            )
+        };
+        assert!(check(json!([profile, other])).is_err());
+        other["applications"] = json!([]);
+        assert!(check(json!([profile, other])).is_ok());
+        other["id"] = json!("a");
+        assert!(check(json!([profile, other])).is_err());
+        for (key, bad) in [
+            ("id", json!(" ")),
+            ("name", json!("")),
+            ("applications", json!([""])),
+            ("actionIds", json!([])),
+            ("actionIds", json!(["fix", "fix"])),
+            ("actionIds", json!(["ocr"])),
+            ("actionIds", json!(["missing"])),
+        ] {
+            let mut invalid = profile.clone();
+            invalid[key] = bad;
+            assert!(check(json!([invalid])).is_err(), "{key}");
+        }
+        for bad in [
+            Value::Null,
+            json!([]),
+            json!({"enabled":"yes"}),
+            json!({"profiles":false}),
+            json!({"profiles":[["id","name",["app"],["fix"]]]}),
+        ] {
+            assert!(validate_settings_with_current(
+                &json!({"contextProfiles":bad}),
+                &Settings::default()
+            )
+            .is_err());
+        }
     }
 
     #[test]

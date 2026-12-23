@@ -1087,6 +1087,56 @@ mod privacy8 {
     }
 
     #[tokio::test]
+    async fn profile_match_is_local_and_does_not_become_request_metadata() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let cfg = orbit_core::settings::validate_settings_with_current(
+            &json!({"shareContext":false,"contextProfiles":{"enabled":true,"profiles":[
+                {"id":"profile_marker","name":"PRIVATE_PROFILE","applications":["PRIVATE_APP"],"actionIds":["fix"]}
+            ]}}),
+            &custom(listener.local_addr().unwrap().port()),
+        ).unwrap();
+        let profile = cfg
+            .context_profiles
+            .matching_profile("PRIVATE_APP")
+            .unwrap();
+        let mut menu = crate::RingState::default();
+        menu.prepare(&cfg, Some(profile.id.clone()), None);
+        assert!(!menu.apply_capture(menu.open_id, "SAMPLE_TEXT"));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
+        let action = &menu.items[0].id;
+        assert_eq!(action, "fix");
+        let (pid, model) = action_route(&cfg, action);
+        let provider = provider_for(&cfg, pid, &model, |_| None).unwrap();
+        let request = build_request(
+            action,
+            "SAMPLE_TEXT",
+            &cfg.language,
+            &cfg.custom_actions,
+            &cfg.builtin_overrides,
+        )
+        .unwrap();
+        let token = CancellationToken::new();
+        let mut partial = |_: &str| {};
+        let (answer, body) = tokio::time::timeout(Duration::from_secs(8), async {
+            tokio::join!(
+                complete(provider.as_ref(), &request, &token, Some(&mut partial)),
+                receive(&listener)
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(answer.unwrap(), "ok");
+        assert!(body.contains("SAMPLE_TEXT"));
+        for marker in ["PRIVATE_APP", "PRIVATE_PROFILE", "profile_marker"] {
+            assert!(!body.contains(marker));
+        }
+    }
+
+    #[tokio::test]
     async fn switching_loopback_servers_never_forwards_old_turns_or_disabled_context() {
         use tokio::net::TcpListener;
         let mut origin = None;
