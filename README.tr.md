@@ -60,6 +60,12 @@ Ayrıca <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Özetle*
 
 ## Bu çatalın ekledikleri
 
+**Akıllı bağlam profilleri · [1.1.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.1.0).** **Ctrl+Alt+Space** ile açılan menüde kod düzenleyicinizde açıklamayı, sohbet uygulamanızda çeviriyi ilk sıraya koyabilirsiniz.
+
+**Ayarlar → Profiller** bölümünde varsayılan olarak kapalı olan **Akıllı bağlam profilleri** seçeneğini açın. Boş bir profil oluşturun veya **Kodlama**, **Yazma** ya da **Mesajlaşma** şablonunu seçin. Şablonlara başlangıçta uygulama atanmaz. Çalışan bir uygulamayı seçin veya program adını girin. En fazla 12 eylemi sürükleyerek ya da **Alt+↑** ve **Alt+↓** ile sıralayın. Kaydettiğiniz değişiklikler menüyü bir sonraki açışınızda uygulanır.
+
+Orbit uygulamayı yerel olarak eşleştirir. Eşleşme yoksa genel menüyü gösterir. Eşleştirme sırasında program adı veya pencere başlığı yapay zekâ sağlayıcısına gönderilmez. Bağlam paylaşımı ayrı bir ayardır. Seçtiğiniz site, program veya klavye kısayolu hemen açılır veya çalıştırılır. [İngilizce kılavuz](https://orbitcompanion.vercel.app/en/guide/#profiles).
+
 **Masaüstünde bir arkadaş.** Ekranın bir köşesinde küçük bir karakter (robot, kedi, kız veya kendi resminiz) durur. Tıkladığınızda, kullandığınız uygulamadan odağı almadan hemen üstünde bir sohbet paneli açılır. Yanıt bitince gülümser, hata olunca üzülür, 5 dakika sonra uyuklar ve günün saatine göre selam verir. Çift tıklama tam sohbet penceresini açar, sürükleyerek taşıyabilir, sağ tıklayarak gizleyebilirsiniz.
 
 <img src="media/readme/companion-moods.png" width="100%" alt="Arkadaş robot ve kız olarak Good morning diye selam veriyor; mutlu, üzgün ve uykulu halleri">
@@ -141,7 +147,7 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 
 ## Sürümler
 
-`main` dalına giren her kod değişikliği kendiliğinden yayımlanır: GitHub Actions testleri çalıştırır, Windows yükleyicisini, taşınabilir ZIP’i ve Linux paketlerini derler, sürümü yükseltir (1.0.12, sonra 1.0.13…), bunu `main` dalına kaydeder ve birleştirilen pull request listesi ile `SHA256SUMS` dosyasını içeren `v<sürüm>` etiketli bir sürüm yayımlar. Yalnızca belge değişiklikleri sürüm oluşturmaz.
+GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.1.0’dan sonra otomatik sürümlerde son sayı artar (1.1.1, 1.1.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
 
 Bu çatal kendini güncellemez. Güncellemek için yeni sürümü eskisinin üzerine kurun veya taşınabilir klasördeki `orbit.exe` dosyasını değiştirin.
 

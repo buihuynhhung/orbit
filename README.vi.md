@@ -66,6 +66,16 @@ Ngoài ra còn <img src="media/readme/icon-summarize.svg" width="18" alt=""> **S
 
 ## Bản fork thêm gì
 
+### Menu riêng cho từng ứng dụng · [1.1.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.1.0)
+
+Cùng bấm **Ctrl+Alt+Space**, bạn có thể đặt **Explain** ở đầu menu khi viết code và **Translate** ở đầu menu khi nhắn tin.
+
+1. Vào **Settings → Profiles**, bật **Smart Context Profiles**. Tính năng này mặc định tắt.
+2. Chọn **New profile** để tạo từ đầu hoặc dùng mẫu **Coding**, **Writing** hay **Messaging**. Mỗi mẫu ban đầu chưa gắn với ứng dụng nào. Chọn ứng dụng đang chạy hoặc nhập tên chương trình.
+3. Chọn tối đa 12 thao tác. Kéo thả hoặc dùng **Alt+↑** và **Alt+↓** để đổi thứ tự. Bấm **Save** để áp dụng từ lần mở menu tiếp theo hoặc **Cancel** để bỏ thay đổi.
+
+Orbit nhận diện ứng dụng ngay trên máy. Nếu không có hồ sơ phù hợp, Orbit dùng menu chung. Việc chọn hồ sơ không gửi tên chương trình hay tiêu đề cửa sổ cho AI. Bạn có thể bật chia sẻ ngữ cảnh riêng. Khi bạn chọn thao tác mở trang web, chạy chương trình hoặc dùng phím tắt, Orbit thực hiện ngay. [Xem hướng dẫn](https://orbitcompanion.vercel.app/huong-dan/#profiles).
+
 ### Nhân vật đồng hành trên màn hình
 
 Một nhân vật nhỏ (robot, mèo, cô gái hoặc ảnh của riêng bạn) ngồi ở góc màn hình. Bấm vào nó, khung chat mở ngay phía trên mà không giành focus của ứng dụng bạn đang dùng. Nó cười khi trả lời xong, buồn khi gặp lỗi, ngủ gật sau 5 phút và chào theo giờ trong ngày. Bấm đúp mở cửa sổ chat đầy đủ, kéo để di chuyển, chuột phải để ẩn.
@@ -167,7 +177,7 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 
 ## Phát hành và phiên bản
 
-Mỗi thay đổi về mã được đưa vào `main` sẽ tự phát hành: GitHub Actions chạy test, build bộ cài Windows, bản portable và các gói Linux, tăng phiên bản (1.0.12, rồi 1.0.13, cứ thế), commit phiên bản mới vào `main` và đăng bản phát hành gắn tag `v<phiên bản>` kèm danh sách pull request đã gộp và file `SHA256SUMS`. Chỉ sửa tài liệu thì không phát hành. Muốn tăng số minor hoặc major, chạy tay workflow **release** trong [tab Actions](../../actions/workflows/release.yml) và chọn phần cần tăng.
+GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Sau 1.1.0, mỗi lần phát hành tự động sẽ tăng số cuối (1.1.1, 1.1.2, …). Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
 
 Orbit Companion không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
 
