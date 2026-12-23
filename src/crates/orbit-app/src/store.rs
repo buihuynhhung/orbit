@@ -4,8 +4,9 @@ use crate::sys::secrets::Secrets;
 use orbit_core::history::{
     delete_entry, parse_history, prune_old, push_entry, HistoryEntry, HISTORY_DAYS, MAX_ENTRIES,
 };
-use orbit_core::settings::{migrate_settings, Settings};
+use orbit_core::settings::{migrate_settings, settings_for_disk, try_migrate_settings, Settings};
 use serde_json::Value;
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 pub struct Store {
@@ -31,20 +32,70 @@ impl Store {
         Store { dir, orbit_dir }
     }
 
-    pub fn load_settings(&self) -> Settings {
-        let file = read_json(&self.dir.join("settings.json"))
-            .or_else(|| read_json(&self.orbit_dir.as_ref()?.join("settings.json")));
-        migrate_settings(&file.unwrap_or(Value::Null))
+    fn settings_document(&self) -> io::Result<Option<Value>> {
+        for dir in std::iter::once(&self.dir).chain(self.orbit_dir.iter()) {
+            match std::fs::read(dir.join("settings.json")) {
+                Ok(bytes) => {
+                    let json = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+                    return Ok(Some(serde_json::from_slice(json)?));
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(None)
     }
 
-    /// Used by the Settings window in Phase 2.
-    #[allow(dead_code)]
-    pub fn save_settings(&self, s: &Settings) -> std::io::Result<()> {
+    pub fn load_settings(&self) -> Settings {
+        self.settings_document()
+            .ok()
+            .flatten()
+            .map(|v| migrate_settings(&v))
+            .unwrap_or_default()
+    }
+
+    pub fn save_settings(&self, s: &Settings) -> io::Result<()> {
+        let previous = self
+            .settings_document()?
+            .unwrap_or_else(|| serde_json::json!({}));
+        if try_migrate_settings(&previous).is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Cannot safely update the existing settings file.",
+            ));
+        }
+        let bytes = serde_json::to_vec_pretty(&settings_for_disk(s, &previous))?;
         std::fs::create_dir_all(&self.dir)?;
-        std::fs::write(
-            self.dir.join("settings.json"),
-            serde_json::to_vec_pretty(s).unwrap(),
-        )
+        let (stage, mut file) = self.stage_settings()?;
+        let result = (|| {
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&stage, self.dir.join("settings.json"))
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&stage);
+        }
+        result
+    }
+
+    // Only settings.json is committed. Never reuse another process's or an
+    // interrupted save's temporary file, even if the process ID is recycled.
+    fn stage_settings(&self) -> io::Result<(PathBuf, std::fs::File)> {
+        for n in 0..128 {
+            let path = self
+                .dir
+                .join(format!(".settings.{}.{n}.tmp", std::process::id()));
+            match std::fs::File::create_new(&path) {
+                Ok(file) => return Ok((path, file)),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "No free settings staging file.",
+        ))
     }
 
     pub fn secrets(&self) -> Secrets {
@@ -166,6 +217,149 @@ impl Store {
                 self.dir.join("update-reminded"),
                 serde_json::json!({"version": version, "at": at}).to_string(),
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod recoverable {
+    use super::*;
+    use serde_json::json;
+    use std::fs;
+
+    struct Temp(Store);
+    impl Temp {
+        fn new() -> Self {
+            static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "orbit-save-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
+            fs::create_dir(&dir).unwrap();
+            Self(Store {
+                dir,
+                orbit_dir: None,
+            })
+        }
+    }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0.dir);
+        }
+    }
+    #[test]
+    fn old_bom_file_keeps_unknown_fields_and_geometry_after_restart() {
+        let tmp = Temp::new();
+        let store = &tmp.0;
+        let path = store.dir.join("settings.json");
+        let old = json!({
+            "language":"French","future":{"flag":[1,true]},
+            "popupWidth":600,"popupHeight":500,"companionX":-80,"companionY":123,
+            "builtinOverrides":{"translate":{"label":"Local","future":42}}
+        });
+        fs::write(&path, format!("\u{feff}{old}")).unwrap();
+        let current = store.load_settings();
+        assert_eq!(current.language, "French");
+        let mut page = serde_json::to_value(&current).unwrap();
+        for k in ["popupWidth", "popupHeight", "companionX", "companionY"] {
+            page.as_object_mut().unwrap().remove(k);
+        }
+        page["autoStart"] = json!(true);
+        let next = orbit_core::settings::validate_settings_with_current(&page, &current).unwrap();
+        store.save_settings(&next).unwrap();
+        let raw: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw["future"], old["future"]);
+        assert_eq!(raw["builtinOverrides"]["translate"]["future"], 42);
+        let restart = Store {
+            dir: store.dir.clone(),
+            orbit_dir: None,
+        }
+        .load_settings();
+        assert_eq!(
+            (
+                restart.popup_width,
+                restart.popup_height,
+                restart.companion_x,
+                restart.companion_y
+            ),
+            (600, 500, -80, 123)
+        );
+        assert!(restart.auto_start);
+    }
+    #[test]
+    fn interruption_leaves_last_commit_and_allows_retry() {
+        let tmp = Temp::new();
+        let old = Settings {
+            language: "French".into(),
+            ..Settings::default()
+        };
+        tmp.0.save_settings(&old).unwrap();
+        let (path, mut stage) = tmp.0.stage_settings().unwrap();
+        stage.write_all(b"{").unwrap();
+        drop(stage);
+        let restart = Store {
+            dir: tmp.0.dir.clone(),
+            orbit_dir: None,
+        };
+        assert_eq!(restart.load_settings(), old);
+        restart.save_settings(&Settings::default()).unwrap();
+        assert_eq!(restart.load_settings(), Settings::default());
+        assert_eq!(fs::read(path).unwrap(), b"{");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn denied_replacement_keeps_old_file_and_removes_failed_stage() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = Temp::new();
+        let path = tmp.0.dir.join("settings.json");
+        let bytes = br#"{"language":"French"}"#;
+        fs::write(&path, bytes).unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        assert!(tmp.0.save_settings(&Settings::default()).is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&tmp.0.dir).unwrap().count(), 1);
+        drop(lock);
+        tmp.0.save_settings(&Settings::default()).unwrap();
+        assert_eq!(tmp.0.load_settings(), Settings::default());
+    }
+
+    #[test]
+    fn legacy_is_read_only_and_unknown_fields_never_come_from_ipc() {
+        let mut tmp = Temp::new();
+        let legacy = tmp.0.dir.join("legacy");
+        fs::create_dir(&legacy).unwrap();
+        let source = legacy.join("settings.json");
+        let bytes = br#"{"language":"French","future":7}"#;
+        fs::write(&source, bytes).unwrap();
+        tmp.0.orbit_dir = Some(legacy);
+        let current = tmp.0.load_settings();
+        let next = orbit_core::settings::validate_settings_with_current(
+            &json!({"theme":"dark","future":99,"injected":true}),
+            &current,
+        )
+        .unwrap();
+        tmp.0.save_settings(&next).unwrap();
+        let saved = read_json(&tmp.0.dir.join("settings.json")).unwrap();
+        assert_eq!(saved["future"], 7);
+        assert_eq!(saved["language"], "French");
+        assert!(saved.get("injected").is_none());
+        assert_eq!(fs::read(source).unwrap(), bytes);
+    }
+
+    #[test]
+    fn invalid_existing_file_is_not_overwritten() {
+        let tmp = Temp::new();
+        let path = tmp.0.dir.join("settings.json");
+        for invalid in ["{", "null", r#"{"provider":"unknown","future":42}"#] {
+            fs::write(&path, invalid).unwrap();
+            assert!(tmp.0.save_settings(&Settings::default()).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
         }
     }
 }

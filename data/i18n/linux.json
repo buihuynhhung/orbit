@@ -55,10 +55,6 @@
   [
    "Asks GitHub for a newer version and downloads it in the background. Sends no data. You choose when to restart",
    "Asks GitHub for a newer version and shows a link to it. Sends no data"
-  ],
-  [
-   "- Orbit checks GitHub for a newer version at startup and daily and downloads it in the background. It sends no data, asks before restarting, and you can turn it off in Settings.",
-   "- Orbit checks GitHub for a newer version at startup and daily and shows a link to it. It sends no data, and you can turn it off in Settings."
   ]
  ],
  "fr": [
@@ -117,10 +113,6 @@
   [
    "Asks GitHub for a newer version and downloads it in the background. Sends no data. You choose when to restart",
    "Demande à GitHub s'il existe une version plus récente et affiche un lien. N'envoie aucune donnée"
-  ],
-  [
-   "- Orbit checks GitHub for a newer version at startup and daily and downloads it in the background. It sends no data, asks before restarting, and you can turn it off in Settings.",
-   "- Orbit vérifie sur GitHub la présence d'une nouvelle version au démarrage puis chaque jour, et affiche un lien. Il n'envoie aucune donnée et vous pouvez le désactiver dans les paramètres."
   ]
  ],
  "es": [
@@ -179,10 +171,6 @@
   [
    "Asks GitHub for a newer version and downloads it in the background. Sends no data. You choose when to restart",
    "Pregunta a GitHub si hay una versión más reciente y muestra un enlace. No envía ningún dato"
-  ],
-  [
-   "- Orbit checks GitHub for a newer version at startup and daily and downloads it in the background. It sends no data, asks before restarting, and you can turn it off in Settings.",
-   "- Orbit consulta GitHub por si hay una versión nueva al iniciar y cada día, y muestra un enlace. No envía datos y puedes desactivarlo en Ajustes."
   ]
  ],
  "de": [
@@ -241,10 +229,6 @@
   [
    "Asks GitHub for a newer version and downloads it in the background. Sends no data. You choose when to restart",
    "Fragt GitHub nach einer neueren Version und zeigt einen Link dazu. Sendet keine Daten"
-  ],
-  [
-   "- Orbit checks GitHub for a newer version at startup and daily and downloads it in the background. It sends no data, asks before restarting, and you can turn it off in Settings.",
-   "- Orbit fragt beim Start und täglich bei GitHub nach einer neueren Version und zeigt einen Link dazu. Es werden keine Daten gesendet; in den Einstellungen lässt es sich ausschalten."
   ]
  ],
  "ar": [
@@ -303,10 +287,6 @@
   [
    "Asks GitHub for a newer version and downloads it in the background. Sends no data. You choose when to restart",
    "يسأل GitHub عن إصدار أحدث ويعرض رابطًا له. لا يرسل أي بيانات"
-  ],
-  [
-   "- Orbit checks GitHub for a newer version at startup and daily and downloads it in the background. It sends no data, asks before restarting, and you can turn it off in Settings.",
-   "- يتحقق أوربت من GitHub عن إصدار أحدث عند البدء ويوميًا ويعرض رابطًا له. لا يرسل أي بيانات ويمكنك إيقافه من الإعدادات."
   ]
  ],
  "fa": [
@@ -365,10 +345,6 @@
   [
    "Asks GitHub for a newer version and downloads it in the background. Sends no data. You choose when to restart",
    "از GitHub نسخه جدیدتر را می‌پرسد و پیوند آن را نشان می‌دهد. هیچ داده‌ای ارسال نمی‌کند"
-  ],
-  [
-   "- Orbit checks GitHub for a newer version at startup and daily and downloads it in the background. It sends no data, asks before restarting, and you can turn it off in Settings.",
-   "- Orbit هنگام شروع و به‌صورت روزانه نسخه جدیدتر را در GitHub بررسی می‌کند و پیوند آن را نشان می‌دهد. هیچ داده‌ای ارسال نمی‌شود و می‌توانید آن را در تنظیمات خاموش کنید."
   ]
  ],
  "tr": [
@@ -427,10 +403,6 @@
   [
    "Asks GitHub for a newer version and downloads it in the background. Sends no data. You choose when to restart",
    "GitHub’da yeni sürüm olup olmadığını kontrol eder ve varsa bağlantısını gösterir. Veri göndermez"
-  ],
-  [
-   "- Orbit checks GitHub for a newer version at startup and daily and downloads it in the background. It sends no data, asks before restarting, and you can turn it off in Settings.",
-   "- Orbit açılışta ve günde bir kez GitHub’da yeni sürüm olup olmadığını kontrol eder ve varsa bağlantısını gösterir. Veri göndermez. Bu özelliği Ayarlar’dan kapatabilirsiniz."
   ]
  ],
  "zh": [
@@ -489,10 +461,6 @@
   [
    "Asks GitHub for a newer version and downloads it in the background. Sends no data. You choose when to restart",
    "向 GitHub 查询新版本并显示链接。不发送任何数据"
-  ],
-  [
-   "- Orbit checks GitHub for a newer version at startup and daily and downloads it in the background. It sends no data, asks before restarting, and you can turn it off in Settings.",
-   "- Orbit 会在启动时和每天检查 GitHub 上是否有新版本，并显示链接。它不发送任何数据，你也可以在设置中关闭此功能。"
   ]
  ]
 }

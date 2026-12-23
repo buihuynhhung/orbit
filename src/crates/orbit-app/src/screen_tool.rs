@@ -196,17 +196,18 @@ async fn finish_tool(shared: Arc<Shared>, id: String, cap: Cap, shot: Option<Sho
         })
         .await
         .unwrap_or(false);
-        let _ = copied;
-        let mut note = "Screenshot copied to the clipboard.".to_string();
-        let save = shared.store.load_settings().save_screenshots;
-        if save {
-            note = match save_png(&shot) {
-                true => "Screenshot copied to the clipboard and saved in Pictures/Orbit.".into(),
-                false => "Screenshot copied to the clipboard, but it could not be saved to Pictures/Orbit.".into(),
-            };
+        let saved = shared
+            .store
+            .load_settings()
+            .save_screenshots
+            .then(|| save_png(&shot));
+        println!("action=screenshot save={}", saved.is_some());
+        let note = screenshot_note(copied, saved);
+        if copied || saved == Some(true) {
+            say(&shared, action, note);
+        } else {
+            fail(&shared, action, note);
         }
-        println!("action=screenshot save={save}");
-        say(&shared, action, &note);
     } else {
         say(&shared, action, "Reading text from the screen...");
         let read = tokio::task::spawn_blocking(move || recognize_text(&png))
@@ -245,3 +246,41 @@ fn save_png(shot: &Shot) -> bool {
 
 #[allow(dead_code)]
 fn _rect_used(_: Rect) {}
+
+fn screenshot_note(copied: bool, saved: Option<bool>) -> &'static str {
+    if !copied {
+        return match saved {
+            None => "Could not copy the screenshot to the clipboard.",
+            Some(true) => {
+                "Screenshot saved in Pictures/Orbit, but it could not be copied to the clipboard."
+            }
+            Some(false) => {
+                "Could not copy the screenshot to the clipboard or save it to Pictures/Orbit."
+            }
+        };
+    }
+    match saved {
+        None => "Screenshot copied to the clipboard.",
+        Some(true) => "Screenshot copied to the clipboard and saved in Pictures/Orbit.",
+        Some(false) => {
+            "Screenshot copied to the clipboard, but it could not be saved to Pictures/Orbit."
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::screenshot_note;
+
+    #[test]
+    fn screenshot_reports_copy_and_save_independently() {
+        for copied in [true, false] {
+            for saved in [None, Some(true), Some(false)] {
+                let note = screenshot_note(copied, saved);
+                assert_eq!(note.starts_with("Screenshot copied"), copied, "{note}");
+                assert_eq!(note.contains("Pictures/Orbit"), saved.is_some(), "{note}");
+                assert_eq!(note.contains("saved in"), saved == Some(true), "{note}");
+            }
+        }
+    }
+}

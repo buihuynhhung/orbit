@@ -5,11 +5,11 @@ use crate::i18n::{tr, UiLang};
 pub fn notice(lang: UiLang) -> (String, String, String) {
     let t = |s: &str| tr(lang, s, &[]);
     let body = [
-        t("Orbit only acts when you press the shortcut and choose an action.") + "\n\n",
-        t("- The selected text is sent to the AI provider you choose in Settings (Anthropic, Google Gemini or OpenAI; with Ollama it stays on this PC). Their own terms and privacy policy apply.") + "\n",
-        t("- To read your selection, Orbit briefly copies it with Ctrl+C and then restores your clipboard. A clipboard manager may record that copy.") + "\n",
-        t("- Orbit keeps no history of your text.") + "\n",
-        t("- Orbit checks GitHub for a newer version at startup and daily and downloads it in the background. It sends no data, asks before restarting, and you can turn it off in Settings.") + "\n",
+        t("Check the destination before sending sensitive information.") + "\n\n",
+        t("- AI actions and chat send content to the selected provider, including Ollama or a custom server. Sharing the app name and window title is optional.") + "\n",
+        t("- Orbit may use Ctrl+C to read selected text. A clipboard manager may keep a copy.") + "\n",
+        t("- Action history is off by default. If enabled, it is stored locally. Orbit does not save chat conversations to disk.") + "\n",
+        t("- Automatic update checks are disabled. Install updates manually.") + "\n",
         t("- Your API key is stored encrypted on this PC and is only sent to the provider.") + "\n\n",
         t("Open Settings from the tray icon to add your API key."),
     ]
@@ -26,13 +26,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn privacy8_first_run_matches_defaults() {
+        assert!(!crate::settings::Settings::default().history);
+        let text = notice(UiLang::En).2;
+        assert!(text.contains("Action history is off by default"));
+        assert!(text.contains("Automatic update checks are disabled"));
+        assert!(text.contains("custom server"));
+    }
+
+    #[test]
     fn english_notice_matches_orbit() {
         let (title, message, detail) = notice(UiLang::En);
         assert_eq!(title, "Welcome to Orbit");
         assert_eq!(message, "How Orbit handles your text");
-        assert!(detail.starts_with("Orbit only acts when you press the shortcut and choose an action.\n\n- The selected text"));
+        assert!(detail.starts_with("Check the destination before sending sensitive information."));
         assert!(detail.ends_with("Open Settings from the tray icon to add your API key."));
         assert_eq!(detail.matches("\n- ").count(), 5);
+    }
+
+    #[test]
+    fn privacy8_all_notice_lines_and_warnings_are_translated() {
+        let english = notice(UiLang::En).2;
+        for lang in [
+            UiLang::Ar,
+            UiLang::Fa,
+            UiLang::Zh,
+            UiLang::Fr,
+            UiLang::De,
+            UiLang::Tr,
+            UiLang::Es,
+        ] {
+            let translated = notice(lang).2;
+            for line in english.lines().filter(|s| !s.is_empty()).chain([
+                "The destination changed. Check the chat header and send again.",
+                "Start a new chat or switch back to the previous destination.",
+            ]) {
+                let value = tr(lang, line, &[]);
+                assert_ne!(value, line, "{lang:?} {line}");
+                assert!(!value.is_empty());
+                if english.contains(line) {
+                    assert!(translated.contains(&value));
+                }
+            }
+        }
     }
 
     #[test]

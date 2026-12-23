@@ -265,7 +265,9 @@
     if (s.kind === "confirm") return "Send your text to " + where(s) + "?";
     return s.kind === "result" ? s.text : s.message;
   }
+  let copyRequest = 0;
   window.orbit.onPopup((s) => {
+    ++copyRequest;
     const card = $("card"), body = $("body");
     kind = s.kind;
     const wasStreamed = streamed;
@@ -350,11 +352,16 @@
   $("card").addEventListener("mouseenter", () => { $("card").classList.add("paused"); window.orbit.popupHover(true); });
   $("card").addEventListener("mouseleave", () => { $("card").classList.remove("paused"); window.orbit.popupHover(false); });
 
-  $("copy").onclick = () => {
-    window.orbit.popupCopy();
-    $("copylabel").textContent = "Copied";
-    $("copyicon").hidden = true;
-    $("doneicon").hidden = false;
+  $("copy").onclick = async () => {
+    const request = ++copyRequest;
+    $("copylabel").textContent = "Copy";
+    $("copyicon").hidden = false;
+    $("doneicon").hidden = true;
+    const ok = await window.orbit.popupCopy();
+    if (request !== copyRequest) return;
+    $("copylabel").textContent = ok ? "Copied" : "Could not copy";
+    $("copyicon").hidden = ok;
+    $("doneicon").hidden = !ok;
   };
   $("more").onclick = () => {
     opened = !opened;

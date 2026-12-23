@@ -1,14 +1,18 @@
 //! Clipboard on X11; Wayland apps share it with X11 through the desktop. Formats are X atoms, so a snapshot keeps every format the copying app offered.
-use crate::xsel::{sel, snapshot as snap, Items};
+use crate::xsel::{sel, snapshot as snap, Items, Version};
 
 /// The format id `text_to_item` uses (X: the UTF8_STRING atom). Kept for the same shape as Windows.
 pub const CF_UNICODETEXT: u32 = 13;
 
-/// Every format on the clipboard as (format id, bytes), for restoring it exactly.
-pub type Snapshot = Vec<(u32, Vec<u8>)>;
+pub struct Snapshot {
+    pub(crate) version: Version,
+    pub(crate) items: Items,
+}
 
-pub fn snapshot() -> Snapshot {
-    sel().map(|s| snap(s, s.clipboard)).unwrap_or_default()
+pub fn snapshot() -> Option<Snapshot> {
+    let s = sel()?;
+    let (version, items) = snap(s, s.clipboard)?;
+    Some(Snapshot { version, items })
 }
 
 /// Orbit offers these formats on the clipboard from now on (until something else is copied).
@@ -23,10 +27,24 @@ pub fn clear() {
     }
 }
 
-pub fn restore(snap: &Snapshot) {
-    if let Some(s) = sel() {
-        s.own(s.clipboard, snap.clone());
+pub(crate) fn unchanged(version: Version) -> bool {
+    sel().is_some_and(|s| s.unchanged(s.clipboard, version))
+}
+
+pub(crate) fn temporary_text(saved: &Snapshot, text: &str) -> Option<Version> {
+    let s = sel()?;
+    let items = text_items(text);
+    if items.is_empty() {
+        return None;
     }
+    s.publish(s.clipboard, items, Some(saved.version))
+}
+
+pub(crate) fn restore(saved: &Snapshot, expected: Version) -> bool {
+    sel().is_some_and(|s| {
+        s.publish(s.clipboard, saved.items.clone(), Some(expected))
+            .is_some()
+    })
 }
 
 pub fn text_to_item(text: &str) -> (u32, Vec<u8>) {
@@ -51,7 +69,8 @@ fn text_items(text: &str) -> Items {
 }
 
 pub fn set_text(text: &str) -> bool {
-    sel().is_some_and(|s| s.own(s.clipboard, text_items(text)))
+    let items = text_items(text);
+    !items.is_empty() && sel().is_some_and(|s| s.own(s.clipboard, items))
 }
 
 pub fn read_text() -> Option<String> {
@@ -60,11 +79,19 @@ pub fn read_text() -> Option<String> {
 }
 
 pub(crate) fn read_text_of(s: &crate::xsel::Sel, selection: u32) -> Option<String> {
-    let timeout = std::time::Duration::from_millis(300);
+    read_text_from(s, |t| {
+        s.read(selection, t, std::time::Duration::from_millis(300))
+    })
+}
+
+pub(crate) fn read_text_from(
+    s: &crate::xsel::Sel,
+    read: impl FnMut(u32) -> Option<Vec<u8>>,
+) -> Option<String> {
     ["UTF8_STRING", "text/plain;charset=utf-8", "STRING"]
         .iter()
         .filter_map(|n| s.atom(n))
-        .find_map(|t| s.read(selection, t, timeout))
+        .find_map(read)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .filter(|t| !t.is_empty())
 }

@@ -157,6 +157,15 @@ fn parse_attachment(input: &Value) -> Option<Attachment> {
 /// A conversation from the window, checked before it goes anywhere: roles alternate starting with the user and ending
 /// with the user, every message has text (or, from the user, a file) and fits the per-message cap. None for anything else.
 pub fn parse_chat(input: &Value) -> Option<Vec<ChatMessage>> {
+    parse_messages(input, Role::User)
+}
+
+/// A completed panel conversation ends in an answer. Importing it never sends a turn.
+pub fn parse_history(input: &Value) -> Option<Vec<ChatMessage>> {
+    parse_messages(input, Role::Assistant)
+}
+
+fn parse_messages(input: &Value, last: Role) -> Option<Vec<ChatMessage>> {
     let arr = input
         .as_array()
         .filter(|a| !a.is_empty() && a.len() <= CHAT_MAX_MESSAGES)?;
@@ -200,7 +209,7 @@ pub fn parse_chat(input: &Value) -> Option<Vec<ChatMessage>> {
             attachments,
         });
     }
-    (out.last()?.role == Role::User).then_some(out)
+    (out.last()?.role == last).then_some(out)
 }
 
 /// What a message costs against the history cap: its words plus any text files. Images and PDFs are not text.
@@ -320,6 +329,14 @@ mod tests {
 
     // 1x1 PNG
     const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    #[test]
+    fn privacy8_completed_history_is_not_a_send_request() {
+        let pair = json!([{"role":"user","content":"one"},{"role":"assistant","content":"two"}]);
+        assert!(parse_chat(&pair).is_none());
+        assert!(parse_history(&pair).is_some());
+        assert!(parse_history(&json!([{"role":"user","content":"one"}])).is_none());
+    }
 
     #[test]
     fn roles_must_alternate_and_end_with_the_user() {

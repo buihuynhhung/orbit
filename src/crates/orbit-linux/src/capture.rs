@@ -62,20 +62,51 @@ impl Capture {
                 false => String::new(), // it owned PRIMARY if anything were selected
             };
         }
-        let saved = clipboard::snapshot();
-        clipboard::clear();
+        let target = front();
+        let Some(s) = sel() else { return String::new() };
+        let Some(saved) = clipboard::snapshot() else {
+            return String::new();
+        };
+        if !clipboard::unchanged(saved.version) || front() != target {
+            return String::new();
+        }
+        // Keep the original selection in place if the application ignores Ctrl+C.
+        let old = clipboard::read_text_from(s, |atom| {
+            saved
+                .items
+                .iter()
+                .find(|(t, _)| *t == atom)
+                .map(|(_, b)| b.clone())
+        });
         keys::send_copy();
         let deadline = Instant::now() + TIMEOUT;
-        let mut out = String::new();
         while Instant::now() < deadline {
-            if let Some(t) = clipboard::read_text() {
-                out = t;
+            std::thread::sleep(POLL);
+            let Some(version) = s.version(s.clipboard) else {
+                break;
+            };
+            if version.generation != saved.version.generation || front() != target {
                 break;
             }
-            std::thread::sleep(POLL);
+            if version.owner == 0 {
+                continue;
+            }
+            if !wayland_app && !same_client(version.owner, target, s.resource_mask()) {
+                if version.owner != saved.version.owner {
+                    break;
+                }
+                continue;
+            }
+            let text = clipboard::read_text();
+            if version.owner != saved.version.owner || (text.is_some() && text != old) {
+                if clipboard::unchanged(version) {
+                    clipboard::restore(&saved, version);
+                    return text.unwrap_or_default();
+                }
+                break;
+            }
         }
-        clipboard::restore(&saved);
-        out
+        String::new()
     }
 
     /// Pastes `text` over the still-selected text in the focused app, then restores the clipboard once the app has it.
@@ -85,13 +116,18 @@ impl Capture {
 
     /// Recheck the destination after the potentially blocking clipboard operations.
     pub fn replace_selection_if(&self, text: &str, current: impl Fn() -> bool) -> bool {
-        let saved = clipboard::snapshot();
+        let Some(saved) = clipboard::snapshot() else {
+            return false;
+        };
         let before = sel().map(|s| s.served()).unwrap_or(0);
         if !current() {
             return false;
         }
-        if !clipboard::set_text(text) || !current() {
-            clipboard::restore(&saved);
+        let Some(version) = clipboard::temporary_text(&saved, text) else {
+            return false;
+        };
+        if !current() || !clipboard::unchanged(version) {
+            clipboard::restore(&saved, version);
             return false;
         }
         keys::send_paste();
@@ -100,7 +136,7 @@ impl Capture {
             std::thread::sleep(Duration::from_millis(10));
         }
         std::thread::sleep(PASTE_SETTLE);
-        clipboard::restore(&saved);
+        clipboard::restore(&saved, version);
         true
     }
 }

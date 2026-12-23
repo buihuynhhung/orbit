@@ -46,88 +46,6 @@ impl App {
         }
     }
 
-    /// Applies what a save changes right away. The other shortcuts are registered by their own features as they arrive.
-    /// Removes one global shortcut.
-    pub(crate) fn unbind_key(&mut self, role: &'static str) {
-        if let Some((_, id)) = self.bound.remove(role) {
-            self.unregister(id);
-        }
-    }
-
-    /// Applies the shortcuts. Returns an error message, or "" on success; the ring shortcut is rolled back if a later one fails.
-    pub(crate) fn apply_settings(&mut self, next: &Settings) -> String {
-        let previous_ring = self.bound.get("ring").map(|(a, _)| a.clone());
-        let err = self.bind_key("ring", &next.shortcut, Target::Ring);
-        if !err.is_empty() {
-            return err;
-        }
-        let rollback = |app: &mut App| {
-            if let Some(p) = previous_ring.clone().filter(|p| *p != next.shortcut) {
-                app.bind_key("ring", &p, Target::Ring);
-            }
-        };
-        if !self
-            .bind_key("speak", &next.speak_shortcut, Target::Speak)
-            .is_empty()
-        {
-            rollback(self);
-            return "The read-aloud shortcut is unavailable (another app may use it).".into();
-        }
-        if !self
-            .bind_key("translate", &next.translate_shortcut, Target::Translate)
-            .is_empty()
-        {
-            return "The translate-and-read shortcut is unavailable (another app may use it)."
-                .into();
-        }
-        if next.voice_commands {
-            if !self
-                .bind_key("voice", &next.voice_shortcut, Target::Voice)
-                .is_empty()
-            {
-                return "The voice shortcut is unavailable (another app may use it).".into();
-            }
-        } else {
-            self.unbind_key("voice");
-        }
-        // Computer control has its own push-to-talk, so the spoken request needs no trigger word. It also needs the microphone feature on.
-        if next.voice_commands && next.agent_control {
-            if !self
-                .bind_key("agent", &next.agent_shortcut, Target::Agent)
-                .is_empty()
-            {
-                return "The computer control shortcut is unavailable (another app may use it)."
-                    .into();
-            }
-        } else {
-            self.unbind_key("agent");
-        }
-        if !self
-            .bind_key("chat", &next.chat_shortcut, Target::Chat)
-            .is_empty()
-        {
-            return "The chat shortcut is unavailable (another app may use it).".into();
-        }
-        if next.companion {
-            if !self
-                .bind_key("companion", &next.companion_shortcut, Target::Companion)
-                .is_empty()
-            {
-                return "The companion shortcut is unavailable (another app may use it).".into();
-            }
-        } else {
-            self.unbind_key("companion");
-        }
-        self.apply_theme(next);
-        self.sync_mouse_hook(next);
-        let _ = self.proxy.send_event(Ev::VoiceEnable(next.voice_commands));
-        // Only an installed build may register itself to start with Windows; a dev build would point at its target folder.
-        if crate::sys::autostart::is_installed_build() {
-            crate::sys::autostart::set(next.auto_start);
-        }
-        String::new()
-    }
-
     fn settings_payload(&self) -> Value {
         let cfg = self.shared.store.load_settings();
         let secrets = self.shared.store.secrets();
@@ -181,19 +99,15 @@ impl App {
                 match validate_settings_with_current(&a[0], &current) {
                     Err(error) => json!({"ok": false, "error": error}),
                     Ok(next) => {
-                        let err = self.apply_settings(&next);
-                        if !err.is_empty() {
-                            json!({"ok": false, "error": err})
-                        } else {
-                            match self.shared.store.save_settings(&next) {
-                                Ok(()) => {
-                                    let _ = self.proxy.send_event(Ev::UpdateCheck(None)); // the Check for updates switch may have just changed
-                                    let _ = self.proxy.send_event(Ev::RefreshUi); // after this reply, so the page is not pulled out from under its own save
-                                    let _ = self.proxy.send_event(Ev::CompanionSync);
-                                    json!({"ok": true})
-                                }
-                                Err(e) => json!({"ok": false, "error": e.to_string()}),
+                        let shared = self.shared.clone();
+                        match self.save(&next, || shared.store.save_settings(&next)) {
+                            Ok(()) => {
+                                let _ = self.proxy.send_event(Ev::UpdateCheck(None));
+                                let _ = self.proxy.send_event(Ev::RefreshUi);
+                                let _ = self.proxy.send_event(Ev::CompanionSync);
+                                json!({"ok": true})
                             }
+                            Err(error) => json!({"ok": false, "error": error}),
                         }
                     }
                 }
@@ -330,4 +244,259 @@ fn provider_name(p: ProviderId) -> String {
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default()
+}
+
+type Bindings = std::collections::HashMap<&'static str, (String, u32)>;
+// The event loop handles one save at a time. Keep old OS registrations live
+// until the new file is committed, including keys that move between roles.
+trait SaveRuntime {
+    fn bindings(&self) -> &Bindings;
+    fn active(&self, id: u32) -> bool;
+    fn register(&mut self, accel: &str, target: Target) -> Option<u32>;
+    fn release(&mut self, id: u32);
+    fn activate(&mut self, bindings: Bindings, targets: std::collections::HashMap<u32, Target>);
+    fn effects(&mut self, next: &Settings);
+
+    fn save(
+        &mut self,
+        next: &Settings,
+        persist: impl FnOnce() -> std::io::Result<()>,
+    ) -> Result<(), String> {
+        let mut plan = vec![
+            (
+                "ring",
+                &next.shortcut,
+                Target::Ring,
+                "That shortcut is unavailable (another app may use it).",
+            ),
+            (
+                "speak",
+                &next.speak_shortcut,
+                Target::Speak,
+                "The read-aloud shortcut is unavailable (another app may use it).",
+            ),
+            (
+                "translate",
+                &next.translate_shortcut,
+                Target::Translate,
+                "The translate-and-read shortcut is unavailable (another app may use it).",
+            ),
+        ];
+        if next.voice_commands {
+            plan.push((
+                "voice",
+                &next.voice_shortcut,
+                Target::Voice,
+                "The voice shortcut is unavailable (another app may use it).",
+            ));
+            if next.agent_control {
+                plan.push((
+                    "agent",
+                    &next.agent_shortcut,
+                    Target::Agent,
+                    "The computer control shortcut is unavailable (another app may use it).",
+                ));
+            }
+        }
+        plan.push((
+            "chat",
+            &next.chat_shortcut,
+            Target::Chat,
+            "The chat shortcut is unavailable (another app may use it).",
+        ));
+        if next.companion {
+            plan.push((
+                "companion",
+                &next.companion_shortcut,
+                Target::Companion,
+                "The companion shortcut is unavailable (another app may use it).",
+            ));
+        }
+        let mut added = Vec::new();
+        let mut bindings = Bindings::new();
+        let mut targets = std::collections::HashMap::new();
+        let result = (|| {
+            for (role, accel, target, error) in plan {
+                let id = crate::keymap::parse(accel).ok_or(error)?.id();
+                if targets.insert(id, target).is_some() {
+                    return Err(error.to_string());
+                }
+                if !self.active(id) {
+                    added.push(self.register(accel, target).ok_or(error)?);
+                } else if !self.bindings().values().any(|(_, old)| *old == id) {
+                    // Never take a temporary popup, tutorial or navigation binding.
+                    return Err(error.to_string());
+                }
+                bindings.insert(role, (accel.clone(), id));
+            }
+            persist().map_err(|e| e.to_string())
+        })();
+        if let Err(error) = result {
+            for id in added {
+                self.release(id);
+            }
+            return Err(error);
+        }
+        let retired: Vec<_> = self
+            .bindings()
+            .values()
+            .map(|(_, id)| *id)
+            .filter(|id| !targets.contains_key(id))
+            .collect();
+        for id in retired {
+            self.release(id);
+        }
+        self.activate(bindings, targets);
+        self.effects(next);
+        Ok(())
+    }
+}
+
+impl SaveRuntime for App {
+    fn bindings(&self) -> &Bindings {
+        &self.bound
+    }
+    fn active(&self, id: u32) -> bool {
+        self.hk.contains_key(&id)
+    }
+    fn register(&mut self, accel: &str, target: Target) -> Option<u32> {
+        self.reg(accel, target)
+    }
+    fn release(&mut self, id: u32) {
+        self.unregister(id);
+    }
+    fn activate(&mut self, bindings: Bindings, targets: std::collections::HashMap<u32, Target>) {
+        self.bound = bindings;
+        self.hk.extend(targets);
+    }
+    fn effects(&mut self, next: &Settings) {
+        if !next.share_context {
+            self.chat_ctx = None;
+            self.companion.ctx = None;
+        }
+        if let Some(c) = self.chat.as_mut() {
+            c.emit("chat-info", &crate::pipeline::chat_info(next));
+        }
+        self.apply_theme(next);
+        self.sync_mouse_hook(next);
+        let _ = self.proxy.send_event(Ev::VoiceEnable(next.voice_commands));
+        // Only an installed build may register itself to start with Windows; a dev build would point at its target folder.
+        if crate::sys::autostart::is_installed_build() {
+            crate::sys::autostart::set(next.auto_start);
+        }
+    }
+}
+
+#[cfg(test)]
+mod recoverable {
+    use super::*;
+    #[derive(Default)]
+    struct Fake {
+        bound: Bindings,
+        active: std::collections::HashMap<u32, Target>,
+        blocked: Option<u32>,
+        effects: Vec<Settings>,
+    }
+    fn id(key: &str) -> u32 {
+        crate::keymap::parse(key).unwrap().id()
+    }
+    impl SaveRuntime for Fake {
+        fn bindings(&self) -> &Bindings {
+            &self.bound
+        }
+        fn active(&self, id: u32) -> bool {
+            self.active.contains_key(&id)
+        }
+        fn register(&mut self, accel: &str, target: Target) -> Option<u32> {
+            let key = id(accel);
+            if Some(key) == self.blocked {
+                return None;
+            }
+            assert!(self.active.insert(key, target).is_none());
+            Some(key)
+        }
+        fn release(&mut self, id: u32) {
+            self.active.remove(&id);
+        }
+        fn activate(
+            &mut self,
+            bindings: Bindings,
+            targets: std::collections::HashMap<u32, Target>,
+        ) {
+            self.bound = bindings;
+            self.active.extend(targets);
+        }
+        fn effects(&mut self, next: &Settings) {
+            self.effects.push(next.clone());
+        }
+    }
+
+    #[test]
+    fn swap_reuses_keys_and_retires_disabled_roles_after_commit() {
+        let mut rt = Fake::default();
+        let mut next = Settings::default();
+        rt.save(&next, || Ok(())).unwrap();
+        std::mem::swap(&mut next.shortcut, &mut next.speak_shortcut);
+        next.companion = false;
+        next.auto_start = true;
+        next.theme = orbit_core::settings::Theme::Dark;
+        rt.blocked = Some(id(&next.shortcut));
+        rt.save(&next, || Ok(())).unwrap();
+        assert_eq!(rt.active[&id(&next.shortcut)], Target::Ring);
+        assert_eq!(rt.active[&id(&next.speak_shortcut)], Target::Speak);
+        assert!(!rt.active.contains_key(&id(&next.companion_shortcut)));
+        assert_eq!(rt.effects.last(), Some(&next));
+    }
+
+    #[test]
+    fn temporary_keys_are_never_reassigned() {
+        let mut rt = Fake::default();
+        rt.save(&Settings::default(), || Ok(())).unwrap();
+        let next = Settings {
+            shortcut: "Control+Alt+Z".into(),
+            ..Settings::default()
+        };
+        rt.active.insert(id(&next.shortcut), Target::TutorialNext);
+        let before = (rt.bound.clone(), rt.active.clone(), rt.effects.clone());
+        assert!(rt.save(&next, || panic!("must not write")).is_err());
+        assert_eq!((rt.bound, rt.active, rt.effects), before);
+    }
+
+    #[test]
+    fn late_collision_keeps_previous_bindings() {
+        let mut rt = Fake::default();
+        rt.save(&Settings::default(), || Ok(())).unwrap();
+        let before = (rt.bound.clone(), rt.active.clone(), rt.effects.clone());
+        let next = Settings {
+            shortcut: "Control+Alt+Z".into(),
+            voice_commands: true,
+            agent_control: true,
+            companion_shortcut: "Alt+Shift+B".into(),
+            ..Settings::default()
+        };
+        rt.blocked = Some(id(&next.companion_shortcut));
+        assert!(rt
+            .save(&next, || panic!("must not write"))
+            .unwrap_err()
+            .contains("companion"));
+        assert_eq!((rt.bound, rt.active, rt.effects), before);
+    }
+
+    #[test]
+    fn write_failure_keeps_bindings_theme_and_autostart() {
+        let mut rt = Fake::default();
+        rt.save(&Settings::default(), || Ok(())).unwrap();
+        let before = (rt.bound.clone(), rt.active.clone(), rt.effects.clone());
+        let next = Settings {
+            shortcut: "Control+Alt+Z".into(),
+            companion: false,
+            auto_start: true,
+            theme: orbit_core::settings::Theme::Dark,
+            ..Settings::default()
+        };
+        assert!(rt
+            .save(&next, || Err(std::io::Error::other("disk full")))
+            .is_err());
+        assert_eq!((rt.bound, rt.active, rt.effects), before);
+    }
 }
