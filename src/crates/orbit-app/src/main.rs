@@ -71,6 +71,7 @@ pub enum Ev {
     Loaded(Win),
     Captured(u64, String),
     ShowPopup(Popup, Option<CancellationToken>),
+    ReviewClosed(u64),
     Partial(String),
     ClosePopup,
     AskText(tokio::sync::oneshot::Sender<String>),
@@ -126,6 +127,7 @@ pub enum Ev {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Nav {
+    Preview,
     Up,
     Down,
     Enter,
@@ -274,6 +276,8 @@ impl RingState {
 }
 
 struct CardState {
+    review: Option<pipeline::ReviewHandle>,
+    confirmation_id: u64,
     kind: &'static str,
     last_text: String,
     following: bool,
@@ -306,6 +310,8 @@ struct Grab {
 impl Default for CardState {
     fn default() -> Self {
         CardState {
+            confirmation_id: 0,
+            review: None,
             kind: "loading",
             last_text: String::new(),
             following: false,
@@ -378,7 +384,7 @@ struct App {
     tray_companion: tray_icon::menu::MenuItem,
     companion: companion_win::CompanionState,
     /// Fork: the app in front when the chat was opened, told to the model with each message.
-    chat_ctx: Option<String>,
+    chat_ctx: Option<orbit_core::context::WindowContext>,
     chat_origin: Option<String>,
     rs: RingState,
     cs: CardState,
@@ -388,10 +394,23 @@ struct App {
     proxy: tao::event_loop::EventLoopProxy<Ev>,
 }
 
-/// Fork: one line on the app and window in front, or None (nothing in front, or Orbit itself).
-pub(crate) fn context_now() -> Option<String> {
-    let app = sys::input::foreground().map(|(a, _)| a).unwrap_or_default();
-    orbit_core::context::note(&app, &sys::input::foreground_title())
+/// Check the same window on both sides of the title read.
+pub(crate) fn context_now(
+    cfg: &orbit_core::settings::Settings,
+    hwnd: isize,
+) -> Option<orbit_core::context::WindowContext> {
+    if !cfg.share_context {
+        return None;
+    }
+    let app = profile_lookup::verified_program(hwnd)?;
+    if cfg.excludes(&app) {
+        return None;
+    }
+    let title = sys::input::foreground_title();
+    if profile_lookup::verified_program(hwnd)? != app {
+        return None;
+    }
+    orbit_core::context::WindowContext::new(&app, &title)
 }
 
 /// Linux (#119): a default shortcut the desktop already uses (Ubuntu opens a terminal with Ctrl+Alt+T) moves to its
@@ -493,7 +512,7 @@ impl App {
             Some(EscOwner::Agent) => self.agent_escape(),
             Some(EscOwner::AgentConfirm) => self.agent_resolve(false),
             Some(EscOwner::Popup) => {
-                if self.cs.editing {
+                if self.cs.editing && self.cs.kind != "review" {
                     self.end_edit(true);
                 } else {
                     self.dismiss();
@@ -855,7 +874,7 @@ impl App {
                 if let Some(i) = idx.filter(|&i| i < self.rs.items.len()) {
                     sys::wheel::disarm_click();
                     self.rs.touched = true;
-                    self.pick(i, sub);
+                    self.pick(i, sub, v["a"][2].as_bool() == Some(true));
                 }
             }
             "ring-dismiss" => self.ring_hide(),
@@ -1040,6 +1059,7 @@ impl App {
                     self.badge_pick.clone(),
                     Some(rx),
                     false,
+                    v["a"][0].as_bool() == Some(true),
                 ));
             }
             "badge-hover" => {
@@ -1063,6 +1083,7 @@ impl App {
             ("Down".into(), Nav::Down),
             ("Right".into(), Nav::Down),
             ("Enter".into(), Nav::Enter),
+            ("Control+Enter".into(), Nav::Preview),
         ];
         keys.extend((0..n).map(|i| ((i + 1).to_string(), Nav::Digit(i))));
         for (k, nav) in keys {
@@ -1091,10 +1112,10 @@ impl App {
                     step(&counts, (self.rs.index, self.rs.sub), n == Nav::Down);
                 self.ring_send(false);
             }
-            Nav::Enter => self.pick(self.rs.index, self.rs.sub),
+            Nav::Enter | Nav::Preview => self.pick(self.rs.index, self.rs.sub, n == Nav::Preview),
             Nav::Digit(i) => {
                 self.rs.touched = true;
-                self.pick(i, None);
+                self.pick(i, None, false);
             }
         }
     }
@@ -1116,7 +1137,7 @@ impl App {
     }
 
     /// Runs action `i`, or its sub-option `sub` when one is given (#133).
-    fn pick(&mut self, i: usize, sub: Option<usize>) {
+    fn pick(&mut self, i: usize, sub: Option<usize>, manual: bool) {
         let Some(top) = self.rs.items.get(i) else {
             return;
         };
@@ -1126,7 +1147,7 @@ impl App {
         let shared = self.shared.clone();
         let from_screen = std::mem::take(&mut self.rs.from_screen);
         self.rt
-            .spawn(pipeline::run_pick(shared, a.id, cap, from_screen));
+            .spawn(pipeline::run_pick(shared, a.id, cap, from_screen, manual));
     }
 
     // ---- result card ---------------------------------------------------------------------------
@@ -1199,9 +1220,25 @@ impl App {
     fn show_popup(
         &mut self,
         target: &EventLoopWindowTarget<Ev>,
-        popup: Popup,
+        mut popup: Popup,
         cancel: Option<CancellationToken>,
     ) {
+        if let Popup::Confirm { id, .. } = &popup {
+            if !self.shared.confirming(*id) {
+                return;
+            }
+            self.cs.confirmation_id = *id;
+        }
+        if matches!(popup, Popup::Review { .. })
+            && cancel.as_ref().is_none_or(CancellationToken::is_cancelled)
+        {
+            return;
+        }
+        if self.cs.kind == "confirm" && popup.kind() != "confirm" {
+            self.shared
+                .answer_destination(self.cs.confirmation_id, false);
+        }
+        self.cs.review = None;
         self.end_edit(false);
         if let Some(c) = cancel {
             self.cs.cancel = Some(c);
@@ -1215,13 +1252,13 @@ impl App {
         self.cs.expanded = false;
         self.ensure_card(target);
         let cfg = self.shared.store.load_settings();
-        let seconds = if kind == "loading" || kind == "confirm" {
+        let seconds = if matches!(kind, "loading" | "confirm" | "review") {
             0
         } else {
             cfg.popup_auto_close_seconds as u32
         };
         self.cs.close_seconds = seconds;
-        let mut payload = popup.json();
+        let mut payload = popup.take_json();
         payload["autoCloseSeconds"] = json!(seconds);
         payload["fixedHeight"] = json!(FIXED_H - 2.0 * M);
         payload["fontSize"] = json!(cfg.popup_font_size);
@@ -1233,6 +1270,9 @@ impl App {
                 f64::from(cfg.popup_height) + 2.0 * M,
             )
         });
+        if kind == "review" {
+            self.cs.user_size = None;
+        }
         payload["userSized"] = json!(self.cs.user_size.is_some());
         let visible = self.card.as_ref().is_some_and(|c| c.visible);
         if let Some(c) = self.card.as_mut() {
@@ -1241,7 +1281,7 @@ impl App {
         if kind == "loading" || !visible {
             self.cs.pinned = false; // a new request starts following again; its result keeps what streaming decided
         }
-        self.cs.following = cfg.popup_follow_pointer && !self.cs.pinned;
+        self.cs.following = kind != "review" && cfg.popup_follow_pointer && !self.cs.pinned;
         if !visible {
             self.cs.moved = None; // a dragged card goes back to opening at the pointer
             self.cs.anchor = screen::cursor();
@@ -1267,6 +1307,9 @@ impl App {
             can_replace,
             kind == "confirm",
         );
+        if let Popup::Review { handle, .. } = popup {
+            self.cs.review = Some(handle);
+        }
         self.update_ticking();
     }
 
@@ -1285,7 +1328,7 @@ impl App {
         if settings {
             want.push(("Control+Alt+S", PopupKey::Settings));
         }
-        if copy {
+        if copy || self.cs.kind == "review" {
             want.push(("Control+Alt+F", PopupKey::Follow));
         }
         want.push(("Control+Alt+D", PopupKey::Dismiss));
@@ -1330,7 +1373,9 @@ impl App {
             }
             PopupKey::Follow => self.start_edit(),
             PopupKey::Dismiss => self.dismiss(),
-            PopupKey::Send => self.shared.answer_destination(true),
+            PopupKey::Send => self
+                .shared
+                .answer_destination(self.cs.confirmation_id, true),
             PopupKey::Settings => {
                 self.close_popup();
                 let _ = self.proxy.send_event(Ev::OpenSettings);
@@ -1339,14 +1384,26 @@ impl App {
     }
 
     fn dismiss(&mut self) {
+        // Dropping the unanswered channel stops review. Keep the turn token live
+        // until Companion has handled its stopped event and restored the draft.
+        if self.cs.review.is_some() {
+            return self.close_popup();
+        }
         if let Some(c) = &self.cs.cancel {
             c.cancel();
         }
         self.close_popup();
     }
 
-    fn close_popup(&mut self) {
-        self.shared.answer_destination(false); // closing the asking card is a No
+    pub(crate) fn close_popup(&mut self) {
+        self.cs.review = None;
+        if self.cs.kind == "review" {
+            if let Some(c) = self.card.as_mut() {
+                c.emit("review-clear", &Value::Null);
+            }
+        }
+        self.shared
+            .answer_destination(self.cs.confirmation_id, false);
         self.end_edit(false);
         self.clear_auto_close();
         self.unbind_popup_keys();
@@ -1358,10 +1415,10 @@ impl App {
         self.update_ticking();
     }
 
-    // The only time the card takes the keyboard: it turns focusable just for the follow-up input. Copy, Replace and Esc stay global
+    // Explicit keyboard access to follow-up or review. Copy, Replace and Esc stay global
     // shortcuts, so they work while typing. The countdown and the pointer-follow stop, or the box would vanish or dodge mid-sentence.
     fn start_edit(&mut self) {
-        if self.cs.editing || self.cs.kind != "result" || self.card.is_none() {
+        if self.cs.editing || !matches!(self.cs.kind, "result" | "review") || self.card.is_none() {
             return;
         }
         self.cs.editing = true;
@@ -1555,16 +1612,30 @@ impl App {
         let ch = msg["ch"].as_str().unwrap_or("");
         let a = &msg["a"][0];
         match ch {
+            "popup-review" if self.cs.kind == "review" => {
+                let Some(review) = self.cs.review.as_ref() else {
+                    return;
+                };
+                let Some(send) = review.decide(&msg["a"]) else {
+                    return;
+                };
+                let answer = self.cs.review.take().unwrap().answer;
+                self.close_popup();
+                let _ = answer.send(send);
+            }
             "popup-ask" => self.start_edit(),
             "popup-followup" => {
                 if let Some(q) = a
                     .as_str()
-                    .filter(|q| self.cs.editing && !q.trim().is_empty())
+                    .filter(|q| self.cs.kind == "result" && self.cs.editing && !q.trim().is_empty())
                 {
                     self.end_edit(false);
                     let shared = self.shared.clone();
-                    self.rt
-                        .spawn(pipeline::run_follow_up(shared, q.to_string()));
+                    self.rt.spawn(pipeline::run_follow_up(
+                        shared,
+                        q.to_string(),
+                        msg["a"][1].as_bool() == Some(true),
+                    ));
                 }
             }
             "popup-copy" => {
@@ -1583,7 +1654,12 @@ impl App {
                     c.cancel();
                 }
             }
-            "popup-send" => self.shared.answer_destination(true),
+            "popup-send"
+                if self.cs.kind == "confirm" && a.as_u64() == Some(self.cs.confirmation_id) =>
+            {
+                self.shared
+                    .answer_destination(self.cs.confirmation_id, true)
+            }
             "popup-expand" => {
                 if let Some(open) = a.as_bool() {
                     self.cs.expanded = open; // the page re-measures right after and sends popup-size
@@ -1721,14 +1797,11 @@ impl App {
         }
         // Read before the chat takes the foreground: this is the app the user was in. Read fresh on every open, so a chat
         // opened over Orbit itself or the desktop never carries the app from an earlier open.
-        let share = self.shared.store.load_settings().share_context;
-        self.chat_ctx = if share { context_now() } else { None };
+        let cfg = self.shared.store.load_settings();
+        self.chat_ctx = context_now(&cfg, sys::keys::grab_foreground());
         let Some(c) = self.chat.as_mut() else { return };
         c.show();
-        c.emit(
-            "chat-info",
-            &pipeline::chat_info(&self.shared.store.load_settings()),
-        );
+        c.emit("chat-info", &pipeline::chat_info(&cfg));
         c.emit("chat-focus", &Value::Null);
     }
 
@@ -1779,11 +1852,16 @@ impl App {
                         self.rt.spawn(pipeline::run_chat(
                             shared,
                             id,
-                            messages,
-                            ctx,
+                            pipeline::ChatDraft {
+                                messages,
+                                context: ctx,
+                                window_program: None,
+                                window_permission: None,
+                            },
                             info,
                             pipeline::ChatTo::Window,
                             self.shared.begin_chat(pipeline::ChatTo::Window),
+                            a[3].as_bool() == Some(true),
                         ));
                     }
                 }
@@ -2384,7 +2462,13 @@ fn main() {
                 event: tao::event::WindowEvent::CloseRequested,
                 ..
             } => {
-                if app.settings.as_ref().is_some_and(|s| s.id() == window_id) {
+                if app
+                    .card
+                    .as_ref()
+                    .is_some_and(|c| c.window.id() == window_id)
+                {
+                    app.dismiss();
+                } else if app.settings.as_ref().is_some_and(|s| s.id() == window_id) {
                     app.settings = None; // closing Settings destroys it; the app stays in the tray
                 } else if app.chat.as_ref().is_some_and(|c| c.id() == window_id) {
                     app.hide_chat();
@@ -2676,6 +2760,11 @@ fn main() {
             Ev::SelectionCandidate(x, y, text_cur) => app.on_selection_candidate(x, y, text_cur),
             Ev::ShowBadge(gen, x, y, text) => app.show_badge(target, gen, x, y, text),
             Ev::ShowPopup(p, cancel) => app.show_popup(target, p, cancel),
+            Ev::ReviewClosed(id) => {
+                if app.cs.review.as_ref().is_some_and(|review| review.id == id) {
+                    app.close_popup();
+                }
+            }
             Ev::Partial(t) => {
                 if app.cs.kind == "loading" {
                     if let Some(c) = app.card.as_mut() {

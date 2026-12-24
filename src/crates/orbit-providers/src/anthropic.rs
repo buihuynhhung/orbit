@@ -29,7 +29,7 @@ impl Anthropic {
             api_key,
             model: model.into(),
             url: url.into(),
-            client: reqwest::Client::new(),
+            client: crate::provider_client(),
         }
     }
 

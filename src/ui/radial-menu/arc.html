@@ -136,7 +136,7 @@
       lastPtr = { x: e.clientX, y: e.clientY };
       if (i !== shown || subs.on >= 0) { select(i); subs.select(-1); window.orbit.ringHover(i); }
     });
-    el.addEventListener("click", (e) => { e.stopPropagation(); if (e.button === 0) window.orbit.ringPick(i); });
+    el.addEventListener("click", (e) => { e.stopPropagation(); if (e.button === 0) window.orbit.ringPick(i, null, e.ctrlKey); });
   }
   document.addEventListener("click", (e) => { if (e.button === 0) window.orbit.ringDismiss(); });
   document.addEventListener("contextmenu", (e) => e.preventDefault());

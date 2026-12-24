@@ -267,7 +267,7 @@ mod tests {
             let t = table(l);
             // The update sentence has no translation in these four; only Linux words it (linux.json).
             let linux = cfg!(target_os = "linux") as usize;
-            assert_eq!(t.exact.len(), 463 + linux, "{:?}", l);
+            assert_eq!(t.exact.len(), 499 + linux, "{:?}", l);
             assert_eq!(t.patterns.len(), 39, "{:?}", l);
         }
     }
@@ -276,7 +276,7 @@ mod tests {
     fn persian_table_covers_all_base_keys_and_extras() {
         let ar = table(UiLang::Ar);
         let fa = table(UiLang::Fa);
-        assert_eq!(fa.exact.len(), 483);
+        assert_eq!(fa.exact.len(), 519);
         assert_eq!(fa.patterns.len(), 39);
         for key in ar.exact.keys() {
             assert!(fa.exact.contains_key(key), "missing base key in fa: {key}");
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(resolve_ui_lang("zh", "en-US"), lang);
         assert!(!lang.is_rtl());
         assert!(UI_LANGS.contains(&(lang.code(), "简体中文")));
-        assert_eq!(table(lang).exact.len(), 483);
+        assert_eq!(table(lang).exact.len(), 519);
         for key in table(UiLang::Fa).exact.keys() {
             assert!(table(lang).exact.contains_key(key), "missing zh key: {key}");
         }
@@ -339,6 +339,43 @@ mod tests {
         ] {
             for key in [
                 "Profiles",
+                "Privacy",
+                "Request preview",
+                "Standard",
+                "Remote requests only",
+                "Always preview",
+                "Required",
+                "Optional",
+                "Uncheck items to omit them from this request.",
+                "Original text",
+                "Application",
+                "Window title",
+                "Previous result",
+                "User",
+                "Assistant",
+                "Attachments",
+                "Accessibility text",
+                "Screen image",
+                "Window image",
+                "File",
+                "Action",
+                "Ctrl+Alt+F to inspect · Esc cancels · Send once",
+                "Press Ctrl+Enter to preview an action, follow-up or message before sending.",
+                "Excluded applications",
+                "Block automatic window images, accessibility text, app names and titles. Selected text and explicit display sharing remain available.",
+                "Blocked",
+                "Capture the entire display?",
+                "The picture may include excluded applications. Hide sensitive windows before continuing.",
+                "This application is already excluded.",
+                "Approved destinations",
+                "Refresh",
+                "Revoke all",
+                "No approved destinations.",
+                "Revoke all destination approvals?",
+                "Local",
+                "Remote",
+                "Revoke",
+                "Could not update destinations. Try again.",
                 "Smart Context Profiles",
                 "Start from a template",
                 "Coding",

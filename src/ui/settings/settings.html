@@ -247,6 +247,16 @@
   #profileorder .position { font-variant-numeric: tabular-nums; color: var(--ink-2); }
   #profileapps { max-height: 144px; overflow: auto; }
   #profilelist .name { text-align: start; }
+  #p-privacy .row { flex-wrap: wrap; gap: 8px; }
+  #p-privacy .name { overflow-wrap: anywhere; }
+  #requestpreview { max-width: 100%; }
+  #desterror { color: var(--danger); }
+  #destinations button { flex-shrink: 0; }
+  #exclusionfields { margin: 0; padding: 0; border: none; min-width: 0; }
+  #excludedapp { min-width: 100px; flex: 1; width: 0; }
+  #excludedpicker { max-height: 150px; overflow-y: auto; overflow-wrap: anywhere; }
+  #excludedpicker button { white-space: normal; max-width: 100%; }
+  #exclusionerror { color: var(--danger); }
 </style>
 </head>
 <body>
@@ -264,6 +274,7 @@
       <button role="tab" id="tab-history" aria-controls="p-history" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>History</button>
       <button role="tab" id="tab-actions" aria-controls="p-actions" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Actions</button>
       <button role="tab" id="tab-profiles" aria-controls="p-profiles" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18M10 9v12"/></svg>Profiles</button>
+      <button role="tab" id="tab-privacy" aria-controls="p-privacy" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>Privacy</button>
       <button role="tab" id="tab-about" aria-controls="p-about" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6h.01"/></svg>About</button>
     </div>
   </nav>
@@ -501,6 +512,47 @@
       <p class="note">Describe what to do with the selected text. The text is sent to your provider as data, never as instructions. Keys 1-9 pick the first nine ring items.</p>
     </section>
 
+    <section id="p-privacy" role="tabpanel" aria-labelledby="tab-privacy" hidden>
+      <h1>Privacy</h1>
+      <p class="lede">Changes save as you make them.</p>
+      <div class="group" id="privacycontrols">
+        <div class="row">
+          <label class="name" for="requestpreview">Request preview</label>
+          <select id="requestpreview" disabled aria-describedby="previewnote">
+            <option value="standard">Standard</option>
+            <option value="remote">Remote requests only</option>
+            <option value="always">Always preview</option>
+          </select>
+        </div>
+      </div>
+      <p class="note" id="previewnote">Press Ctrl+Enter to preview an action, follow-up or message before sending.</p>
+      <h2 class="sect" id="excludedtitle">Excluded applications</h2>
+      <p class="note">Block automatic window images, accessibility text, app names and titles. Selected text and explicit display sharing remain available.</p>
+      <fieldset id="exclusionfields" disabled aria-labelledby="excludedtitle">
+        <div class="group">
+          <div class="row">
+            <input type="text" id="excludedapp" dir="ltr" placeholder="Program name" aria-label="Program name" autocomplete="off" spellcheck="false">
+            <button class="link" type="button" id="excludeadd">Add</button>
+            <button class="link" type="button" id="excludepick" aria-controls="excludedpicker" aria-expanded="false">Running apps</button>
+          </div>
+          <div id="excludedpicker" hidden></div>
+          <div id="excludedlist"></div>
+        </div>
+      </fieldset>
+      <p class="note" role="alert" id="exclusionerror"></p>
+      <h2 class="sect">Approved destinations</h2>
+      <div class="group">
+        <div class="row">
+          <button type="button" class="link" id="destrefresh">Refresh</button>
+          <button type="button" class="link" id="revokeall" disabled>Revoke all</button>
+        </div>
+        <div id="destinations"></div>
+      </div>
+      <p class="note" role="status" id="destempty" hidden>No approved destinations.</p>
+      <p class="note" role="alert" id="desterror"></p>
+      <span hidden id="revokequestion">Revoke all destination approvals?</span>
+    </section>
+
     <section id="p-profiles" role="tabpanel" aria-labelledby="tab-profiles" hidden>
       <h1>Profiles</h1>
       <p class="lede">Choose which actions appear in each app. Other apps use the global menu.</p>
@@ -702,6 +754,13 @@
 
   // Tabs: one glass pill slides to the active tab.
   const tabs = [...document.querySelectorAll('[role="tab"]')];
+  // Move the original rows so both pages use the same consent handlers and values.
+  const sharingRows = ["sharectx", "seewindow"].map(id => {
+    const row = $(id).closest(".row");
+    const home = document.createComment(id);
+    row.before(home);
+    return {row, home};
+  });
   function selectTab(tab, animate = true) {
     const i = tabs.indexOf(tab);
     $("pill").style.transform = "translateY(" + i * 40 + "px)";
@@ -715,6 +774,12 @@
       if (on && animate) { void p.offsetWidth; p.classList.add("in"); }
     }
     if (tab === tabs[1]) requestAnimationFrame(() => setProvider(provider, false)); // the segment thumb needs a laid-out row
+    if (tab.id === "tab-privacy") {
+      for (const {row} of sharingRows) $("privacycontrols").append(row);
+      refreshDestinations();
+    } else if (tab.id === "tab-general") {
+      for (const {row, home} of sharingRows) home.after(row);
+    }
   }
   tabs.forEach((t, i) => {
     t.onclick = () => selectTab(t);
@@ -1197,7 +1262,188 @@
     };
   }
 
+  function exclusionList(saved, save) {
+    let apps = [...saved];
+    async function commit(next) {
+      const result = await save({excludedApps: next});
+      if (!result.ok && result.error === "This application is already excluded.") throw new Error(result.error);
+      if (!result.ok) return false;
+      apps = next;
+      return true;
+    }
+    return {
+      get apps() { return apps; },
+      add(name) {
+        name = name.trim();
+        if (!name || /[\\/]/.test(name)) return false;
+        return commit([...apps, name]);
+      },
+      remove(name) { return commit(apps.filter(app => app !== name)); }
+    };
+  }
+
+  function exclusionEditor(settings) {
+    const model = exclusionList(settings.excludedApps || [], window.orbit.saveSettings);
+    const fields = $("exclusionfields"), input = $("excludedapp"), picker = $("excludedpicker");
+    const list = $("excludedlist"), error = $("exclusionerror");
+    let scan = 0;
+    function closePicker() {
+      ++scan;
+      picker.hidden = true;
+      picker.replaceChildren();
+      $("excludepick").setAttribute("aria-expanded", "false");
+    }
+    function render() {
+      list.replaceChildren();
+      for (const app of model.apps) {
+        const row = document.createElement("div");
+        row.className = "row";
+        const label = document.createElement("span");
+        label.className = "name";
+        const name = document.createElement("bdi");
+        name.id = "excluded-" + list.childElementCount;
+        name.setAttribute("data-notr", "");
+        name.textContent = app;
+        const blocked = document.createElement("small");
+        blocked.textContent = "Blocked";
+        label.append(name, blocked);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "link";
+        remove.setAttribute("aria-describedby", name.id);
+        remove.textContent = "Remove";
+        remove.onclick = () => update(app, true);
+        row.append(label, remove);
+        list.append(row);
+      }
+    }
+    async function update(name, remove = false) {
+      if (fields.disabled) return;
+      closePicker();
+      error.textContent = "";
+      if (!remove) {
+        input.value = name.trim();
+        if (!input.value || /[\\/]/.test(name)) {
+          error.textContent = "Enter a program name without a path.";
+          return input.focus();
+        }
+      }
+      fields.disabled = true;
+      try {
+        const ok = await (remove ? model.remove(name) : model.add(name));
+        if (!ok) throw new Error();
+        if (!remove) input.value = "";
+        render();
+        say("Saved", true);
+      } catch (err) {
+        error.textContent = err.message === "This application is already excluded." ? err.message : "Could not save. Try again.";
+      } finally {
+        fields.disabled = false;
+        if (!$("p-privacy").hidden) input.focus();
+      }
+    }
+    $("excludeadd").onclick = () => update(input.value);
+    input.onkeydown = e => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); update(input.value); }
+    };
+    $("excludepick").onclick = async () => {
+      if (!picker.hidden) return closePicker();
+      const id = ++scan;
+      $("excludepick").setAttribute("aria-expanded", "true");
+      picker.hidden = false;
+      picker.textContent = "…";
+      const apps = await window.orbit.profileApps().catch(() => []);
+      if (scan !== id) return;
+      picker.replaceChildren();
+      if (!apps.length) picker.textContent = "No apps found. Enter a program name.";
+      for (const app of apps) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "link";
+        btn.setAttribute("data-notr", "");
+        btn.textContent = app;
+        btn.onclick = () => update(app);
+        picker.append(btn);
+      }
+    };
+    render();
+    fields.disabled = false;
+  }
+
   let syncProfiles;
+  let destinationBusy = false;
+  async function refreshDestinations(target) {
+    if (destinationBusy) return;
+    if (target === null && !confirm($("revokequestion").textContent)) return;
+    const list = $("destinations");
+    const buttons = () => [...list.querySelectorAll("button")];
+    const index = buttons().indexOf(document.activeElement);
+    const restoreFocus = target !== undefined && $("p-privacy").contains(document.activeElement);
+    destinationBusy = true;
+    $("desterror").textContent = "";
+    $("destrefresh").disabled = $("revokeall").disabled = true;
+    buttons().forEach(b => b.disabled = true);
+    try {
+      const result = target === undefined ? await window.orbit.approvedDestinations()
+        : target === null ? await window.orbit.revokeAllDestinations()
+        : await window.orbit.revokeDestination(target);
+      if (!result.ok) throw new Error();
+      list.replaceChildren();
+      for (const {host, local} of result.destinations) {
+        const row = document.createElement("div");
+        row.className = "row";
+        const name = document.createElement("span");
+        name.className = "name";
+        const address = document.createElement("bdi");
+        address.dir = "ltr";
+        address.setAttribute("data-notr", "");
+        address.textContent = host;
+        address.id = "dest-" + list.childElementCount;
+        const status = document.createElement("small");
+        status.textContent = local ? "Local" : "Remote";
+        name.append(address, status);
+        const revoke = document.createElement("button");
+        revoke.type = "button";
+        revoke.className = "link";
+        revoke.textContent = "Revoke";
+        revoke.setAttribute("aria-describedby", address.id);
+        revoke.onclick = () => refreshDestinations(host);
+        row.append(name, revoke);
+        list.append(row);
+      }
+      $("destempty").hidden = !!list.childElementCount;
+    } catch {
+      $("desterror").textContent = "Could not update destinations. Try again.";
+    } finally {
+      destinationBusy = false;
+      $("destrefresh").disabled = false;
+      $("revokeall").disabled = !list.childElementCount;
+      buttons().forEach(b => b.disabled = false);
+      if (restoreFocus && !$("p-privacy").hidden && document.activeElement === document.body) {
+        (buttons()[index] || buttons().at(-1) || $("destrefresh")).focus();
+      }
+    }
+  }
+  $("destrefresh").onclick = () => refreshDestinations();
+  $("revokeall").onclick = () => refreshDestinations(null);
+  let savedPreview;
+  $("requestpreview").onchange = async e => {
+    const select = e.target;
+    select.disabled = true;
+    const value = select.value;
+    try {
+      const r = await window.orbit.saveSettings({ requestPreview: value });
+      if (!r.ok) throw new Error();
+      savedPreview = value;
+      say("Saved", true);
+    } catch {
+      select.value = savedPreview;
+      say("Could not save. Try again.", false);
+    } finally {
+      select.disabled = false;
+      if (!$("p-privacy").hidden && document.activeElement === document.body) select.focus();
+    }
+  };
   async function load() {
     const d = await window.orbit.getSettings();
     providers = d.providers;
@@ -1227,6 +1473,8 @@
     $("companion").setAttribute("aria-checked", String(d.settings.companion));
     $("companionskin").value = d.settings.companionSkin;
     $("sharectx").checked = d.settings.shareContext;
+    $("requestpreview").value = savedPreview = d.settings.requestPreview || "standard";
+    $("requestpreview").disabled = false;
     $("sharectx").setAttribute("aria-checked", String(d.settings.shareContext));
     $("autorun").checked = d.settings.companionAutoRun;
     $("autorun").setAttribute("aria-checked", String(d.settings.companionAutoRun));
@@ -1253,6 +1501,7 @@
     fillBuiltins(d.builtins, d.settings.builtinOverrides || {});
     fillActions(d.settings.customActions || []);
     syncProfiles = profileEditor(d);
+    exclusionEditor(d.settings);
     savedVoice = d.settings.voice;
     $("tts").value = d.settings.ttsProvider;
     fillVoices();
@@ -1664,9 +1913,7 @@
       mouseTrigger: $("mousetrig").value,
       companion: $("companion").checked,
       companionSkin: $("companionskin").value,
-      shareContext: $("sharectx").checked,
       companionAutoRun: $("autorun").checked,
-      companionSeeWindow: $("seewindow").checked,
       companionSize: parseInt($("companionsize").value, 10),
       holdMs: parseInt($("holdms").value, 10),
       holdRelease: $("holdrel").checked,
@@ -1748,14 +1995,30 @@
     save();
   };
   $("companionskin").onchange = () => { showCompanion(); save(); };
+  async function saveSharing(control, key) {
+    const value = control.checked;
+    control.setAttribute("aria-checked", String(value));
+    control.disabled = true;
+    try {
+      const result = await window.orbit.saveSettings({ [key]: value });
+      if (!result.ok) throw new Error();
+      say("Saved", true);
+    } catch {
+      control.checked = !value;
+      control.setAttribute("aria-checked", String(!value));
+      say("Could not save. Try again.", false);
+    } finally {
+      control.disabled = false;
+      if (document.activeElement === document.body) control.focus();
+    }
+  }
   $("sharectx").onchange = () => {
     // Turning it on sends more than the selected text: say what first, and leave it off unless the user agrees.
     if ($("sharectx").checked && !confirm("Share what you are working in?\n\nWith each request and chat message, Orbit will send your AI provider the name of the app and the title of the window in front. Window titles can name files, mails or sites.\n\nYou can turn this off again here at any time.")) {
       $("sharectx").checked = false;
       return;
     }
-    $("sharectx").setAttribute("aria-checked", String($("sharectx").checked));
-    save();
+    saveSharing($("sharectx"), "shareContext");
   };
   $("autorun").onchange = () => {
     // Commands written by the AI then run in your app with no look first: say so, and leave it off unless the user agrees.
@@ -1772,8 +2035,7 @@
       $("seewindow").checked = false;
       return;
     }
-    $("seewindow").setAttribute("aria-checked", String($("seewindow").checked));
-    save();
+    saveSharing($("seewindow"), "companionSeeWindow");
   };
   $("companionsize").oninput = () => { showCompanion(); later(); };
   $("companionfile").onchange = () => {

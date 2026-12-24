@@ -24,16 +24,42 @@ fn clean(s: &str, max: usize) -> String {
 
 /// One line for the model, or None when there is nothing useful to say.
 pub fn note(app: &str, title: &str) -> Option<String> {
-    let app = clean(app, 60);
-    if app.is_empty() || is_self(&app) {
-        return None;
+    WindowContext::new(app, title).map(|c| c.note())
+}
+
+/// Preserve the field boundaries even when a window title contains quotes.
+#[derive(Clone)]
+pub struct WindowContext {
+    // Match exclusions against the full identity, before display trimming.
+    pub(crate) program: String,
+    pub(crate) app: String,
+    pub(crate) title: String,
+}
+
+impl WindowContext {
+    pub fn new(app: &str, title: &str) -> Option<Self> {
+        let program = app.to_owned();
+        let app = clean(app, 60);
+        if app.is_empty() || is_self(&app) {
+            return None;
+        }
+        Some(Self {
+            program,
+            app,
+            title: clean(title, MAX_TITLE),
+        })
     }
-    let title = clean(title, MAX_TITLE);
-    Some(if title.is_empty() {
-        format!("The user is working in the app \"{app}\".")
-    } else {
-        format!("The user is working in the app \"{app}\", window \"{title}\".")
-    })
+
+    pub fn note(&self) -> String {
+        let (app, title) = (&self.app, &self.title);
+        if app.is_empty() {
+            format!("The user is working in a window titled \"{title}\".")
+        } else if title.is_empty() {
+            format!("The user is working in the app \"{app}\".")
+        } else {
+            format!("The user is working in the app \"{app}\", window \"{title}\".")
+        }
+    }
 }
 
 /// A request prompt with the context in front. The context only helps the model understand the text; it is not the task.

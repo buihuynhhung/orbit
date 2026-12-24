@@ -154,6 +154,18 @@ You can change them in Settings.
 
 ## What leaves your PC
 
+**Privacy & Control · 1.2.0 preview (unreleased).** Use the final server URL. Completion requests do not follow redirects. Voice and computer control have separate permissions. Open **Settings → Privacy** to manage the same sharing switches as General. Under **Approved destinations**, revoke one host and port or confirm **Revoke all**. Orbit asks again the next time an action needs that approval. This leaves keys and history intact.
+
+**Request preview** covers text actions, follow-ups, Chat and Companion. **Standard** keeps the usual destination prompts. Choose **Remote requests only** to review non-loopback requests, including LAN servers, or **Always preview** to include local requests. For a one-off preview, press **Ctrl+Enter** on a highlighted text action or in a message or follow-up field. You can also Ctrl-click a text action, click **Preview** in a follow-up or use the eye button in Chat or Companion.
+
+Check the provider, model, address and port. Expand the sections to inspect the content. For keyboard access, press **Ctrl+Alt+F**, then use **Tab** and **Enter**. **Send** authorizes this request once, without saving a new destination approval. **Cancel** or **Esc** discards the request and restores the Chat draft and attachments.
+
+Under **Optional**, uncheck the app name, window title, previous result, messages or individual attachments to leave them out of this send. Use **Space** to toggle a focused checkbox. Removing a message also excludes its files. A file-only question needs at least one attachment. These choices apply to automatic retries of this request. They leave the visible conversation and global settings unchanged. Review later requests separately.
+
+If permissions or the model change before sending, check the updated preview and confirm again. If Chat or Companion changes provider or endpoint, start a new conversation or return to the original destination to continue.
+
+Under **Excluded applications**, choose **Running apps** or enter a program name without a path. A **Blocked** entry suppresses automatic app names, window titles, Companion screenshots and accessibility text, even with Smart Context Profiles off. Select **Remove** to lift the rule. You can still send typed questions and selected text. **Show my screen** can include excluded windows, so Orbit asks for confirmation when the list has entries. Hide sensitive windows before confirming.
+
 | What | Where it goes |
 |---|---|
 | **Your text** | Goes to the AI you chose, and only when you pick an action. With Ollama it stays on your PC. |
@@ -161,8 +173,8 @@ You can change them in Settings.
 | **Screen text and screenshots** | The picture is never sent. Orbit reads the words on your PC. |
 | **Your voice** | Off by default. While you hold the shortcut, the audio goes to Google Gemini to become text. |
 | **Computer control** | Experimental and off by default. It sends pictures of your screen to Google Gemini while it works. |
-| **What you are working in** | Off by default. If you turn on Share what I am working in, the name of the app and the title of the window in front go to your AI with each request and chat message. |
-| **The window you ask the companion about** | Off by default. If you turn on Let the companion see the window, a picture of that window, and on Windows the button names and text read in it, go to your AI with each panel question. Never while a password box has focus, never saved. |
+| **What you are working in** | Off by default. If you turn on Share what I am working in, the name of the app and the title of the window in front go to your AI unless excluded or removed in preview. |
+| **The window you ask the companion about** | Off by default. If you turn on Let the companion see the window, a picture of that window, and on Windows the button names and text read in it, go to your AI when included in the question and allowed by the exclusion rules. Never while a password box has focus, never saved. |
 | **Your screen in the chat** | Only when you press Show my screen and then Send. The picture goes to the AI you chose. |
 | **Tracking** | None. This fork never checks for updates. |
 
@@ -180,7 +192,7 @@ You can change them in Settings.
 
 ## Releases and versions
 
-GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. After 1.1.0, automatic releases increment the patch version (1.1.1, 1.1.2, …). Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
+GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. Automatic releases target at least 1.2.0, then increment the patch (1.2.1, 1.2.2, …). Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
 
 Orbit Companion does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
 

@@ -124,6 +124,7 @@
     <textarea id="input" rows="1" maxlength="20000" placeholder="Message Orbit" aria-label="Message"></textarea>
     <button id="mic" class="round" type="button" title="Speak" aria-label="Speak"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <button id="act" type="button" title="Do it on my computer (open an app, or a longer task with Computer control on)">Do it</button>
+    <button id="preview" class="round" type="button" aria-label="Request preview" title="Request preview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
     <button id="send" class="primary" type="submit">Send</button>
     <button id="stop" type="button" hidden>Stop</button>
   </form>
@@ -263,6 +264,7 @@
   function setBusy(on) {
     busy = on;
     $("send").hidden = on;
+    $("preview").hidden = on;
     $("stop").hidden = !on;
     input.disabled = false;
   }
@@ -274,7 +276,8 @@
     input.focus();
   }
 
-  function send() {
+  $("preview").onclick = () => send(true);
+  function send(review = false) {
     const text = input.value.trim();
     if ((!text && !pending.length) || busy || dict !== "idle") return;
     if (!shown) return;
@@ -290,7 +293,7 @@
     const user = addMsg("user", text, files);
     const reply = addMsg("assistant", "");
     reply.wrap.classList.add("typing");
-    live = { id: ++turn, user: user.wrap, wrap: reply.wrap, bubble: reply.bubble, text: "", typed: text, files };
+    live = { id: ++turn, user: user.wrap, wrap: reply.wrap, bubble: reply.bubble, text: "", typed: input.value, files };
     input.value = "";
     pending = [];
     renderFiles();
@@ -299,7 +302,7 @@
     setBusy(true);
     syncEmpty();
     toBottom();
-    window.orbit.chatSend(live.id, history, shown);
+    window.orbit.chatSend(live.id, history, shown, review);
   }
 
   // A failed or stopped turn leaves nothing behind: the question goes back into the box so it can be sent again.
@@ -469,7 +472,7 @@
   $("settings").onclick = () => window.orbit.chatSettings();
   input.addEventListener("input", grow);
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(e.ctrlKey); }
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !e.isComposing) {

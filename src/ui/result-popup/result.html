@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
 <style>
   :root {
     --ink: #12151c;
@@ -122,7 +122,21 @@
   #keys { font-size: 11px; line-height: 1.3; color: var(--ink-2); text-align: end; }
   #keys[hidden] { display: none; }
 
-  .ask { display: flex; }
+  .ask { display: flex; gap: 6px; }
+  #body.review { white-space: normal; font-size: 13px; text-align: start; unicode-bidi: isolate; }
+  .review h3 { margin: 10px 0 4px; font-size: 13px; }
+  .review details { border-top: 1px solid var(--edge); padding: 5px 2px; }
+  .review summary { cursor: pointer; }
+  .review summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .review section { padding: 8px; border-radius: 10px; background: var(--fill); }
+  .review img { display: block; max-width: 100%; margin-block: 6px; }
+  .review div[data-notr] { white-space: pre-wrap; }
+  .review .choice { display: flex; gap: 8px; align-items: baseline; }
+  .review .choice details { min-width: 0; flex: 1; }
+  .review input { accent-color: var(--accent); cursor: pointer; margin: 0 2px; }
+  .review label { font-weight: 600; cursor: pointer; }
+  .review .excluded { opacity: .6; }
+  .review small { color: var(--ink-2); }
   .ask[hidden] { display: none; }
   #ask { flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 14px; border-radius: 999px; border: 0; background: var(--fill); color: var(--ink); font: 400 13px/1 var(--font); box-shadow: inset 0 0 0 1px var(--edge); }
   #ask::placeholder { color: var(--ink-2); }
@@ -171,7 +185,7 @@
   <div id="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
   <div id="body" role="status" aria-live="polite"></div>
   <div class="row" id="morerow" style="justify-content: flex-start" hidden><button id="more">Show full answer</button></div>
-  <div class="ask" id="askrow" hidden><input id="ask" type="text" maxlength="1000" placeholder="Refine the result, then press Enter" aria-label="Follow-up question" /></div>
+  <div class="ask" id="askrow" hidden><input id="ask" type="text" maxlength="1000" placeholder="Refine the result, then press Enter" aria-label="Follow-up question" /><button id="askpreview" type="button">Preview</button></div>
   <div class="row" id="row">
     <button id="cancel" hidden>Cancel</button>
     <button id="send" class="primary" hidden>Send</button>
@@ -265,6 +279,107 @@
     if (s.kind === "confirm") return "Send your text to " + where(s) + "?";
     return s.kind === "result" ? s.text : s.message;
   }
+  let reviewId = null;
+  function decide(send) {
+    if (reviewId === null || (send && $("send").disabled)) return;
+    const id = reviewId;
+    reviewId = null;
+    const omit = Array.from($("body").querySelectorAll("input[data-item]:not(:checked)"), el => el.dataset.item);
+    window.orbit.popupReview(id, send, omit);
+  }
+  window.orbit.onReviewClear(() => {
+    reviewId = null;
+    $("body").replaceChildren();
+    $("send").onclick = null;
+  });
+  function renderReview(s, body) {
+    const add = (parent, tag, text, privateText = false) => {
+      const el = document.createElement(tag);
+      if (privateText) { el.setAttribute("data-notr", ""); el.dir = "auto"; }
+      el.textContent = text;
+      parent.append(el);
+      return el;
+    };
+    const choices = new Map();
+    const check = (parent, id, label) => {
+      const box = add(parent, "input", "");
+      box.type = "checkbox";
+      box.checked = true;
+      box.dataset.item = id;
+      box.setAttribute("aria-label", label);
+      choices.set(id, box);
+      box.onchange = sync;
+      return box;
+    };
+    function sync() {
+      let currentFiles = 0;
+      s.files.forEach((file, i) => {
+        const box = choices.get("file:" + i);
+        box.disabled = choices.get("history:" + (file.turn - 1))?.checked === false;
+        if (file.turn === s.history.length + 1 && box.checked) currentFiles++;
+      });
+      for (const box of choices.values()) box.parentElement.classList.toggle("excluded", !box.checked || box.disabled);
+      $("send").disabled = !s.input && !s.selection && !s.original && !currentFiles;
+    }
+    const detail = (label, value, count, id) => {
+      const row = id ? add(body, "div", "") : body;
+      if (id) { row.className = "choice"; check(row, id, label); }
+      const d = add(row, "details", "");
+      const summary = add(d, "summary", label);
+      if (count !== undefined) add(summary, "bdi", " (" + count + ")", true);
+      if (value != null) add(d, "div", value, true);
+      return d;
+    };
+    const destination = add(body, "section", "");
+    add(destination, "strong", s.local ? "Local" : "Remote");
+    const host = s.host.replace(/:\d+$/, "");
+    add(destination, "bdi", " · " + host + (s.port ? ":" + s.port : ""), true).dir = "ltr";
+    add(destination, "div", s.provider + " · " + s.model, true);
+    add(body, "h3", "Required");
+    const flow = add(body, "div", s.flow);
+    if (s.flow === "Action" || s.flow === "Follow up") add(flow, "bdi", " · " + s.action, true);
+    if (s.selection) detail("Selected text", s.selection);
+    if (s.original) detail("Original text", s.original);
+    if (s.input) detail(s.flow === "Follow up" ? "Follow-up question" : "Message", s.input);
+    if (s.app || s.title || s.previous || s.history.length || s.files.length) {
+      add(body, "h3", "Optional");
+      add(body, "small", "Uncheck items to omit them from this request.");
+    }
+    if (s.app) detail("Application", s.app, undefined, "app");
+    if (s.title) detail("Window title", s.title, undefined, "title");
+    if (s.previous) detail("Previous result", s.previous, undefined, "previous");
+    if (s.history.length) {
+      const past = detail("History", null, s.history.length);
+      for (const [i, turn] of s.history.entries()) {
+        const row = add(past, "div", "");
+        const role = turn.role === "user" ? "User" : "Assistant";
+        const label = add(row, "label", "");
+        const box = check(label, "history:" + i, role);
+        add(label, "span", role);
+        add(label, "bdi", " #" + (i + 1), true);
+        const content = add(row, "div", turn.content, true);
+        box.setAttribute("aria-describedby", content.id = "turn-" + i);
+      }
+    }
+    if (s.files.length) {
+      const files = detail("Attachments", null, s.files.length);
+      for (const [i, f] of s.files.entries()) {
+        const label = add(files, "label", "");
+        const box = check(label, "file:" + i, f.kind);
+        add(label, "span", f.kind);
+        const meta = add(files, "div", "#" + f.turn + " · " + f.name + " · " + f.mime + " · " + f.bytes + " B", true);
+        box.setAttribute("aria-describedby", meta.id = "file-" + i);
+        if (f.text != null) add(files, "div", f.text, true);
+        if (f.image && /^image\/(png|jpeg|webp|gif)$/.test(f.mime)) {
+          const img = add(files, "img", "");
+          img.alt = f.kind;
+          img.src = "data:" + f.mime + ";base64," + f.image;
+        }
+      }
+    }
+    sync();
+    body.scrollTop = 0;
+  }
   let copyRequest = 0;
   window.orbit.onPopup((s) => {
     ++copyRequest;
@@ -279,8 +394,10 @@
     card.classList.remove("clip");
     card.classList.toggle("error", s.kind === "error");
     card.classList.toggle("wait", s.kind === "loading");
-    $("title").textContent = s.kind === "error" ? cap(s.action) + " failed" : cap(s.action);
-    const sub = s.kind === "result" ? "" : s.provider || "";
+    const review = kind === "review";
+    reviewId = review ? s.id : null;
+    $("title").textContent = review ? "Request preview" : s.kind === "error" ? cap(s.action) + " failed" : cap(s.action);
+    const sub = s.kind === "result" || review ? "" : s.provider || "";
     $("tools").hidden = s.kind !== "result";
     $("sub").textContent = sub;
     $("sub").hidden = !sub;
@@ -288,10 +405,13 @@
     if (["start", "right", "left", "justify"].includes(s.textAlign)) curAlign = s.textAlign;
     if (DIR_CYCLE.includes(s.textDir)) curDir = s.textDir;
     applyStyle(false);
-    $("cancel").hidden = s.kind !== "loading" && s.kind !== "confirm";
-    $("send").hidden = s.kind !== "confirm";
+    $("cancel").hidden = !review && s.kind !== "loading" && s.kind !== "confirm";
+    $("send").hidden = !review && s.kind !== "confirm";
+    $("send").disabled = false;
+    const confirmationId = s.confirmationId;
+    $("send").onclick = review ? () => decide(true) : () => window.orbit.popupSend(confirmationId);
     $("keys").hidden = s.kind === "loading";
-    $("keys").textContent = keysText(s);
+    $("keys").textContent = review ? "Ctrl+Alt+F to inspect · Esc cancels · Send once" : keysText(s);
     $("copy").hidden = s.kind !== "result";
     $("followup").hidden = s.kind !== "result";
     $("askrow").hidden = true;
@@ -301,7 +421,14 @@
     $("copyicon").hidden = false;
     $("doneicon").hidden = true;
     body.setAttribute("role", s.kind === "error" ? "alert" : "status");
-    body.textContent = bodyText(s);
+    body.classList.toggle("review", review);
+    body.textContent = review ? "" : bodyText(s);
+    if (review) {
+      body.removeAttribute("dir");
+      body.style.textAlign = "start";
+      body.style.unicodeBidi = "isolate";
+      renderReview(s, body);
+    }
     body.classList.remove("fade");
     void body.offsetWidth;
     if (s.kind !== "loading" && !wasStreamed) body.classList.add("fade"); // the text is already on screen
@@ -327,6 +454,10 @@
 
   // The main process makes the window focusable only while the follow-up input is open, and says when it opens or closes.
   window.orbit.onPopupEdit((on) => {
+    if (kind === "review") {
+      if (on) ($("body").querySelector("summary") || $("cancel")).focus();
+      return;
+    }
     $("askrow").hidden = !on;
     if (on) $("ask").focus();
     else $("ask").value = "";
@@ -335,8 +466,12 @@
   $("ask").addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.isComposing) return;
     const q = $("ask").value.trim();
-    if (q) window.orbit.popupFollowUp(q);
+    if (q) window.orbit.popupFollowUp(q, e.ctrlKey);
   });
+  $("askpreview").onclick = () => {
+    const q = $("ask").value.trim();
+    if (q) window.orbit.popupFollowUp(q, true);
+  };
   $("followup").onclick = () => window.orbit.popupAsk();
   // Streaming: the loading card turns into a growing answer, scrolled to the newest text.
   window.orbit.onPopupPartial((text) => {
@@ -394,8 +529,10 @@
     window.orbit.popupGrab("reset");
     requestAnimationFrame(() => { fit(); requestAnimationFrame(hint); });
   });
-  $("cancel").onclick = () => window.orbit.popupCancel();
-  $("send").onclick = () => window.orbit.popupSend();
+  $("cancel").onclick = () => kind === "review" ? decide(false) : window.orbit.popupCancel();
+  document.addEventListener("keydown", e => {
+    if (kind === "review" && e.key === "Escape") { e.preventDefault(); decide(false); }
+  });
   $("settings").onclick = () => window.orbit.popupSettings();
   $("fdec").onclick = () => { if (curSize > 12) { curSize -= 1; applyStyle(true); } };
   $("finc").onclick = () => { if (curSize < 24) { curSize += 1; applyStyle(true); } };

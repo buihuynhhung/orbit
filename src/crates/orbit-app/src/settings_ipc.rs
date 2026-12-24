@@ -10,6 +10,60 @@ use serde_json::{json, Value};
 const LANGUAGES: &str = include_str!("../../../ui/languages.json");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+fn valid_authority(host: &str) -> bool {
+    !host.is_empty()
+        && !host.contains(['/', '\\', '?', '#', '@'])
+        && !host.chars().any(|c| c.is_whitespace() || c.is_control())
+        && normalize_custom_url(&format!("http://{host}")).is_ok()
+}
+
+fn revoke_target(args: &Value) -> Result<Option<&str>, ()> {
+    match args.as_array().map(Vec::as_slice) {
+        Some([kind, Value::String(host)]) if kind == "one" && valid_authority(host) => {
+            Ok(Some(host))
+        }
+        Some([kind, Value::Bool(true)]) if kind == "all" => Ok(None),
+        _ => Err(()),
+    }
+}
+
+pub(crate) fn destination_list(store: &crate::store::Store) -> Value {
+    let Ok(hosts) = store.approved_hosts() else {
+        return json!({"ok":false});
+    };
+    if !hosts.iter().all(|h| valid_authority(h)) {
+        return json!({"ok":false});
+    }
+    let destinations: Vec<_> = hosts
+        .iter()
+        .map(|host| {
+            json!({
+                "host":host, "local":orbit_core::destination::is_loopback_host(host)
+            })
+        })
+        .collect();
+    json!({"ok":true, "destinations":destinations})
+}
+
+#[test]
+fn pc02_revoke_ipc_never_treats_a_bad_host_as_revoke_all() {
+    for args in [
+        json!([]),
+        json!([null]),
+        json!(["one", ""]),
+        json!(["all", false]),
+        json!(["one", "https://secret@host"]),
+        json!(["all", true, "extra"]),
+    ] {
+        assert!(revoke_target(&args).is_err());
+    }
+    assert_eq!(
+        revoke_target(&json!(["one", "[::1]:321"])),
+        Ok(Some("[::1]:321"))
+    );
+    assert_eq!(revoke_target(&json!(["all", true])), Ok(None));
+}
+
 fn profile_templates(lang: orbit_core::i18n::UiLang) -> Value {
     orbit_core::profiles::TEMPLATES
         .into_iter()
@@ -174,6 +228,25 @@ impl App {
         let a = &msg["a"];
         let reply = match ch {
             "settings-get" => self.settings_payload(),
+            "settings-destinations" => destination_list(&self.shared.store),
+            "settings-revoke" => match revoke_target(a) {
+                Ok(host) => match self.shared.revoke_destination(host) {
+                    Ok(cancelled) => {
+                        if (cancelled && self.cs.kind == "confirm")
+                            || self
+                                .cs
+                                .review
+                                .as_ref()
+                                .is_some_and(|r| host.is_none_or(|h| h == r.host))
+                        {
+                            self.close_popup();
+                        }
+                        destination_list(&self.shared.store)
+                    }
+                    Err(_) => json!({"ok":false}),
+                },
+                Err(()) => json!({"ok":false}),
+            },
             "settings-profile-apps" => {
                 let Some(id) = id else { return };
                 let proxy = self.proxy.clone();
@@ -472,10 +545,15 @@ impl SaveRuntime for App {
         self.hk.extend(targets);
     }
     fn effects(&mut self, next: &Settings) {
-        if !next.share_context {
+        if self
+            .chat_ctx
+            .as_ref()
+            .is_some_and(|c| !next.permits_context(c))
+        {
             self.chat_ctx = None;
-            self.companion.ctx = None;
         }
+        self.apply_companion_privacy(next);
+        self.shared.clear_excluded_context(next);
         if let Some(c) = self.chat.as_mut() {
             c.emit("chat-info", &crate::pipeline::chat_info(next));
         }

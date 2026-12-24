@@ -59,7 +59,11 @@ sequenceDiagram
         Job->>App: AskText via one-shot channel
         App-->>Job: Manual input or cancel
     end
-    opt Destination has no saved approval
+    alt Automatic or on-demand preview
+        Job->>App: Show prepared request and optional fields
+        App-->>Job: Send once with omissions or cancel
+        Job->>Job: Recheck settings and cancellation before dispatch
+    else Destination needs approval
         Job->>App: Confirm host on card
         App-->>Job: Send or cancel
     end
@@ -74,9 +78,17 @@ sequenceDiagram
 The diagram follows a successful prompt action. A pick can precede capture. In `main.rs`, `ring_show` opens immediately, then the worker publishes to both a watch channel and `Ev::Captured`. `on_captured` only reorders a still-open, untouched menu of the same generation. `run_pick` waits for text if needed. Cancelling manual input or refusing a new destination ends the request.
 
 1. [actions.rs](../src/crates/orbit-core/src/actions.rs) builds visible actions and sub-options. [kind.rs](../src/crates/orbit-core/src/kind.rs) classifies text. Screen tools branch to [screen_tool.rs](../src/crates/orbit-app/src/screen_tool.rs). User-defined website, program and shortcut actions call native services directly.
-2. [settings.rs](../src/crates/orbit-core/src/settings.rs) resolves per-action overrides and global defaults. `build_provider` selects Gemini, Anthropic, OpenAI, Ollama or `OpenAi::compatible` for Custom. [destination.rs](../src/crates/orbit-core/src/destination.rs) supplies the host label. `destination_ok` gates action, follow-up and voice-answer requests. Chat, speech translation, transcription, TTS and agent requests have separate paths.
+2. [settings.rs](../src/crates/orbit-core/src/settings.rs) resolves per-action overrides and global defaults. `build_provider` selects Gemini, Anthropic, OpenAI, Ollama or `OpenAi::compatible` for Custom. [destination.rs](../src/crates/orbit-core/src/destination.rs) supplies the host label. `destination_ok` handles ordinary destination confirmation for actions, follow-ups and voice answers. Text actions, follow-ups, Chat and Companion can also require a one-time review. Speech and computer control retain separate consent paths.
 3. [prompts.rs](../src/crates/orbit-core/src/prompts.rs) builds the request. Optional [context](../src/crates/orbit-core/src/context.rs) adds app and title. [stream.rs](../src/crates/orbit-providers/src/stream.rs) buffers bytes across chunks for SSE or Ollama line-delimited JSON. `orbit_providers::complete` accumulates deltas, retries eligible streaming errors once without streaming and waits 2 s then 5 s on `Busy`. `run_follow_up` calls the adapter directly without that wrapper.
 4. `Shared` keeps distinct cancellation tokens for the result card, chat and companion. Jobs return `Ev` through `EventLoopProxy`. `LastRun` holds follow-up state in memory. A successful selection result can be replaced. Manual and OCR input cannot. Opt-in action history is separate from chat.
+
+### Privacy review and dispatch
+
+[Privacy rules](../src/crates/orbit-core/src/privacy.rs) bind the preview and outbound request to one `Prepared` value. Standard keeps ordinary prompts. Remote review includes LAN destinations, while Always also covers loopback. Manual review applies once. App exclusions suppress automatic context and Companion capture independently of menu profiles. Explicit full-display sharing can still include excluded windows and requires confirmation when exclusions exist.
+
+[Pending::authorize_with](../src/crates/orbit-app/src/pipeline.rs) waits for the review ID and omission choices from the [result card](../src/ui/result-popup/result.html). Rust applies `Prepared::restricted`, checks cancellation and reloads settings. Changes can require another review or block a conversation destination change. A one-time Send leaves saved approvals unchanged. Retries reuse the filtered request. [Provider clients](../src/crates/orbit-providers/src/lib.rs) disable automatic redirects so a server cannot silently move an approved request to another endpoint. This policy also applies to calls sharing that client, including voice.
+
+[Settings IPC](../src/crates/orbit-app/src/settings_ipc.rs) handles privacy choices and revocation. The [store](../src/crates/orbit-app/src/store.rs) keeps approvals separate from history. Invalid settings require explicit recovery before overwriting the file.
 
 ### Chat destinations
 

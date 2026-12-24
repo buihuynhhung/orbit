@@ -34,7 +34,7 @@ pub struct Profile {
 }
 
 // Windows foreground() returns a file stem. Linux executable names may contain dots.
-fn app_key(name: &str, windows: bool) -> String {
+pub(crate) fn app_key(name: &str, windows: bool) -> String {
     let mut key = name.trim().to_ascii_lowercase();
     if windows && key.ends_with(".exe") {
         key.truncate(key.len() - 4);

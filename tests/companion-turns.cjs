@@ -37,6 +37,21 @@ function panel() {
   return { sent, buttons, get, ask, emit, open };
 }
 
+test("review cancellation returns the Companion draft without appending a turn", () => {
+  const {get, sent, emit} = panel();
+  get("p-input").value = " question ";
+  get("p-preview").onclick();
+  const first = sent.find(m => m.ch === "companion-ask");
+  assert.equal(first.a[4], true);
+  emit("companion-stopped", {id:first.a[0]});
+  assert.equal(get("p-input").value, " question ");
+  get("p-input").keydown({key:"Enter",ctrlKey:true,preventDefault() {}});
+  const turns = sent.filter(m => m.ch === "companion-ask");
+  assert.equal(turns.length, 2);
+  assert.deepEqual(turns[1].a[1], [{role:"user",content:"question"}]);
+  assert.equal(turns[1].a[4], true);
+});
+
 test("closing during a reply allows a fresh turn and discards the late answer", () => {
   const { sent, buttons, ask, emit, open } = panel();
   ask();

@@ -129,7 +129,7 @@
       el.addEventListener("pointerenter", () => (under = i));
       el.addEventListener("pointerleave", () => { if (under === i) under = -1; });
       el.addEventListener("click", (e) => {
-        if (e.button === 0) window.orbit.ringPick(i);
+        if (e.button === 0) window.orbit.ringPick(i, null, e.ctrlKey);
       });
       list.appendChild(el);
       return el;

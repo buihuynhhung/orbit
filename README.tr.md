@@ -123,6 +123,10 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 
 ## Bilgisayarınızdan hangi veriler gönderilir?
 
+**Privacy & Control · 1.2.0 geliştirme sürümü.** Settings → Privacy bölümünde sunucu ve bağlantı noktası için verdiğiniz izni kaldırabilirsiniz. Standard mevcut onayları korur. Remote requests only yerel ağdaki sunucuları da kapsar. Always preview aynı bilgisayardaki sunucuları da kapsar. Metin işlemleri, takip soruları, Chat ve Companion için Ctrl+Enter ile tek bir isteği inceleyebilirsiniz.
+
+Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işaretini kaldırın. Send yalnızca bu isteğe izin verir. Esc iptal eder. Hariç tutulan uygulamaların adı, pencere başlığı ve Companion pencere görüntüsü otomatik olarak paylaşılmaz. Seçili metin ve tam ekran görüntüsü yine de özel bilgiler içerebilir. Show my screen öncesinde hassas pencereleri gizleyin. Ses ve bilgisayar denetimi ayrı izinler kullanır. Metin istekleri yönlendirmeleri izlemediği için doğrudan hedef URL’yi girin.
+
 | Veri veya özellik | Nereye gönderilir? |
 |---|---|
 | **Metniniz** | Yalnızca bir işlem seçtiğinizde seçtiğiniz yapay zekâ sağlayıcısına gönderilir. Ollama ile bilgisayarınızda kalır. |
@@ -147,7 +151,7 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 
 ## Sürümler
 
-GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.1.0’dan sonra otomatik sürümlerde son sayı artar (1.1.1, 1.1.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
+GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. Otomatik sürümler en az 1.2.0 ile başlar, ardından son sayı artar (1.2.1, 1.2.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
 
 Bu çatal kendini güncellemez. Güncellemek için yeni sürümü eskisinin üzerine kurun veya taşınabilir klasördeki `orbit.exe` dosyasını değiştirin.
 

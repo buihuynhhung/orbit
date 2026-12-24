@@ -152,6 +152,10 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 
 ## Dữ liệu nào rời khỏi máy
 
+**Privacy & Control · 1.2.0 đang phát triển.** Trong Settings → Privacy, bạn có thể thu hồi quyền theo máy chủ và cổng. Standard giữ cách hỏi quyền hiện tại. Remote requests only xem trước cả yêu cầu tới máy trong mạng LAN. Always preview áp dụng cả với máy cục bộ. Nhấn Ctrl+Enter để xem trước một lần khi chọn tác vụ văn bản, hỏi tiếp, dùng Chat hoặc Companion.
+
+Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệp đính kèm rồi chọn Send để gửi một lần. Esc hủy yêu cầu. Ứng dụng bị loại trừ sẽ không tự chia sẻ tên, tiêu đề và ảnh cửa sổ với Companion. Văn bản bạn chọn và ảnh toàn màn hình vẫn có thể chứa dữ liệu nhạy cảm. Hãy ẩn cửa sổ riêng tư trước khi dùng Show my screen. Giọng nói và điều khiển máy tính có cơ chế cấp quyền riêng. Hãy dùng URL đích trực tiếp vì Orbit không tự chuyển hướng yêu cầu hoàn thành văn bản.
+
 | Gì | Đi đâu |
 |---|---|
 | **Đoạn chữ của bạn** | Gửi tới AI bạn chọn, và chỉ khi bạn chọn một hành động. Dùng Ollama thì ở lại trên máy. |
@@ -177,7 +181,7 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 
 ## Phát hành và phiên bản
 
-GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Sau 1.1.0, mỗi lần phát hành tự động sẽ tăng số cuối (1.1.1, 1.1.2, …). Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
+GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Bản tự động tiếp theo có phiên bản tối thiểu 1.2.0, sau đó tăng số cuối (1.2.1, 1.2.2, …). Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
 
 Orbit Companion không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
 

@@ -52,6 +52,9 @@ for (const style of ["menu", "list", "arc", "dock"]) {
     point();
     window.__emit("ring-release");
     assert.deepEqual(sent.pop(), { ch: "ring-pick", a: [0, null] });
+    const target = style === "menu" ? vm.runInContext("stage", page) : slots()[0];
+    target.fire("click", {button:0,ctrlKey:true,clientX:124,clientY:34,target:{closest:()=>null},stopPropagation() {}});
+    assert.deepEqual(sent.pop(), { ch: "ring-pick", a: [0, null, true] });
     const ids = Array.from({ length: 12 }, (_, i) => "custom" + i);
     open(...ids, "screenshot", "ocr");
     open(...ids.reverse(), "screenshot", "ocr");
