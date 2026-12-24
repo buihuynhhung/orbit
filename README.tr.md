@@ -6,6 +6,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0">1.2.0 · Privacy &amp; Control</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#privacy">Göndermeden önce isteği inceleyin (İngilizce)</a>
+</p>
+
+<p align="center">
   <a href="../../releases/latest/download/Orbit-Companion-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Orbit’i Windows için indirin"></picture></a>
 </p>
 
@@ -70,7 +74,7 @@ Orbit uygulamayı yerel olarak eşleştirir. Eşleşme yoksa genel menüyü gös
 
 <img src="media/readme/companion-moods.png" width="100%" alt="Arkadaş robot ve kız olarak Good morning diye selam veriyor; mutlu, üzgün ve uykulu halleri">
 
-**Sorduğunuz pencereyi görebilir.** *Let the companion see the window* açıkken paneldeki her soru bulunduğunuz pencerenin bir resmini taşır; Denetim Masası’nda "kullanıcı hesapları için neye tıklamalıyım?" ya da bir grup sohbetinde "buna nasıl yanıt vermeliyim?" sorusu ekranınızdakine göre yanıtlanır. Tıklamanız gereken düğmenin etrafına çerçeve çizer, sohbet için önerilen yanıt da **Insert into Zalo** ile mesaj kutusuna konur, siz gönderirsiniz. Paneli açıp hemen yazmak için **Alt+Shift+Space** tuşlarına basın (Ayarlar’dan değiştirilebilir). *Looking at* çipi bunu gösterir; × resmi göndermez. Bir parola kutusu odaktayken hiçbir şey gönderilmez.
+**Sorduğunuz pencereyi görebilir.** *Let the companion see the window* açıkken uygulamayı hariç tutmadığınız ve önizlemede görüntüyü kaldırmadığınız sürece sorunuza pencerenin bir görüntüsü eklenebilir. Denetim Masası’nda "kullanıcı hesapları için neye tıklamalıyım?" ya da bir grup sohbetinde "buna nasıl yanıt vermeliyim?" sorusu ekranınızdakine göre yanıtlanır. Tıklamanız gereken düğmenin etrafına çerçeve çizer, sohbet için önerilen yanıt da **Insert into Zalo** ile mesaj kutusuna konur, siz gönderirsiniz. Paneli açıp hemen yazmak için **Alt+Shift+Space** tuşlarına basın (Ayarlar’dan değiştirilebilir). *Looking at* çipi bunu gösterir; × resmi göndermez. Bir parola kutusu odaktayken hiçbir şey gönderilmez.
 
 **Sizin için yazabilir.** Bir terminal açıkken panelden bir komut isteyin; **Type into Command Prompt** düğmesi çıkar. Orbit komutu o pencereye yazar ve *Run commands without asking* açık değilse asla Enter’a basmaz; riskli komutlar (silme, biçimlendirme, kayıt defteri, kapatma, borular vb.) her zaman tıklamanızı bekler. Yanıttaki bir bağlantı için **Open in** tarayıcı düğmesi çıkar.
 
@@ -79,7 +83,7 @@ Orbit uygulamayı yerel olarak eşleştirir. Eşleşme yoksa genel menüyü gös
 | Ayrıca yeni | Ne yapar |
 |---|---|
 | **Show my screen** | Sohbetteki bir düğme ekranınızın resmini bir sonraki mesaja ekler; göndermeden önce kaldırabilirsiniz. |
-| **Share what I am working in** | Varsayılan olarak kapalıdır. Açıkken öndeki uygulamanın adı ve pencere başlığı her istekle gider, böylece yanıtlar yaptığınız işe uyar. |
+| **Share what I am working in** | Varsayılan olarak kapalıdır. Açıkken öndeki uygulamanın adı ve pencere başlığı uygulamayı hariç tutmadığınız veya önizlemede bu bilgileri kaldırmadığınız sürece gönderilebilir. |
 | **Do it** | Sohbetten bir uygulamayı açmasını isteyin, Başlat’tan açar. |
 | **Meşgul modelde yeniden deneme** | Sağlayıcı aşırı yüklendiğinde (503 vb.) Orbit 2 ve 5 saniye sonra yeniden sorar, sonra modelin meşgul olduğunu açıkça söyler. |
 | **Sessiz güncelleme yok** | Asıl projenin yükleyicileri imzasız ve sessizce kurulduğu için güncelleme denetimi burada kapalıdır. Her sürümü kendiniz kurarsınız. |
@@ -123,7 +127,7 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 
 ## Bilgisayarınızdan hangi veriler gönderilir?
 
-**Privacy & Control · 1.2.0 geliştirme sürümü.** Settings → Privacy bölümünde sunucu ve bağlantı noktası için verdiğiniz izni kaldırabilirsiniz. Standard mevcut onayları korur. Remote requests only yerel ağdaki sunucuları da kapsar. Always preview aynı bilgisayardaki sunucuları da kapsar. Metin işlemleri, takip soruları, Chat ve Companion için Ctrl+Enter ile tek bir isteği inceleyebilirsiniz.
+**Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Ayarlar → Gizlilik bölümünde sunucu ve bağlantı noktası için verdiğiniz izni kaldırabilirsiniz. Standard mevcut onayları korur. Remote requests only yerel ağdaki sunucuları da kapsar. Always preview aynı bilgisayardaki sunucuları da kapsar. Metin işlemleri, takip soruları, Chat ve Companion için Ctrl+Enter ile tek bir isteği inceleyebilirsiniz.
 
 Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işaretini kaldırın. Send yalnızca bu isteğe izin verir. Esc iptal eder. Hariç tutulan uygulamaların adı, pencere başlığı ve Companion pencere görüntüsü otomatik olarak paylaşılmaz. Seçili metin ve tam ekran görüntüsü yine de özel bilgiler içerebilir. Show my screen öncesinde hassas pencereleri gizleyin. Ses ve bilgisayar denetimi ayrı izinler kullanır. Metin istekleri yönlendirmeleri izlemediği için doğrudan hedef URL’yi girin.
 
@@ -134,7 +138,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 | **Ekran metni ve ekran görüntüsü** | Bu işlemlerde görüntü gönderilmez. Orbit yazıları bilgisayarınızda okur. |
 | **Sesiniz** | Sesli komutlar varsayılan olarak kapalıdır. Kısayolu basılı tuttuğunuz süredeki ses, yazıya dökülmek üzere Google Gemini’ye gönderilir. |
 | **Bilgisayar denetimi** | Deneyseldir ve varsayılan olarak kapalıdır. Çalışırken Google Gemini’ye ekran görüntüleri gönderir. |
-| **Üzerinde çalıştığınız şey** | Varsayılan olarak kapalıdır. Share what I am working in açıksa öndeki uygulamanın adı ve pencere başlığı her istek ve sohbet mesajıyla yapay zekânıza gönderilir. |
+| **Üzerinde çalıştığınız şey** | Varsayılan olarak kapalıdır. Share what I am working in açıksa öndeki uygulamanın adı ve pencere başlığı uygulamayı hariç tutmadığınız veya önizlemede bu bilgileri kaldırmadığınız sürece yapay zekânıza gönderilebilir. |
 | **Sohbette ekranınız** | Yalnızca Show my screen ve ardından Send düğmesine bastığınızda. Görüntü seçtiğiniz yapay zekâya gönderilir. |
 | **İzleme** | Yok. Bu çatal güncelleme denetimi yapmaz. |
 
@@ -151,7 +155,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 
 ## Sürümler
 
-GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. Otomatik sürümler en az 1.2.0 ile başlar, ardından son sayı artar (1.2.1, 1.2.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
+GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.2.0’dan sonra otomatik sürümlerde son sayı artar (1.2.1, 1.2.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
 
 Bu çatal kendini güncellemez. Güncellemek için yeni sürümü eskisinin üzerine kurun veya taşınabilir klasördeki `orbit.exe` dosyasını değiştirin.
 

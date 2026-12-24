@@ -10,6 +10,10 @@
 <p align="center">Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>. Trang giới thiệu và hướng dẫn sử dụng: <a href="https://orbitcompanion.vercel.app/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0">1.2.0 · Privacy &amp; Control</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#rieng-tu">Kiểm tra nội dung trước khi gửi</a>
+</p>
+
+<p align="center">
   <a href="../../releases/latest/download/Orbit-Companion-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Tải Orbit Companion cho Windows"></picture></a>
 </p>
 
@@ -84,7 +88,7 @@ Một nhân vật nhỏ (robot, mèo, cô gái hoặc ảnh của riêng bạn) 
 
 ### Hỏi về cửa sổ bạn đang mở
 
-Bật *Let the companion see the window* trong **Settings > General**, mục Companion (tắt sẵn, Orbit hỏi lại trước khi bật). Từ đó, mỗi câu hỏi trong khung chat của nhân vật sẽ kèm ảnh cửa sổ mà khung chat mở phía trên, và trên Windows kèm cả tên các nút, link và chữ Orbit đọc được trong cửa sổ đó qua UI Automation. Nhân vật trả lời theo đúng những gì đang có trên màn hình, gọi tên nút đúng như chữ ghi trên đó.
+Bật *Let the companion see the window* trong **Settings > General**, mục Companion (tắt sẵn, Orbit hỏi lại trước khi bật). Nếu bạn không loại trừ ứng dụng hoặc bỏ ảnh khi xem trước, câu hỏi trong khung chat của nhân vật có thể kèm ảnh cửa sổ mà khung chat mở phía trên, và trên Windows kèm cả tên các nút, link và chữ Orbit đọc được trong cửa sổ đó qua UI Automation. Nhân vật trả lời theo đúng những gì đang có trên màn hình, gọi tên nút đúng như chữ ghi trên đó.
 
 | Bạn hỏi | Nhân vật |
 |---|---|
@@ -107,7 +111,7 @@ Chip *Looking at Zalo* trong khung chat cho biết nó đang nhìn cửa sổ n�
 | Tính năng | Làm gì |
 |---|---|
 | **Show my screen** | Nút trong chat đính ảnh màn hình vào tin nhắn kế tiếp, gỡ được trước khi gửi. |
-| **Share what I am working in** | Tắt sẵn. Khi bật, tên ứng dụng và tiêu đề cửa sổ phía trước được gửi kèm mỗi yêu cầu để câu trả lời sát việc bạn đang làm. |
+| **Share what I am working in** | Tắt sẵn. Khi bật, tên ứng dụng và tiêu đề cửa sổ phía trước có thể được gửi kèm, trừ khi bạn loại trừ ứng dụng hoặc bỏ chọn thông tin này khi xem trước. |
 | **Do it** | Nhờ chat mở một ứng dụng, nó mở từ Start. |
 | **Tự hỏi lại khi model bận** | Khi nhà cung cấp quá tải (503 và tương tự), Orbit hỏi lại sau 2 giây và 5 giây rồi báo rõ là model đang bận. |
 | **Không tự cập nhật ngầm** | Bộ cài bản gốc chưa ký số và cài im lặng, nên ở đây tắt kiểm tra cập nhật. Bạn tự cài từng bản phát hành. |
@@ -152,7 +156,7 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 
 ## Dữ liệu nào rời khỏi máy
 
-**Privacy & Control · 1.2.0 đang phát triển.** Trong Settings → Privacy, bạn có thể thu hồi quyền theo máy chủ và cổng. Standard giữ cách hỏi quyền hiện tại. Remote requests only xem trước cả yêu cầu tới máy trong mạng LAN. Always preview áp dụng cả với máy cục bộ. Nhấn Ctrl+Enter để xem trước một lần khi chọn tác vụ văn bản, hỏi tiếp, dùng Chat hoặc Companion.
+**Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Trong Settings → Privacy, bạn có thể thu hồi quyền theo máy chủ và cổng. Standard giữ cách hỏi quyền hiện tại. Remote requests only xem trước cả yêu cầu tới máy trong mạng LAN. Always preview áp dụng cả với máy cục bộ. Nhấn Ctrl+Enter để xem trước một lần khi chọn tác vụ văn bản, hỏi tiếp, dùng Chat hoặc Companion.
 
 Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệp đính kèm rồi chọn Send để gửi một lần. Esc hủy yêu cầu. Ứng dụng bị loại trừ sẽ không tự chia sẻ tên, tiêu đề và ảnh cửa sổ với Companion. Văn bản bạn chọn và ảnh toàn màn hình vẫn có thể chứa dữ liệu nhạy cảm. Hãy ẩn cửa sổ riêng tư trước khi dùng Show my screen. Giọng nói và điều khiển máy tính có cơ chế cấp quyền riêng. Hãy dùng URL đích trực tiếp vì Orbit không tự chuyển hướng yêu cầu hoàn thành văn bản.
 
@@ -163,8 +167,8 @@ Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệ
 | **Screen text và ảnh chụp** | Ảnh không bao giờ bị gửi đi. Orbit đọc chữ ngay trên máy. |
 | **Giọng nói** | Tắt sẵn. Khi bạn giữ phím tắt, âm thanh được gửi tới Google Gemini để chuyển thành chữ. |
 | **Điều khiển máy tính** | Thử nghiệm, tắt sẵn. Trong lúc chạy, nó gửi ảnh màn hình tới Google Gemini. |
-| **Bạn đang làm gì** | Tắt sẵn. Nếu bật Share what I am working in, tên ứng dụng và tiêu đề cửa sổ phía trước được gửi tới AI kèm mỗi yêu cầu và tin nhắn. |
-| **Cửa sổ bạn hỏi nhân vật** | Tắt sẵn. Nếu bật Let the companion see the window, ảnh cửa sổ đó, và trên Windows cả tên nút và chữ đọc được trong đó, được gửi tới AI kèm mỗi câu hỏi trong khung chat. Không gửi khi ô mật khẩu đang được chọn, không lưu lại. |
+| **Bạn đang làm gì** | Tắt sẵn. Nếu bật Share what I am working in, tên ứng dụng và tiêu đề cửa sổ phía trước có thể được gửi tới AI nếu bạn không loại trừ ứng dụng hoặc bỏ chọn khi xem trước. |
+| **Cửa sổ bạn hỏi nhân vật** | Tắt sẵn. Nếu bật Let the companion see the window, ảnh cửa sổ đó, và trên Windows cả tên nút và chữ đọc được trong đó, có thể được gửi tới AI nếu bạn không loại trừ ứng dụng hoặc bỏ chọn khi xem trước. Không gửi khi ô mật khẩu đang được chọn, không lưu lại. |
 | **Màn hình trong chat** | Chỉ khi bạn bấm Show my screen rồi Send. Ảnh gửi tới AI bạn chọn. |
 | **Theo dõi** | Không có. Bản fork này không bao giờ kiểm tra cập nhật. |
 
@@ -181,7 +185,7 @@ Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệ
 
 ## Phát hành và phiên bản
 
-GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Bản tự động tiếp theo có phiên bản tối thiểu 1.2.0, sau đó tăng số cuối (1.2.1, 1.2.2, …). Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
+GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Sau 1.2.0, mỗi bản phát hành tự động sẽ tăng số cuối (1.2.1, 1.2.2, …). Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
 
 Orbit Companion không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
 

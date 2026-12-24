@@ -130,13 +130,21 @@
         <p>You can change any of them in Settings.</p>
 
         <h2 id="privacy">7. What leaves your PC</h2>
-        <p><strong>1.2.0 in development.</strong> Open Settings → Privacy to revoke a host and port. Standard keeps existing prompts. Remote requests only includes LAN servers. Always preview also covers loopback. Press Ctrl+Enter to review a single text action, follow-up, Chat or Companion request.</p>
-        <p>Check the destination and model, uncheck optional context or files and choose Send once for this request. Esc cancels. Excluded apps withhold automatic app names, window titles and Companion window captures. Selected text and full-screen images may still reveal sensitive content. Hide private windows before using Show my screen. Voice and computer control have separate permissions. Use the final server URL because completion requests do not follow redirects.</p>
+        <h3><a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0">Privacy &amp; Control · 1.2.0</a></h3>
+        <p>Try a one-time preview in Chat. Attach two files, type a question and press <kbd>Ctrl+Enter</kbd>. You can also preview a text action, a follow-up or a Companion question.</p>
+        <ol>
+          <li>Check the provider, model, host and port. Expand the preview to inspect the content.</li>
+          <li>Under <b>Optional</b>, uncheck one file. You can also leave out a window title, an earlier reply or a message and its files.</li>
+          <li>Choose <b>Send</b> to approve this request once, or press <kbd>Esc</kbd> to return to your draft. The next request has its own choices.</li>
+        </ol>
+        <p>In <b>Settings → Privacy → Request preview</b>, <b>Standard</b> keeps the usual prompts. <b>Remote requests only</b> includes LAN servers. <b>Always preview</b> also includes servers on this computer. Use <b>Approved destinations</b> to revoke one host and port or all approvals.</p>
+        <p><b>Excluded applications</b> blocks automatic sharing of app names, window titles, Companion window images and accessibility text. Selected text and <b>Show my screen</b> can still reveal private content. Hide sensitive windows before sharing the display.</p>
+        <p>Voice and computer control have separate permissions. Enter the final server URL because completion requests do not follow redirects.</p>
         <table>
           <tr><th>What</th><th>Where it goes</th></tr>
           <tr><td><b>Your text</b></td><td>To the AI you chose, and only when you pick an action. With Ollama it stays on your PC.</td></tr>
           <tr><td><b>API keys</b></td><td>On your PC, encrypted. Sent only to their own AI.</td></tr>
-          <tr><td><b>The window you ask the companion about</b></td><td>Off by default. When on, a picture of that window (and on Windows the button names and text in it) goes to the AI with each question. Never while a password box has focus, never saved.</td></tr>
+          <tr><td><b>The window you ask the companion about</b></td><td>Off by default. When on, a picture of that window (and on Windows the button names and text in it) can accompany your question unless you exclude the app or remove the content in preview. Never while a password box has focus, never saved.</td></tr>
           <tr><td><b>Screen text</b></td><td>The picture is never sent. Orbit reads the text on your PC.</td></tr>
           <tr><td><b>Tracking</b></td><td>None. Orbit Companion never checks for updates.</td></tr>
         </table>
