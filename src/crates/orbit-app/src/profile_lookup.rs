@@ -22,6 +22,16 @@ fn stable_program(mut read: impl FnMut() -> Foreground) -> Option<String> {
     (!blocked && again == name).then_some(name)
 }
 
+/// Use the same complete executable name as the picker, independently of menu profiles.
+pub(super) fn verified_program(hwnd: isize) -> Option<String> {
+    use crate::sys::{input, keys};
+    if hwnd == 0 || keys::grab_foreground() != hwnd {
+        return None;
+    }
+    let name = stable_program(input::profile_foreground)?;
+    (keys::grab_foreground() == hwnd).then_some(name)
+}
+
 impl Lookup {
     pub(super) fn on_open(&mut self, profiles: &ContextProfiles) -> Option<String> {
         self.detect(profiles, BUDGET, crate::sys::input::profile_foreground)

@@ -10,6 +10,7 @@ use orbit_core::companion::{
     risky_command, valid_command, valid_image, valid_link, valid_saying, Rect, AUTO, BUBBLE_H,
     BUBBLE_W, PANEL_MAX_MESSAGES, PANEL_W, SEE_MAX_SIDE,
 };
+use orbit_core::settings::Settings;
 use orbit_core::shot::{Area, Shot};
 use orbit_providers::CancellationToken;
 use serde_json::{json, Value};
@@ -38,7 +39,7 @@ pub struct CompanionState {
     pub typing: bool,
     pub fg: isize,
     /// The app the user was in when the panel opened, for the model (only with Share context on).
-    pub ctx: Option<String>,
+    pub ctx: Option<orbit_core::context::WindowContext>,
     origin: Option<String>,
     /// That app's window, for a command or a link from the panel.
     pub target: Option<Target>,
@@ -111,6 +112,16 @@ enum Step<'a> {
 }
 
 impl Target {
+    fn can_capture(&self, cfg: &Settings) -> bool {
+        !self.blocked
+            && self.hwnd != 0
+            && capture_allowed(
+                cfg,
+                self.program.as_deref(),
+                crate::profile_lookup::verified_program(self.hwnd).as_deref(),
+            )
+    }
+
     fn focused(&self) -> bool {
         self.hwnd != 0
             && !self.blocked
@@ -171,8 +182,17 @@ const PENDING: u8 = 0;
 const ALLOWED: u8 = 1;
 const REVOKED: u8 = 2;
 
+fn capture_allowed(cfg: &Settings, program: Option<&str>, live: Option<&str>) -> bool {
+    cfg.companion_see_window
+        && program.is_some_and(|name| !name.is_empty() && Some(name) == live && !cfg.excludes(name))
+}
+
 fn sharing_allowed(permission: &AtomicU8, enabled: bool, chip: bool) -> bool {
     enabled && chip && permission.load(Ordering::SeqCst) == ALLOWED
+}
+
+pub(super) fn window_revoked(permission: &AtomicU8) -> bool {
+    permission.load(Ordering::SeqCst) != ALLOWED
 }
 
 /// A masked companion is the only permitted overlap.
@@ -214,6 +234,9 @@ fn window_files(
         mime: "image/png".into(),
         data: base64::engine::general_purpose::STANDARD.encode(cropped.to_png()?),
     }];
+    if inspect()?.authorized(hwnd)? != (rect, mask) {
+        return None;
+    }
     if let Some(data) = words(rect) {
         files.push(Attachment {
             kind: AttachmentKind::Text,
@@ -242,6 +265,8 @@ fn window_words(shared: &pipeline::Shared, hwnd: isize, rect: Area) -> Option<St
 #[derive(Clone)]
 pub struct Target {
     pub hwnd: isize,
+    /// Full executable identifier used for privacy, independent of the command label.
+    program: Option<String>,
     exe: String,
     /// Its friendly name, the only part the page sees.
     pub app: String,
@@ -252,6 +277,30 @@ pub struct Target {
 }
 
 impl App {
+    pub(crate) fn apply_companion_privacy(&mut self, cfg: &Settings) {
+        if self
+            .companion
+            .ctx
+            .as_ref()
+            .is_some_and(|c| !cfg.permits_context(c))
+        {
+            self.companion.ctx = None;
+        }
+        let program = self
+            .companion
+            .target
+            .as_ref()
+            .and_then(|t| t.program.as_deref());
+        if !cfg.companion_see_window || program.is_none_or(|name| cfg.excludes(name)) {
+            self.companion.see_ok.store(REVOKED, Ordering::SeqCst);
+            self.companion.seen.store(false, Ordering::SeqCst);
+            self.companion.point = None;
+            if let Some(w) = self.companion.win.as_mut() {
+                w.emit("companion-set", &json!({"stopSharing": true}));
+            }
+        }
+    }
+
     fn companion_image(&self) -> String {
         std::fs::read_to_string(self.shared.store.dir.join(IMAGE_FILE))
             .ok()
@@ -500,7 +549,17 @@ impl App {
             "companion-focus" if a[0].as_u64() == Some(self.companion.serial) => {
                 self.companion_type(true)
             }
-            "companion-unshare" => self.companion.see_ok.store(REVOKED, Ordering::SeqCst),
+            "companion-unshare" => {
+                self.companion.see_ok.store(REVOKED, Ordering::SeqCst);
+                if self
+                    .cs
+                    .review
+                    .as_ref()
+                    .is_some_and(|r| r.flow == orbit_core::privacy::Flow::Companion)
+                {
+                    self.dismiss();
+                }
+            }
             "companion-ask" => self.companion_ask(a),
             "companion-new" if a[0].as_u64() == Some(self.companion.session) => {
                 self.cancel_companion()
@@ -600,10 +659,8 @@ impl App {
         if self.companion.win.as_ref().is_none_or(|w| !w.visible) {
             return;
         }
-        let share = self.shared.store.load_settings().share_context;
+        let cfg = self.shared.store.load_settings();
         self.cancel_companion();
-        // Read now: the companion never takes focus, so this is still the app the user is in.
-        self.companion.ctx = if share { context_now() } else { None };
         // The window a command from the panel is typed into. Kept on this machine: only its name goes to the page.
         let hwnd = sys::keys::grab_foreground();
         self.companion.target = if sys::keys::foreground_is_self() {
@@ -613,20 +670,27 @@ impl App {
                 .filter(|(exe, _)| !exe.is_empty() && hwnd == sys::keys::grab_foreground())
                 .map(|(exe, blocked)| Target {
                     hwnd,
+                    program: crate::profile_lookup::verified_program(hwnd),
                     app: app_label(&exe),
                     blocked,
                     browser: is_browser(&exe),
                     exe,
                 })
         };
+        self.companion.ctx = self
+            .companion
+            .target
+            .as_ref()
+            .filter(|t| !t.blocked && t.program.as_ref().is_some_and(|p| !cfg.excludes(p)))
+            .and_then(|t| context_now(&cfg, t.hwnd));
         // FK-10: the window's picture goes with a question only if no password box has focus there. UI Automation can
         // take a moment. Each request also checks focus before and after capturing.
-        let see = self.shared.store.load_settings().companion_see_window
+        let see = cfg.companion_see_window
             && self
                 .companion
                 .target
                 .as_ref()
-                .is_some_and(|t| !t.blocked && t.hwnd != 0);
+                .is_some_and(|t| t.can_capture(&cfg));
         #[cfg(target_os = "linux")]
         let see = see && !sys::wayland::active();
         let ok = Arc::new(AtomicU8::new(if see { PENDING } else { REVOKED }));
@@ -642,8 +706,12 @@ impl App {
         };
         if see {
             let shared = self.shared.clone();
+            let target = self.companion.target.clone();
             self.rt.spawn_blocking(move || {
-                if !shared.capture.uia.password_focused() {
+                if ok.load(Ordering::SeqCst) == PENDING
+                    && target.is_some_and(|t| t.can_capture(&shared.store.load_settings()))
+                    && !shared.capture.uia.password_focused()
+                {
                     let _ =
                         ok.compare_exchange(PENDING, ALLOWED, Ordering::SeqCst, Ordering::SeqCst);
                 }
@@ -751,6 +819,7 @@ impl App {
 
     /// A question typed in the panel: the panel's short conversation goes to the model, the reply streams back into it.
     fn companion_ask(&mut self, a: &Value) {
+        let manual = a[4].as_bool() == Some(true);
         let Some(id) = a[0].as_u64() else { return };
         if !self.companion.accept_question(a[3].as_u64(), id) {
             return;
@@ -780,7 +849,11 @@ impl App {
                     }
                     return;
                 }
-                let ctx = self.companion.ctx.clone().filter(|_| cfg.share_context);
+                let mut ctx = self
+                    .companion
+                    .ctx
+                    .clone()
+                    .filter(|c| cfg.permits_context(c));
                 // FK-10: the page's chip says the window goes with the question (the user can take it off).
                 // The panel accepts typed history only. Never trust page-supplied attachments.
                 for message in &mut messages {
@@ -838,7 +911,7 @@ impl App {
                                         || sys::keys::grab_foreground() != hwnd
                                         || sys::input::foreground()? != (t.exe.clone(), false)
                                         || permission.load(Ordering::SeqCst) != ALLOWED
-                                        || !s.store.load_settings().companion_see_window
+                                        || !t.can_capture(&s.store.load_settings())
                                     {
                                         return None;
                                     }
@@ -857,12 +930,18 @@ impl App {
                         .unwrap_or_default();
                         if let (Some(last), Some(files)) = (messages.last_mut(), files) {
                             if allowed.load(Ordering::SeqCst) == ALLOWED
-                                && shared.store.load_settings().companion_see_window
+                                && turn.target.as_ref().is_some_and(|target| {
+                                    target.can_capture(&shared.store.load_settings())
+                                })
                             {
                                 last.attachments = Some(files);
                                 seen.store(true, Ordering::SeqCst);
                             }
                         }
+                    }
+                    // A failed capture can indicate a focus change even if focus has since returned.
+                    if requested && !seen.load(Ordering::SeqCst) {
+                        ctx = None;
                     }
                     if let Some(request) = turn.after_capture(|turn| async move {
                         if !turn.still_here(panel) {
@@ -872,11 +951,16 @@ impl App {
                         pipeline::run_chat(
                             shared,
                             turn.serial,
-                            messages,
-                            ctx,
+                            pipeline::ChatDraft {
+                                messages,
+                                context: ctx,
+                                window_program: turn.target.and_then(|t| t.program),
+                                window_permission: Some(allowed),
+                            },
                             info,
                             ChatTo::Companion,
                             turn.cancel,
+                            manual,
                         )
                         .await;
                     }) {
@@ -908,6 +992,9 @@ impl App {
         let mut open = None;
         let mut point = false;
         if ch == "companion-done" {
+            if payload["windowIncluded"] != true {
+                self.companion.seen.store(false, Ordering::SeqCst);
+            }
             let text = payload["text"].as_str().unwrap_or("").to_string();
             let eligible = turn
                 .target
@@ -979,7 +1066,10 @@ impl App {
             let Some(t) = turn.target.as_ref() else {
                 return;
             };
-            if turn.cancel.is_cancelled() || !t.focused() {
+            if turn.cancel.is_cancelled()
+                || !t.focused()
+                || !t.can_capture(&shared.store.load_settings())
+            {
                 return;
             }
             let area = sys::keys::window_rect(t.hwnd).and_then(|rect| {
@@ -1106,6 +1196,63 @@ mod capture_tests {
     }
 
     #[test]
+    fn pc03_unverified_or_excluded_targets_never_start_native_reads() {
+        let cfg = orbit_core::settings::Settings {
+            share_context: true,
+            companion_see_window: true,
+            excluded_apps: vec!["Secret".into()],
+            ..Default::default()
+        };
+        for (program, live) in [
+            (Some("Secret"), Some("Secret")),
+            (Some("Safe"), Some("Secret")),
+            (Some("Safe"), None),
+            (None, None),
+        ] {
+            let reads = std::cell::Cell::new(0);
+            let files = window_files(
+                42,
+                || {
+                    if !capture_allowed(&cfg, program, live) {
+                        return None;
+                    }
+                    reads.set(reads.get() + 1);
+                    Some(CLEAR)
+                },
+                || panic!("capture"),
+                |_| panic!("accessibility"),
+            );
+            assert_eq!(reads.get(), 0);
+            assert_eq!(mock_request(files)["content"], "question");
+        }
+        assert!(capture_allowed(&cfg, Some("Safe"), Some("Safe")));
+    }
+
+    #[test]
+    fn pc03_switch_after_screenshot_skips_accessibility_read() {
+        let switched = std::cell::Cell::new(false);
+        let reads = std::cell::Cell::new(0);
+        let files = window_files(
+            42,
+            || (!switched.get()).then_some(CLEAR),
+            || {
+                switched.set(true);
+                synthetic()
+            },
+            |_| {
+                reads.set(reads.get() + 1);
+                Some("private".into())
+            },
+        );
+        assert!(files.is_none());
+        assert_eq!(
+            reads.get(),
+            0,
+            "accessibility must not run after losing the target"
+        );
+    }
+
+    #[test]
     fn missing_minimized_obscured_or_switched_targets_send_text_only() {
         for state in [
             None,
@@ -1223,6 +1370,7 @@ mod turn_tests {
             cancel: CancellationToken::new(),
             target: Some(Target {
                 hwnd,
+                program: Some("app".into()),
                 exe: "app".into(),
                 app: "App".into(),
                 blocked: false,

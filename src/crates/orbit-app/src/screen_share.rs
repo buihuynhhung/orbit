@@ -8,9 +8,32 @@ use std::time::Duration;
 /// Longest side of the picture sent to the model: enough to read text, small enough for every provider's limit.
 const MAX_SIDE: u32 = 1600;
 
+fn display_allowed(excluded: &[String], confirm: impl FnOnce() -> bool) -> bool {
+    excluded.is_empty() || confirm()
+}
+
+#[test]
+fn pc03_display_share_needs_explicit_confirmation_with_exclusions() {
+    assert!(display_allowed(&[], || panic!("unexpected prompt")));
+    let excluded = vec!["editor".to_owned()];
+    assert!(!display_allowed(&excluded, || false));
+    assert!(display_allowed(&excluded, || true));
+}
+
 impl App {
     pub(crate) fn chat_screen(&mut self) {
         let Some(c) = self.chat.as_ref() else { return };
+        let cfg = self.shared.store.load_settings();
+        if !display_allowed(&cfg.excluded_apps, || {
+            let tr = |s: &str| orbit_core::i18n::tr(self.ui_lang, s, &[]);
+            crate::sys::dialog::ask_yes_no(
+                &tr("Show my screen"),
+                &tr("Capture the entire display?"),
+                &tr("The picture may include excluded applications. Hide sensitive windows before continuing."),
+            )
+        }) {
+            return;
+        }
         let p = c.window.outer_position().unwrap_or_default();
         let s = c.window.inner_size();
         let (cx, cy) = (p.x + s.width as i32 / 2, p.y + s.height as i32 / 2);

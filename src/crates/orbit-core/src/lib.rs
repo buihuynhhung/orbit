@@ -16,6 +16,7 @@ pub mod kind;
 pub mod layout;
 pub mod ocr_text;
 pub mod place;
+pub mod privacy;
 pub mod profiles;
 pub mod prompts;
 pub mod region;

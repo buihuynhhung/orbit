@@ -291,7 +291,7 @@ footer a { color: var(--muted); }
 .guide article p { margin: 12px 0; }
 .guide article li { margin: 6px 0; }
 .guide article img { border-radius: 14px; border: 1px solid var(--line); margin: 18px 0; }
-.guide article img.narrow { max-width: 360px; }
+.guide article img.narrow { max-width: min(100%, 360px); }
 @media (max-width: 860px) { .guide { grid-template-columns: minmax(0, 1fr); gap: 24px; } .guide nav.toc { position: static; } }
 table { width: 100%; border-collapse: collapse; margin: 16px 0; background: var(--surface); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); font-size: .95rem; }
 th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }

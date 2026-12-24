@@ -205,6 +205,10 @@ pub struct Settings {
     /// Fork: tell the model the app and window in front, and offer the screen to the chat. Off by default: window titles
     /// can name files, mails or sites, so the user turns it on after a notice.
     pub share_context: bool,
+    #[serde(default)]
+    pub request_preview: crate::privacy::PreviewMode,
+    #[serde(default)]
+    pub excluded_apps: Vec<String>,
     /// Fork: a command in a companion panel answer is typed and run (Enter pressed) without the user's click. Off by default;
     /// risky commands (`companion::risky_command`) always wait for the click and are never run with Enter.
     pub companion_auto_run: bool,
@@ -265,6 +269,8 @@ impl Default for Settings {
             companion_x: crate::companion::AUTO,
             companion_y: crate::companion::AUTO,
             share_context: false,
+            request_preview: crate::privacy::PreviewMode::Standard,
+            excluded_apps: Vec::new(),
             companion_auto_run: false,
             companion_see_window: false,
             companion_shortcut: "Alt+Shift+Space".into(),
@@ -1006,6 +1012,13 @@ fn validate(input: &Value, previous_actions: Option<&[CustomAction]>) -> Result<
         companion_x: spot("companionX"),
         companion_y: spot("companionY"),
         share_context: flag("shareContext", d.share_context),
+        excluded_apps: crate::privacy::validate_exclusions(o.get("excludedApps"))?,
+        request_preview: match o.get("requestPreview") {
+            Some(value) => {
+                serde_json::from_value(value.clone()).map_err(|_| "Invalid preview mode.")?
+            }
+            None => d.request_preview,
+        },
         companion_auto_run: flag("companionAutoRun", d.companion_auto_run),
         companion_see_window: flag("companionSeeWindow", d.companion_see_window),
         companion_shortcut: companion_sc,

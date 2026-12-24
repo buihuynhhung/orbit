@@ -23,6 +23,21 @@ function page() {
 }
 const a = {provider:"Custom", host:"127.0.0.1:9011", model:"sample", route:"a"};
 const b = {...a, host:"127.0.0.1:9012", route:"b"};
+test("cancelling a preview restores the exact draft and image without retrying", () => {
+  const f = page();
+  f.window.__emit("chat-info", a);
+  const image = {kind:"image",name:"screen.png",mime:"image/png",data:"QUJD"};
+  f.window.__emit("chat-attach", image);
+  f.get("input").value = "  draft  ";
+  f.get("preview").onclick();
+  assert.equal(f.turns()[0].a[3], true);
+  f.window.__emit("chat-stopped", {id:1});
+  assert.equal(f.turns().length, 1);
+  assert.equal(f.get("input").value, "  draft  ");
+  f.get("input").keydown({key:"Enter",ctrlKey:true,preventDefault:noop});
+  assert.deepEqual(f.turns()[1].a[1], [{role:"user",content:"draft",attachments:[image]}]);
+  assert.equal(f.turns()[1].a[3], true);
+});
 test("an open chat refreshes the destination and ignores an older startup reply", async () => {
   const f = page();
   f.window.__emit("chat-info", b);

@@ -34,7 +34,7 @@ impl OpenAi {
             model: model.into(),
             url: url.into(),
             compat: false,
-            client: reqwest::Client::new(),
+            client: crate::provider_client(),
         }
     }
 
@@ -174,6 +174,7 @@ fn no_model_list() -> ProviderError {
 /// lists several hundred).
 pub async fn list_models(base: &str, api_key: Option<&str>) -> Result<Vec<String>, ProviderError> {
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|_| net_error())?;

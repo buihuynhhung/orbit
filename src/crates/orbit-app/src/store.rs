@@ -65,13 +65,17 @@ impl Store {
             ));
         }
         let bytes = serde_json::to_vec_pretty(&settings_for_disk(s, &previous))?;
+        self.replace_json("settings", &bytes)
+    }
+
+    fn replace_json(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
-        let (stage, mut file) = self.stage_settings()?;
+        let (stage, mut file) = self.stage_json(name)?;
         let result = (|| {
-            file.write_all(&bytes)?;
+            file.write_all(bytes)?;
             file.sync_all()?;
             drop(file);
-            std::fs::rename(&stage, self.dir.join("settings.json"))
+            std::fs::rename(&stage, self.dir.join(format!("{name}.json")))
         })();
         if result.is_err() {
             let _ = std::fs::remove_file(&stage);
@@ -79,13 +83,12 @@ impl Store {
         result
     }
 
-    // Only settings.json is committed. Never reuse another process's or an
-    // interrupted save's temporary file, even if the process ID is recycled.
-    fn stage_settings(&self) -> io::Result<(PathBuf, std::fs::File)> {
+    // Never reuse a temporary file from another process or an interrupted save.
+    fn stage_json(&self, name: &str) -> io::Result<(PathBuf, std::fs::File)> {
         for n in 0..128 {
             let path = self
                 .dir
-                .join(format!(".settings.{}.{n}.tmp", std::process::id()));
+                .join(format!(".{name}.{}.{n}.tmp", std::process::id()));
             match std::fs::File::create_new(&path) {
                 Ok(file) => return Ok((path, file)),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -178,29 +181,42 @@ impl Store {
 
     // ---- hosts the user allowed text to go to (#125): a JSON array of `host[:port]` ----
 
-    fn approved_hosts(&self) -> Vec<String> {
-        read_json(&self.dir.join("approved-destinations.json"))
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default()
+    pub fn approved_hosts(&self) -> io::Result<Vec<String>> {
+        let bytes = match std::fs::read(self.dir.join("approved-destinations.json")) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            other => other?,
+        };
+        let raw = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+        Ok(serde_json::from_slice(raw)?)
     }
 
     pub fn destination_approved(&self, host: &str) -> bool {
-        self.approved_hosts().iter().any(|h| h == host)
+        self.approved_hosts()
+            .is_ok_and(|hosts| hosts.iter().any(|h| h == host))
     }
 
     pub fn approve_destination(&self, host: &str) {
-        let mut hosts = self.approved_hosts();
+        let Ok(mut hosts) = self.approved_hosts() else {
+            return;
+        };
         if hosts.iter().any(|h| h == host) {
             return;
         }
         hosts.push(host.to_string());
         // If this fails Orbit asks again next time, which is the safe side.
-        if std::fs::create_dir_all(&self.dir).is_ok() {
-            let _ = std::fs::write(
-                self.dir.join("approved-destinations.json"),
-                serde_json::json!(hosts).to_string(),
-            );
+        let _ = self.replace_json(
+            "approved-destinations",
+            &serde_json::to_vec(&hosts).unwrap(),
+        );
+    }
+
+    pub fn revoke_destination(&self, host: Option<&str>) -> io::Result<()> {
+        let mut hosts = self.approved_hosts()?;
+        match host {
+            Some(host) => hosts.retain(|h| h != host),
+            None => hosts.clear(),
         }
+        self.replace_json("approved-destinations", &serde_json::to_vec(&hosts)?)
     }
 
     // ---- update reminder: {version, at} when the user last answered "Later" ----
@@ -222,14 +238,14 @@ impl Store {
 }
 
 #[cfg(test)]
-mod recoverable {
+pub(crate) mod recoverable {
     use super::*;
     use serde_json::json;
     use std::fs;
 
-    struct Temp(Store);
+    pub(crate) struct Temp(pub(crate) Store);
     impl Temp {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             let dir = std::env::temp_dir().join(format!(
                 "orbit-save-{}-{}",
@@ -246,6 +262,196 @@ mod recoverable {
     impl Drop for Temp {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0.dir);
+        }
+    }
+
+    #[test]
+    fn pc06_upgrade_restart_and_fail_closed_on_invalid_privacy_settings() {
+        use orbit_core::privacy::PreviewMode;
+        let tmp = Temp::new();
+        let store = &tmp.0;
+        let path = store.dir.join("settings.json");
+        let old = json!({"provider":"ollama","shareContext":false,"companionSeeWindow":false,
+            "contextProfiles":{"enabled":true,"profiles":[{"id":"editor","name":"Code","applications":["editor"],"actionIds":["fix"]}]}});
+        fs::write(&path, old.to_string()).unwrap();
+        store.approve_destination("localhost:9001");
+        let mut cfg = store.load_settings();
+        assert_eq!(cfg.request_preview, PreviewMode::Standard);
+        assert!(cfg.excluded_apps.is_empty());
+        assert!(cfg.context_profiles.matching_profile("editor").is_some());
+        cfg.request_preview = PreviewMode::Always;
+        cfg.excluded_apps = vec!["editor".into()];
+        store.save_settings(&cfg).unwrap();
+        let saved = fs::read(&path).unwrap();
+        let restart = Store {
+            dir: store.dir.clone(),
+            orbit_dir: None,
+        };
+        assert_eq!(restart.load_settings(), cfg);
+        for invalid in [
+            "{",
+            r#"{"requestPreview":"invalid","shareContext":true}"#,
+            r#"{"excludedApps":[null],"companionSeeWindow":true}"#,
+        ] {
+            fs::write(&path, invalid).unwrap();
+            let fallback = restart.load_settings();
+            assert!(!fallback.share_context && !fallback.companion_see_window);
+            assert!(restart.save_settings(&fallback).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
+            assert!(restart.destination_approved("localhost:9001"));
+            assert!(!restart.destination_approved("localhost:9002"));
+        }
+        fs::write(&path, saved).unwrap();
+        assert_eq!(restart.load_settings(), cfg);
+    }
+
+    #[test]
+    fn pc03_exclusions_survive_restart_independently_of_profiles() {
+        use orbit_core::settings::validate_settings_with_current as patch;
+        let tmp = Temp::new();
+        let store = &tmp.0;
+        let mut cfg = store.load_settings();
+        assert!(cfg.excluded_apps.is_empty());
+        for enabled in [false, true] {
+            let profiles = json!({"enabled":enabled,"profiles":[
+                {"id":"one","name":"Work","applications":["editor"],"actionIds":["fix"]}]});
+            cfg = patch(
+                &json!({"contextProfiles":profiles,"shareContext":true}),
+                &cfg,
+            )
+            .unwrap();
+            let next = patch(&json!({"excludedApps":[" Editor ","chat.app"]}), &cfg).unwrap();
+            store
+                .save_settings(&patch(&json!({"history":true}), &next).unwrap())
+                .unwrap();
+            let restored = Store {
+                dir: store.dir.clone(),
+                orbit_dir: None,
+            }
+            .load_settings();
+            assert_eq!(restored.context_profiles, cfg.context_profiles);
+            assert_eq!(
+                restored
+                    .context_profiles
+                    .matching_profile("editor")
+                    .is_some(),
+                enabled
+            );
+            assert!(restored.excludes("EDITOR"));
+            assert_eq!(restored.excludes("editor.exe"), cfg!(windows));
+            assert!(restored.excludes("chat.app"));
+            assert!(!restored.excludes("chat"));
+            for invalid in [
+                json!(null),
+                json!([" "]),
+                json!(["editor", "EDITOR"]),
+                json!(["a/b"]),
+                json!(["a\\b"]),
+                json!([3]),
+            ] {
+                assert!(patch(&json!({"excludedApps":invalid}), &restored).is_err());
+            }
+            cfg = patch(&json!({"excludedApps":[]}), &restored).unwrap();
+            store.save_settings(&cfg).unwrap();
+            assert!(!store.load_settings().excludes("editor"));
+        }
+    }
+
+    #[test]
+    fn pc02_upgrade_revoke_restart_and_preserve_unrelated_files() {
+        use orbit_core::privacy::PreviewMode;
+        let tmp = Temp::new();
+        let store = &tmp.0;
+        let old = json!({"shareContext":true,"companionSeeWindow":true,"provider":"ollama",
+            "contextProfiles":{"enabled":true,"profiles":[{"id":"a","name":"Editor","applications":["edit"],"actionIds":["fix"]}]}});
+        fs::write(store.dir.join("settings.json"), old.to_string()).unwrap();
+        fs::write(
+            store.dir.join("approved-destinations.json"),
+            br#"["localhost:80","example.invalid","localhost:81"]"#,
+        )
+        .unwrap();
+        for name in ["history.json", "keys.json"] {
+            fs::write(store.dir.join(name), b"fixture").unwrap();
+        }
+        let initial = store.load_settings();
+        assert_eq!(initial.request_preview, PreviewMode::Standard);
+        assert!(
+            initial.context_profiles.enabled
+                && initial.share_context
+                && initial.companion_see_window
+        );
+        let next = orbit_core::settings::validate_settings_with_current(
+            &json!({"requestPreview":"remote"}),
+            &initial,
+        )
+        .unwrap();
+        store.save_settings(&next).unwrap();
+        assert_eq!(store.approved_hosts().unwrap().len(), 3);
+        assert_eq!(
+            crate::settings_ipc::destination_list(store),
+            json!({
+                "ok":true,"destinations":[
+                    {"host":"localhost:80","local":true},
+                    {"host":"example.invalid","local":false},
+                    {"host":"localhost:81","local":true}
+                ]
+            })
+        );
+        store.revoke_destination(Some("localhost:80")).unwrap();
+        let restarted = Store {
+            dir: store.dir.clone(),
+            orbit_dir: None,
+        };
+        assert_eq!(restarted.load_settings(), next);
+        assert_eq!(next.request_preview, PreviewMode::Remote);
+        assert_eq!(next.context_profiles, initial.context_profiles);
+        assert!(!restarted.destination_approved("localhost:80"));
+        assert!(restarted.destination_approved("localhost:81"));
+        assert!(restarted.destination_approved("example.invalid"));
+        restarted.revoke_destination(None).unwrap();
+        assert!(store.approved_hosts().unwrap().is_empty());
+        assert_eq!(store.load_settings(), next);
+        for name in ["history.json", "keys.json"] {
+            assert_eq!(fs::read(store.dir.join(name)).unwrap(), b"fixture");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pc02_denied_revocation_keeps_approvals_until_retry() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = Temp::new();
+        tmp.0.approve_destination("one.invalid");
+        let path = tmp.0.dir.join("approved-destinations.json");
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        assert!(tmp.0.revoke_destination(None).is_err());
+        assert!(tmp.0.destination_approved("one.invalid"));
+        assert_eq!(fs::read_dir(&tmp.0.dir).unwrap().count(), 1);
+        drop(lock);
+        tmp.0.revoke_destination(None).unwrap();
+        assert!(!tmp.0.destination_approved("one.invalid"));
+    }
+
+    #[test]
+    fn pc02_unreadable_or_private_entries_are_not_returned_to_settings() {
+        let tmp = Temp::new();
+        let file = tmp.0.dir.join("approved-destinations.json");
+        for raw in [
+            "broken",
+            r#"["user:SECRET@example.invalid"]"#,
+            r#"["example.invalid/SECRET"]"#,
+        ] {
+            fs::write(&file, raw).unwrap();
+            assert_eq!(
+                crate::settings_ipc::destination_list(&tmp.0),
+                json!({"ok":false})
+            );
+            assert!(!tmp.0.destination_approved("example.invalid"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), raw);
         }
     }
     #[test]
@@ -400,7 +606,7 @@ mod recoverable {
             ..Settings::default()
         };
         tmp.0.save_settings(&old).unwrap();
-        let (path, mut stage) = tmp.0.stage_settings().unwrap();
+        let (path, mut stage) = tmp.0.stage_json("settings").unwrap();
         stage.write_all(b"{").unwrap();
         drop(stage);
         let restart = Store {

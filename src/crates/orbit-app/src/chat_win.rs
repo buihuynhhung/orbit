@@ -140,6 +140,14 @@ impl ChatWin {
 impl crate::App {
     /// All chat hides, including temporary screen capture, discard the active dictation first.
     pub(crate) fn hide_chat(&mut self) {
+        if self
+            .cs
+            .review
+            .as_ref()
+            .is_some_and(|r| r.flow == orbit_core::privacy::Flow::Chat)
+        {
+            self.dismiss();
+        }
         self.cancel_dictation();
         if let Some(chat) = self.chat.as_ref() {
             chat.window.set_visible(false);

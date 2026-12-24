@@ -88,7 +88,7 @@ Baseline: Orbit 0.0.18. Status values: `todo`, `wip`, `done`, `verified` (done a
 
 | ID | Feature | Behavior to match | Status |
 |---|---|---|---|
-| F-80 | Settings window | Tabs General, AI provider, Voice, Actions, History, About. The only window that edits configuration | done |
+| F-80 | Settings window | Tabs General, AI provider, Voice, History, Actions, Profiles, Privacy and About. The only window that edits configuration | done |
 | F-81 | History | Off by default. Entries deleted after 7 days. Search, copy, delete | done |
 | F-82 | First-run tutorial | Pointer tutorial, 27 steps, replay from Settings, About or tray | done |
 | F-83 | Interface languages | English, French, Spanish, German, Arabic, Persian, Turkish, Simplified Chinese (#104). `system` follows Windows. RTL layout for Arabic and Persian | done |
@@ -144,6 +144,28 @@ SCP-03 applies profile order to Ring, Stack, Arc and Dock. [Menu state tests](..
 SCP-04 adds Settings → Profiles with explicit Save and Cancel. [Draft tests](../tests/profile-settings.cjs) cover reassignment, duplication, ordering, limits, failed saves and changes from the Actions tab. In a disposable session, check running-app discovery, manual entry, drag and keyboard reordering, RTL and persistence. Remove an assignment and confirm the next menu falls back to global actions.
 
 SCP-05 adds editable Coding, Writing and Messaging templates. [Settings IPC tests](../src/crates/orbit-app/src/settings_ipc.rs) check their initial action order and preservation of existing settings. Check that each localized draft starts with no app assignments, supports custom actions and can be cancelled without changing the next draft.
+
+PC-02 adds Privacy settings. Check [host revocation and restart](../src/crates/orbit-app/src/store.rs), [stale confirmation IDs](../src/crates/orbit-app/src/pipeline.rs) and the [Settings bridge](../tests/privacy-settings.cjs). The saved preview mode determines automatic review eligibility in the core. PC-04 owns the review screen. On a disposable desktop, confirm that switching between General and Privacy retains consent choices, a revoked destination prompts again and an old card cannot approve a newer request.
+
+PC-03 adds [application exclusions](../tests/privacy-exclusions.cjs) independently of profile matching. Check [restart with profiles on and off](../src/crates/orbit-app/src/store.rs), [capture and accessibility counters](../src/crates/orbit-app/src/companion_win.rs), [loopback payloads](../src/crates/orbit-app/src/pipeline.rs) and [display confirmation](../src/crates/orbit-app/src/screen_share.rs). Windows automated tests use synthetic windows and the Edge Settings check uses mock IPC. Native desktop checks remain open. On Windows and X11, switch between allowed and excluded programs during capture and check that no stale image, text or title reaches the provider. On GNOME Wayland, Companion window capture stays disabled. An unverifiable window must supply no automatic context. On all three, check that cancelling explicit display sharing adds no attachment.
+
+PC-04 adds a shared [review card](../src/ui/result-popup/result.html). Check the [one-shot review and loopback tests](../src/crates/orbit-app/src/pipeline.rs), [decision IPC](../tests/privacy-preview.cjs), [four menu styles](../tests/profile-menu.cjs), [Chat draft and image](../tests/chat-privacy.cjs) and [Companion draft](../tests/companion-turns.cjs). Headless Edge with synthetic IPC covered all eight languages, collapsed content, image rendering, keyboard controls, light and dark themes and RTL. Native focus and clipboard checks remain open. On disposable Windows, X11 and Wayland sessions, check Ctrl+Enter, Ctrl+Alt+F, Esc ownership, source focus and clipboard restoration. Confirm that closing a review leaves a new destination unapproved.
+
+PC-05 adds [per-request exclusions](../src/crates/orbit-core/src/privacy.rs). The [pipeline tests](../src/crates/orbit-app/src/pipeline.rs) exercise two loopback HTTP receivers, unchanged filtered content on retry after a 503 response (streaming may fall back to a regular response), changed Custom paths, stale decisions and Chat and Companion destination boundaries. The [bridge test](../tests/privacy-preview.cjs) checks omission IDs. Headless Edge with mock IPC covered keyboard selection, file-only messages, double Send, Cancel and linked history files in all eight languages. Native desktop testing remains open. Check that revoking window access during review cannot send a pending capture or reactivate the sharing chip.
+
+### PC-06 release readiness
+
+**Partial · 2026-12-24 · Windows 11 x64 working tree.** See [build results](../docs/PROJECT_STATUS.md) and [remaining acceptance criteria](../docs/ROADMAP.md#pc-06--privacy-audit-regression-and-release-validation). Native parity is still open.
+
+| Check | Evidence and limits |
+|---|---|
+| HTTP payloads | [Pipeline tests](../src/crates/orbit-app/src/pipeline.rs) compare preview fields and received Custom requests across two loopback ports, four flows, three modes and manual review on/off (48 cases). The harness injects review decisions. PC-01–05 tests cover cancellation, stale confirmation, exclusions, removed attachments, changed destinations, duplicate decisions and retry. |
+| Destination boundary | A synthetic 307 replay reached a second receiver before the fix. [Provider clients](../src/crates/orbit-providers/src/lib.rs) now decline HTTP redirects. The regression requires a failed request and no second delivery. After one intermittent Windows matrix failure, the fixture prefers IPv6 with IPv4 fallback and waits for peer shutdown. Four focused runs and the filtered workspace rerun passed. |
+| Retention and recovery | The test store contained only settings without synthetic markers, no history or approvals. No marker appeared in focused test output with capture disabled. [Store tests](../src/crates/orbit-app/src/store.rs) reopen synthetic 1.1.x settings, preserve profiles and approvals, check opt-in defaults, persist new choices and prevent overwriting malformed data. This covers fixture storage and recovery, not an installed upgrade or system-wide file inspection. |
+| UI | Headless Edge with mock IPC exercised keyboard input, linked files, file-only drafts, Cancel and double Send across eight languages including RTL, with light and dark samples. Native WebView focus and shortcuts remain untested. |
+| Release | [Version tests](../tests/test_release_workflow.py) failed against the old floor and passed after the change. The local selector alone cannot verify CI packaging. |
+
+Before sign-off, use synthetic data in disposable Windows 10/11, X11 and GNOME Wayland sessions. Upgrade from 1.1.x, restart, simulate a failed save, revoke access during review and inspect logs, history and temporary files for omitted or cancelled markers. Recheck all four menus, custom actions, overrides, clipboard restoration, focus, Esc, screen tools, Chat, Companion, voice and computer control. Record unsupported paths separately. Run [release](../.github/workflows/release.yml) on the exact PR SHA with `dry_run=true` and `bump=auto`. Require 1.2.0, Windows and Linux x64/ARM64 builds, 12 checksum-verified downloads, skipped publication and no new tag or release.
 
 ## 2.5 Prompts
 

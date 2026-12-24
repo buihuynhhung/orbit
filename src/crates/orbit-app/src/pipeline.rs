@@ -4,9 +4,11 @@ use crate::sys::capture::Capture;
 use crate::Ev;
 use orbit_core::actions::with_rewrite_tone;
 use orbit_core::actions::{is_tool, ActionKind, BUILTIN};
+use orbit_core::context::WindowContext;
 use orbit_core::destination::{destination, Destination};
 use orbit_core::history::HistoryEntry;
-use orbit_core::prompts::{build_follow_up, build_request, strip_result_tags, CompletionRequest};
+use orbit_core::privacy::{Prepared, Route, Source};
+use orbit_core::prompts::{build_request, strip_result_tags, CompletionRequest};
 use orbit_core::settings::{action_route, default_model, ProviderId, Settings, PROVIDERS};
 use orbit_providers::anthropic::Anthropic;
 use orbit_providers::gemini::Gemini;
@@ -30,7 +32,50 @@ pub struct Shared {
     last: Mutex<Option<LastRun>>,
     pull: Mutex<Pull>,
     /// The card asking before text first goes to a host (#125): Send answers true, any other close false.
-    confirm: Mutex<Option<tokio::sync::oneshot::Sender<bool>>>,
+    confirm: Mutex<Confirmations>,
+}
+
+struct Confirmation {
+    host: String,
+    sender: tokio::sync::oneshot::Sender<bool>,
+}
+
+#[derive(Default)]
+struct Confirmations {
+    id: u64,
+    pending: Option<Confirmation>,
+}
+
+impl Confirmations {
+    fn ask(&mut self, host: &str) -> (u64, tokio::sync::oneshot::Receiver<bool>) {
+        self.invalidate(None);
+        self.id += 1;
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        self.pending = Some(Confirmation {
+            host: host.into(),
+            sender,
+        });
+        (self.id, receiver)
+    }
+
+    fn take(&mut self, id: u64) -> Option<Confirmation> {
+        if self.id != id {
+            return None;
+        }
+        self.pending.take()
+    }
+
+    fn invalidate(&mut self, host: Option<&str>) -> bool {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| host.is_none_or(|h| h == p.host))
+        {
+            let _ = self.pending.take().unwrap().sender.send(false);
+            return true;
+        }
+        false
+    }
 }
 
 /// The Ollama model download started from Settings. It goes on when Settings is closed.
@@ -49,11 +94,47 @@ struct LastRun {
     id: String,
     input: String,
     base: CompletionRequest,
+    source: Source,
+    context: Option<WindowContext>,
     result: String,
     can_replace: bool,
 }
 
+/// Each worker owns its prepared data, separate from the editable UI draft.
+struct Pending {
+    data: Option<Prepared>,
+    cancel: CancellationToken,
+}
+
+impl Pending {
+    fn new(data: Prepared, cancel: CancellationToken) -> Self {
+        Self {
+            data: Some(data),
+            cancel,
+        }
+    }
+
+    fn active(&mut self) -> Option<&Prepared> {
+        if self.cancel.is_cancelled() {
+            self.data = None;
+        }
+        self.data.as_ref()
+    }
+}
+
 impl Shared {
+    pub(crate) fn clear_excluded_context(&self, cfg: &Settings) {
+        if let Some(last) = self.last.lock().unwrap().as_mut() {
+            if last
+                .context
+                .as_ref()
+                .is_some_and(|c| !cfg.permits_context(c))
+            {
+                last.context = None;
+            }
+        }
+    }
+
     pub fn new(proxy: EventLoopProxy<Ev>, store: Store, capture: Capture) -> Shared {
         Shared {
             proxy,
@@ -78,7 +159,7 @@ impl Shared {
 
     /// Starts a new request: the previous one is cancelled.
     fn begin(&self) -> CancellationToken {
-        self.answer_destination(false); // a newer request replaces a card still asking
+        self.confirm.lock().unwrap().invalidate(None);
         let t = CancellationToken::new();
         if let Some(old) = self.current.lock().unwrap().replace(t.clone()) {
             old.cancel();
@@ -87,40 +168,245 @@ impl Shared {
     }
 
     /// The user's answer on the card that asks before text first goes to a host.
-    pub fn answer_destination(&self, send: bool) {
-        if let Some(tx) = self.confirm.lock().unwrap().take() {
-            let _ = tx.send(send);
+    pub fn answer_destination(&self, id: u64, send: bool) {
+        let mut state = self.confirm.lock().unwrap();
+        if let Some(pending) = state.take(id) {
+            // Serialize the approval write with revocation. The worker never writes it later.
+            if pending.sender.send(send).is_ok() && send {
+                self.store.approve_destination(&pending.host);
+            }
         }
+    }
+
+    pub fn confirming(&self, id: u64) -> bool {
+        let state = self.confirm.lock().unwrap();
+        state.id == id && state.pending.is_some()
+    }
+
+    pub fn revoke_destination(&self, host: Option<&str>) -> std::io::Result<bool> {
+        let mut state = self.confirm.lock().unwrap();
+        self.store.revoke_destination(host)?;
+        Ok(state.invalidate(host))
     }
 }
 
 /// #125: the first time text would go to a host, the card names it and waits for Send. Closing the card any other way cancels.
 async fn destination_ok(shared: &Shared, action: &str, provider: &str, to: &Destination) -> bool {
-    if shared.store.destination_approved(&to.host) {
-        return true;
-    }
+    let (id, rx) = {
+        let mut state = shared.confirm.lock().unwrap();
+        if shared.store.destination_approved(&to.host) {
+            return true;
+        }
+        state.ask(&to.host)
+    };
     if let Some(old) = shared.current.lock().unwrap().take() {
         old.cancel(); // an older answer must not land on the asking card
     }
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    if let Some(old) = shared.confirm.lock().unwrap().replace(tx) {
-        let _ = old.send(false);
-    }
     shared.send_popup(Popup::Confirm {
+        id,
         action: action.into(),
         provider: provider.into(),
         to: to.text(),
     });
     let send = rx.await.unwrap_or(false);
     println!("destination asked send={send}");
-    if send {
-        shared.store.approve_destination(&to.host);
-    }
     send
+}
+
+fn needs_review(route: &Route, manual: bool) -> bool {
+    manual || route.requires_preview()
+}
+
+/// Explicit allowlist for the local WebView. Keep headers, credentials, URL paths
+/// and provider prompts out of IPC. Only retained attachments have turn indices.
+fn review_payload(data: &Prepared) -> Value {
+    use orbit_core::chat::AttachmentKind;
+    use orbit_core::privacy::{FileKind, Flow};
+    let p = data.preview();
+    let route = p.route;
+    let turns = data.request().messages.as_deref().unwrap_or_default();
+    let files: Vec<_> = p.optional.files.iter().zip(
+        turns.iter().flat_map(|m| m.attachments.iter().flatten())
+    ).map(|(file,a)| {
+        let kind = match file.kind {
+            FileKind::Accessibility => "Accessibility text",
+            FileKind::WindowImage => "Window image",
+            FileKind::ScreenImage => "Screen image",
+            FileKind::File => "File",
+        };
+        json!({"kind":kind,"turn":file.turn+1,"name":file.name,"mime":file.mime,"bytes":file.bytes,
+            "text":(a.kind==AttachmentKind::Text).then_some(&a.data),
+            "image":(a.kind==AttachmentKind::Image).then_some(&a.data)})
+    }).collect();
+    let history: Vec<_> = p
+        .optional
+        .history
+        .iter()
+        .map(|m| json!({"role":m.role,"content":m.content}))
+        .collect();
+    let flow = match p.flow {
+        Flow::Chat => "Chat",
+        Flow::Companion => "Companion",
+        Flow::Action(_) => "Action",
+        Flow::FollowUp(_) => "Follow up",
+    };
+    json!({"kind":"review","id":p.id,"flow":flow,"action":p.action,
+        "provider":label_of(route.provider),"model":route.model,"host":route.destination.host,
+        "port":route.port,"local":route.destination.local,
+        "input":p.required.input,"selection":p.required.selection,"original":p.required.original_input,
+        "previous":p.optional.previous_result,"app":p.optional.app,"title":p.optional.title,
+        "history":history,"files":files})
+}
+
+type Decision = Option<Vec<String>>;
+
+async fn wait_review(
+    data: &Prepared,
+    cancel: &CancellationToken,
+    open: impl FnOnce(Value, tokio::sync::oneshot::Sender<Decision>),
+) -> Decision {
+    if cancel.is_cancelled() {
+        return None;
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    open(review_payload(data), tx);
+    tokio::select! {
+        _ = cancel.cancelled() => None,
+        decision = rx => decision.ok().flatten().filter(|_| !cancel.is_cancelled())
+    }
+}
+
+pub struct ReviewHandle {
+    pub id: u64,
+    pub flow: orbit_core::privacy::Flow,
+    pub host: String,
+    pub answer: tokio::sync::oneshot::Sender<Decision>,
+}
+
+impl ReviewHandle {
+    pub fn decide(&self, args: &Value) -> Option<Decision> {
+        let args = args.as_array()?;
+        if args.first()?.as_u64()? != self.id || self.answer.is_closed() {
+            return None;
+        }
+        match args.as_slice() {
+            [_, Value::Bool(false)] => Some(None),
+            [_, Value::Bool(true), Value::Array(ids)] => {
+                let keys = ids
+                    .iter()
+                    .map(|v| v.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(Some(keys))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn review_changed(data: &Prepared, cfg: &Settings, next: &Settings) -> bool {
+    use orbit_core::privacy::Flow;
+    let p = data.preview();
+    let action = matches!(p.flow, Flow::Action(_) | Flow::FollowUp(_)).then_some(p.action);
+    let latest = Route::resolve(next, action);
+    latest.provider != p.route.provider
+        || latest.model != p.route.model
+        || latest.destination != p.route.destination
+        || latest.port != p.route.port
+        || (latest.provider == ProviderId::Custom && next.custom_url != cfg.custom_url)
+        || next.share_context != cfg.share_context
+        || next.companion_see_window != cfg.companion_see_window
+        || next.excluded_apps != cfg.excluded_apps
+        || next.request_preview != cfg.request_preview
+}
+
+impl Pending {
+    // Only the filtered snapshot survives a new review. Never re-read the clipboard,
+    // capture another window or rebuild from the WebView's unfiltered draft.
+    async fn authorize(
+        &mut self,
+        shared: &Shared,
+        cfg: &mut Settings,
+        reviewing: bool,
+        program: Option<&str>,
+    ) -> Result<Option<Box<dyn Provider>>, ProviderError> {
+        self.authorize_with(
+            cfg,
+            reviewing,
+            program,
+            |event| shared.send(event),
+            || shared.store.load_settings(),
+            |cfg, route| build_provider(&shared.store, cfg, route.provider, &route.model),
+        )
+        .await
+    }
+
+    async fn authorize_with(
+        &mut self,
+        cfg: &mut Settings,
+        mut reviewing: bool,
+        program: Option<&str>,
+        mut emit: impl FnMut(Ev),
+        mut load: impl FnMut() -> Settings,
+        mut build: impl FnMut(&Settings, &Route) -> Result<Box<dyn Provider>, ProviderError>,
+    ) -> Result<Option<Box<dyn Provider>>, ProviderError> {
+        use orbit_core::privacy::Flow;
+        let ctrl = self.cancel.clone();
+        loop {
+            let Some(data) = self.active() else {
+                return Ok(None);
+            };
+            if reviewing {
+                let decision = wait_review(data, &ctrl, |payload, answer| {
+                    let handle = ReviewHandle {
+                        id: data.id(),
+                        flow: data.preview().flow,
+                        host: data.route().destination.host.clone(),
+                        answer,
+                    };
+                    emit(Ev::ShowPopup(
+                        Popup::Review { payload, handle },
+                        Some(ctrl.clone()),
+                    ));
+                })
+                .await;
+                emit(Ev::ReviewClosed(data.id()));
+                let Some(omit) = decision else {
+                    return Ok(None);
+                };
+                if !omit.is_empty() {
+                    self.data = data.restricted(cfg, &omit, program);
+                }
+            }
+            let Some(data) = self.active() else {
+                return Ok(None);
+            };
+            let route = data.route();
+            let provider = build(cfg, route);
+            let next = load();
+            if ctrl.is_cancelled() {
+                return Ok(None);
+            }
+            if !review_changed(data, cfg, &next) {
+                return provider.map(Some);
+            }
+            if matches!(data.preview().flow, Flow::Chat | Flow::Companion)
+                && chat_info(cfg)["route"] != chat_info(&next)["route"]
+            {
+                return Err(ProviderError::new(ErrorKind::Provider, CHANGED));
+            }
+            self.data = data.restricted(&next, &[], program);
+            *cfg = next;
+            reviewing = true;
+        }
+    }
 }
 
 /// What the card shows. Mirrors Orbit's `PopupState`.
 pub enum Popup {
+    Review {
+        payload: Value,
+        handle: ReviewHandle,
+    },
     Loading {
         action: String,
         provider: String,
@@ -129,6 +415,7 @@ pub enum Popup {
     },
     /// Asks before text first goes to a host (#125).
     Confirm {
+        id: u64,
         action: String,
         provider: String,
         to: String,
@@ -153,6 +440,7 @@ pub enum Popup {
 impl Popup {
     pub fn kind(&self) -> &'static str {
         match self {
+            Popup::Review { .. } => "review",
             Popup::Loading { .. } => "loading",
             Popup::Confirm { .. } => "confirm",
             Popup::Result { .. } => "result",
@@ -161,8 +449,9 @@ impl Popup {
         }
     }
 
-    pub fn json(&self) -> Value {
+    pub fn take_json(&mut self) -> Value {
         match self {
+            Popup::Review { payload, .. } => payload.take(),
             Popup::Loading {
                 action,
                 provider,
@@ -171,11 +460,12 @@ impl Popup {
                 json!({"kind": "loading", "action": action, "provider": provider, "to": to})
             }
             Popup::Confirm {
+                id,
                 action,
                 provider,
                 to,
             } => {
-                json!({"kind": "confirm", "action": action, "provider": provider, "to": to})
+                json!({"kind": "confirm", "confirmationId":id, "action": action, "provider": provider, "to": to})
             }
             Popup::Result {
                 action,
@@ -398,6 +688,7 @@ pub async fn run_pick(
     id: String,
     cap: Option<watch::Receiver<Option<String>>>,
     from_screen: bool,
+    manual: bool,
 ) {
     tokio::time::sleep(Duration::from_millis(80)).await; // let the menu window go away
     if is_tool(&id) {
@@ -437,14 +728,7 @@ pub async fn run_pick(
         return;
     }
     let mut text = captured(cap).await;
-    let mut source = if text.is_empty() {
-        "manual"
-    } else if from_screen {
-        "screen"
-    } else {
-        "selection"
-    };
-    if text.is_empty() {
+    let source = if text.is_empty() {
         // Nothing was selected: a small paste box takes the text instead.
         let (tx, rx) = tokio::sync::oneshot::channel();
         shared.send(Ev::AskText(tx));
@@ -452,32 +736,28 @@ pub async fn run_pick(
         if text.is_empty() {
             return;
         }
-        source = "manual";
-    }
-    println!("action={id} source={source} chars={}", text.chars().count()); // never log content
-
-    let cfg = shared.store.load_settings();
-    let (pid, model) = action_route(&cfg, &id); // the action's own provider/model, else the global one
-    let label = label_of(pid);
-    let provider = match build_provider(&shared.store, &cfg, pid, &model) {
-        Ok(p) => p,
-        Err(e) => return show_failure(&shared, &e, &id, &label),
+        Source::Manual
+    } else if from_screen {
+        Source::ScreenText
+    } else {
+        Source::Selection
     };
-    println!("provider={}", provider.id());
-    let to = destination(pid, &cfg.custom_url);
-    if !destination_ok(&shared, &id, &label, &to).await {
+    println!(
+        "action={id} source={source:?} chars={}",
+        text.chars().count()
+    ); // never log content
+
+    let mut cfg = shared.store.load_settings();
+    let route = Route::resolve(&cfg, Some(&id));
+    let pid = route.provider;
+    let label = label_of(pid);
+    let to = &route.destination;
+    let reviewing = needs_review(&route, manual);
+    if !reviewing && !destination_ok(&shared, &id, &label, to).await {
         return;
     }
 
     let ctrl = shared.begin();
-    shared.send(Ev::ShowPopup(
-        Popup::Loading {
-            action: id.clone(),
-            provider: label.clone(),
-            to: to.text(),
-        },
-        Some(ctrl.clone()),
-    ));
     let overrides = with_rewrite_tone(&cfg.builtin_overrides, cfg.rewrite_tone);
     let base = match build_request(&id, &text, &cfg.language, &cfg.custom_actions, &overrides) {
         Ok(b) => b,
@@ -490,12 +770,35 @@ pub async fn run_pick(
             )
         }
     };
-    let mut base = base;
-    if cfg.share_context {
-        // Fork: the app and window in front help the model read the text (an error message, a code file, a mail).
-        let note = crate::context_now();
-        base.prompt = orbit_core::context::with_note(&base.prompt, note.as_deref());
-    }
+    let context = if cfg.share_context {
+        crate::context_now(
+            &shared.store.load_settings(),
+            crate::sys::keys::grab_foreground(),
+        )
+    } else {
+        None
+    };
+    let mut pending = Pending::new(
+        Prepared::action(route, &base, source, context.clone()),
+        ctrl.clone(),
+    );
+    let provider = match pending.authorize(&shared, &mut cfg, reviewing, None).await {
+        Ok(Some(p)) => p,
+        Ok(None) => return,
+        Err(e) => return show_failure(&shared, &e, &id, &label),
+    };
+    let Some(ready) = pending.active() else {
+        return;
+    };
+    let label = label_of(ready.route().provider);
+    shared.send(Ev::ShowPopup(
+        Popup::Loading {
+            action: id.clone(),
+            provider: label.clone(),
+            to: ready.route().destination.text(),
+        },
+        Some(ctrl.clone()),
+    ));
     let s2 = shared.clone();
     let c2 = ctrl.clone();
     let mut on_partial = move |so_far: &str| {
@@ -504,7 +807,13 @@ pub async fn run_pick(
         }
     };
     println!("request sent");
-    let result = complete(provider.as_ref(), &base, &ctrl, Some(&mut on_partial)).await;
+    let result = complete(
+        provider.as_ref(),
+        ready.request(),
+        &ctrl,
+        Some(&mut on_partial),
+    )
+    .await;
     println!(
         "request done ok={} cancelled={}",
         result.is_ok(),
@@ -515,11 +824,13 @@ pub async fn run_pick(
     }
     match result {
         Ok(result) => {
-            let can_replace = source == "selection";
+            let can_replace = source == Source::Selection;
             *shared.last.lock().unwrap() = Some(LastRun {
                 id: id.clone(),
                 input: text.clone(),
                 base,
+                source,
+                context,
                 result: result.clone(),
                 can_replace,
             });
@@ -545,7 +856,7 @@ pub async fn run_pick(
     }
 }
 
-pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String) {
+pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, manual: bool) {
     let Some(prev) = shared.last.lock().unwrap().clone() else {
         return;
     };
@@ -554,27 +865,26 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String) {
         prev.id,
         question.chars().count()
     ); // never the text
-    let cfg = shared.store.load_settings();
-    let (pid, model) = action_route(&cfg, &prev.id);
+    let mut cfg = shared.store.load_settings();
+    let route = Route::resolve(&cfg, Some(&prev.id));
+    let pid = route.provider;
     let label = label_of(pid);
-    let provider = match build_provider(&shared.store, &cfg, pid, &model) {
-        Ok(p) => p,
-        Err(e) => return show_failure(&shared, &e, &prev.id, &label),
-    };
-    let to = destination(pid, &cfg.custom_url); // the provider may have changed since the first answer
-    if !destination_ok(&shared, &prev.id, &label, &to).await {
+    let to = &route.destination;
+    let reviewing = needs_review(&route, manual);
+    if !reviewing && !destination_ok(&shared, &prev.id, &label, to).await {
         return;
     }
     let ctrl = shared.begin();
-    shared.send(Ev::ShowPopup(
-        Popup::Loading {
-            action: prev.id.clone(),
-            provider: label.clone(),
-            to: to.text(),
-        },
-        Some(ctrl.clone()),
-    ));
-    let req = match build_follow_up(&prev.base, &prev.result, &question) {
+    let req = match Prepared::follow_up(
+        route,
+        &prev.base,
+        prev.source,
+        prev.context
+            .clone()
+            .filter(|c| shared.store.load_settings().permits_context(c)),
+        &prev.result,
+        &question,
+    ) {
         Ok(r) => r,
         Err(m) => {
             return show_failure(
@@ -585,8 +895,26 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String) {
             )
         }
     };
+    let mut pending = Pending::new(req, ctrl.clone());
+    let provider = match pending.authorize(&shared, &mut cfg, reviewing, None).await {
+        Ok(Some(p)) => p,
+        Ok(None) => return,
+        Err(e) => return show_failure(&shared, &e, &prev.id, &label),
+    };
+    let Some(ready) = pending.active() else {
+        return;
+    };
+    let label = label_of(ready.route().provider);
+    shared.send(Ev::ShowPopup(
+        Popup::Loading {
+            action: prev.id.clone(),
+            provider: label.clone(),
+            to: ready.route().destination.text(),
+        },
+        Some(ctrl.clone()),
+    ));
     let result = provider
-        .complete(&req, &ctrl, None)
+        .complete(ready.request(), &ctrl, None)
         .await
         .map(|t| strip_result_tags(&t));
     if ctrl.is_cancelled() {
@@ -683,12 +1011,9 @@ impl Shared {
 
 /// The provider and model named in the chat window header.
 pub fn chat_info(cfg: &Settings) -> Value {
-    let model = if cfg.model.is_empty() {
-        default_model(cfg.provider).to_string()
-    } else {
-        cfg.model.clone()
-    };
-    let host = destination(cfg.provider, &cfg.custom_url).host;
+    let resolved = Route::resolve(cfg, None);
+    let model = resolved.model;
+    let host = resolved.destination.host;
     // Distinguish paths on the same host without exposing the private URL path in the header or IPC.
     use sha2::{Digest, Sha256};
     let endpoint = if cfg.provider == ProviderId::Custom {
@@ -748,20 +1073,48 @@ impl ChatTo {
     }
 }
 
+pub(crate) struct ChatDraft {
+    pub messages: Vec<orbit_core::chat::ChatMessage>,
+    pub context: Option<WindowContext>,
+    /// Native Companion target only. Explicit Chat attachments have no automatic target.
+    pub window_program: Option<String>,
+    pub window_permission: Option<std::sync::Arc<std::sync::atomic::AtomicU8>>,
+}
+
+impl ChatDraft {
+    fn prepare(&mut self, cfg: &Settings, to: ChatTo) -> Prepared {
+        if to == ChatTo::Companion {
+            let allowed = self
+                .window_program
+                .as_ref()
+                .is_some_and(|app| !cfg.excludes(app));
+            if !allowed {
+                self.context = None;
+            }
+            if !allowed || !cfg.companion_see_window {
+                for message in &mut self.messages {
+                    message.attachments = None;
+                }
+            }
+        }
+        chat_request(cfg, &self.messages, self.context.take(), to)
+    }
+}
+
 /// One chat turn: the whole conversation goes out and the reply streams back.
 pub async fn run_chat(
     shared: std::sync::Arc<Shared>,
     id: u64,
-    messages: Vec<orbit_core::chat::ChatMessage>,
-    context: Option<String>,
+    mut draft: ChatDraft,
     expected: Value,
     to: ChatTo,
     ctrl: CancellationToken,
+    manual: bool,
 ) {
     if ctrl.is_cancelled() {
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
     }
-    let cfg = shared.store.load_settings();
+    let mut cfg = shared.store.load_settings();
     if chat_info(&cfg) != expected {
         if to == ChatTo::Window {
             shared.send(Ev::Chat("chat-info", chat_info(&cfg)));
@@ -771,12 +1124,38 @@ pub async fn run_chat(
             json!({"id":id,"message":CHANGED}),
         ));
     }
-    let model = cfg.model.clone();
-    let provider = match build_provider(&shared.store, &cfg, cfg.provider, &model) {
-        Ok(p) => p,
+    let mut pending = Pending::new(draft.prepare(&cfg, to), ctrl.clone());
+    let Some(ready) = pending.active() else {
+        return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
+    };
+    let reviewing = needs_review(ready.route(), manual);
+    let provider = match pending
+        .authorize(
+            &shared,
+            &mut cfg,
+            reviewing,
+            draft.window_program.as_deref(),
+        )
+        .await
+    {
+        Ok(Some(p)) => p,
+        Ok(None) => return shared.send(Ev::Chat(to.channel("stopped"), json!({"id":id}))),
         Err(e) => return chat_failure(&shared, id, &e, to),
     };
-    let req = chat_request(&cfg, &messages, context, to);
+    let Some(ready) = pending.active() else {
+        return shared.send(Ev::Chat(to.channel("stopped"), json!({"id":id})));
+    };
+    let req = ready.request();
+    // The panel chip can be dismissed while a review is queued or credentials load.
+    if to == ChatTo::Companion
+        && !ready.preview().optional.files.is_empty()
+        && draft
+            .window_permission
+            .as_deref()
+            .is_none_or(crate::companion_win::window_revoked)
+    {
+        return shared.send(Ev::Chat(to.channel("stopped"), json!({"id":id})));
+    }
     let (s2, c2) = (shared.clone(), ctrl.clone());
     let mut on_partial = move |so_far: &str| {
         if !c2.is_cancelled() {
@@ -789,10 +1168,10 @@ pub async fn run_chat(
     if ctrl.is_cancelled() {
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
     }
-    match complete(provider.as_ref(), &req, &ctrl, Some(&mut on_partial)).await {
+    match complete(provider.as_ref(), req, &ctrl, Some(&mut on_partial)).await {
         Ok(text) => shared.send(Ev::Chat(
             to.channel("done"),
-            json!({"id": id, "text": text}),
+            json!({"id": id, "text": text,"windowIncluded":to==ChatTo::Companion && !ready.preview().optional.files.is_empty()}),
         )),
         Err(e) if e.kind == ErrorKind::Cancelled => {
             shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})))
@@ -969,6 +1348,8 @@ pub async fn run_voice(shared: std::sync::Arc<Shared>, instruction: String) {
                 id: "voice".into(),
                 input: selection.clone(),
                 base,
+                source: Source::Voice,
+                context: None,
                 result: result.clone(),
                 can_replace,
             });
@@ -1003,30 +1384,838 @@ pub async fn run_voice(shared: std::sync::Arc<Shared>, instruction: String) {
 fn chat_request(
     cfg: &Settings,
     messages: &[orbit_core::chat::ChatMessage],
-    context: Option<String>,
+    context: Option<WindowContext>,
     to: ChatTo,
-) -> CompletionRequest {
-    let mut req = orbit_core::chat::build_chat_request(messages);
-    if let Some(n) = context.filter(|_| cfg.share_context) {
-        req.system = format!("{}\n\nContext: {n} The user may ask about it.", req.system);
-    }
-    if to == ChatTo::Companion {
-        req.system = format!("{}\n\n{}", req.system, orbit_core::companion::TYPE_HINT);
-        // FK-10: the panel added the window's picture or text to this question.
-        if messages
-            .last()
-            .and_then(|m| m.attachments.as_ref())
-            .is_some_and(|f| f.iter().any(|a| a.name.starts_with("window.")))
-        {
-            req.system = format!("{}\n\n{}", req.system, orbit_core::companion::SEE_HINT);
-        }
-    }
-    req
+) -> Prepared {
+    Prepared::chat(cfg, messages, context, to == ChatTo::Companion)
 }
 
 #[cfg(test)]
 mod privacy8 {
     use super::*;
+
+    // Concurrent HTTP fixtures intermittently lose loopback responses on Windows.
+    // Serialize only these fixtures, outside their request timeouts.
+    static LOOPBACK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    // Prefer IPv6 as in orbit-providers' Windows loopback fixtures.
+    async fn loopback() -> tokio::net::TcpListener {
+        let addresses: &[std::net::SocketAddr] = &[
+            ([0, 0, 0, 0, 0, 0, 0, 1], 0).into(),
+            ([127, 0, 0, 1], 0).into(),
+        ];
+        tokio::net::TcpListener::bind(addresses).await.unwrap()
+    }
+
+    fn fixture_config(listener: &tokio::net::TcpListener) -> Settings {
+        let addr = listener.local_addr().unwrap();
+        Settings {
+            custom_url: format!("http://{addr}/v1"),
+            ..custom(addr.port())
+        }
+    }
+
+    #[tokio::test]
+    async fn pc06_review_matrix_matches_http_and_leaves_store_clean() {
+        use orbit_core::privacy::{Flow, PreviewMode};
+        let _fixture = LOOPBACK.lock().await;
+        let tmp = crate::store::recoverable::Temp::new();
+        let store = &tmp.0;
+        let a = loopback().await;
+        let b = loopback().await;
+        let messages=orbit_core::chat::parse_chat(&json!([
+            {"role":"user","content":"PC06_PAST"},{"role":"assistant","content":"PC06_REPLY"},
+            {"role":"user","content":"PC06_ASK","attachments":[{"kind":"text","name":"window.txt","mime":"text/plain","data":"PC06_WORDS"}]}
+        ])).unwrap();
+        let base = build_request("fix", "PC06_SELECTION", "en", &[], &Default::default()).unwrap();
+        for receiver in [&a, &b] {
+            for mode in [
+                PreviewMode::Standard,
+                PreviewMode::Remote,
+                PreviewMode::Always,
+            ] {
+                let mut cfg = fixture_config(receiver);
+                cfg.share_context = true;
+                cfg.companion_see_window = true;
+                cfg.request_preview = mode;
+                store.save_settings(&cfg).unwrap();
+                let mut cfg = store.load_settings();
+                for manual in [false, true] {
+                    for flow in [
+                        Flow::Action(Source::Selection),
+                        Flow::FollowUp(Source::Selection),
+                        Flow::Chat,
+                        Flow::Companion,
+                    ] {
+                        let ctx = WindowContext::new("PC06_APP", "PC06_TITLE");
+                        let route = Route::resolve(&cfg, Some("fix"));
+                        let data = match flow {
+                            Flow::Action(source) => Prepared::action(route, &base, source, ctx),
+                            Flow::FollowUp(source) => Prepared::follow_up(
+                                route,
+                                &base,
+                                source,
+                                ctx,
+                                "PC06_RESULT",
+                                "PC06_ASK",
+                            )
+                            .unwrap(),
+                            _ => Prepared::chat(&cfg, &messages, ctx, flow == Flow::Companion),
+                        };
+                        let expected = review_payload(&data);
+                        let reviewing = needs_review(data.route(), manual);
+                        assert_eq!(reviewing, manual || mode == PreviewMode::Always);
+                        let token = CancellationToken::new();
+                        let mut pending = Pending::new(data, token.clone());
+                        let mut reviews = 0;
+                        let provider = pending
+                            .authorize_with(
+                                &mut cfg,
+                                reviewing,
+                                Some("PC06_APP"),
+                                |ev| {
+                                    if let Ev::ShowPopup(Popup::Review { handle, payload }, _) = ev
+                                    {
+                                        reviews += 1;
+                                        assert_eq!(payload, expected);
+                                        let decision = handle
+                                            .decide(&json!([handle.id, true, ["title"]]))
+                                            .unwrap();
+                                        handle.answer.send(decision).unwrap();
+                                    }
+                                },
+                                || store.load_settings(),
+                                |cfg, r| provider_for(cfg, r.provider, &r.model, |_| None),
+                            )
+                            .await
+                            .unwrap()
+                            .unwrap();
+                        assert_eq!(reviews, usize::from(reviewing));
+                        let ready = pending.active().unwrap();
+                        let (reply, body) = tokio::time::timeout(Duration::from_secs(5), async {
+                            tokio::join!(
+                                provider.complete(ready.request(), &token, None),
+                                receive(receiver)
+                            )
+                        })
+                        .await
+                        .unwrap();
+                        assert_eq!(reply.unwrap(), "ok");
+                        let wire: Value = serde_json::from_str(&body).unwrap();
+                        assert_eq!(wire["model"], expected["model"]);
+                        assert_eq!(expected["port"], receiver.local_addr().unwrap().port());
+                        for field in ["app", "selection", "input", "previous"] {
+                            if let Some(value) = expected[field].as_str() {
+                                assert!(body.contains(value));
+                            }
+                        }
+                        assert_eq!(body.contains("PC06_TITLE"), !reviewing);
+                        for turn in expected["history"].as_array().unwrap() {
+                            assert!(body.contains(turn["content"].as_str().unwrap()));
+                        }
+                        for file in expected["files"].as_array().unwrap() {
+                            assert!(body.contains(file["text"].as_str().unwrap()));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(store.history_list().is_empty());
+        assert!(store.approved_hosts().unwrap().is_empty());
+        for entry in std::fs::read_dir(&store.dir).unwrap() {
+            let path = entry.unwrap().path();
+            assert_eq!(path.file_name().unwrap(), "settings.json");
+            assert!(!std::fs::read_to_string(path).unwrap().contains("PC06_"));
+        }
+    }
+
+    #[tokio::test]
+    async fn pc06_reviewed_post_must_not_follow_a_redirect() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let _fixture = LOOPBACK.lock().await;
+        let origin = loopback().await;
+        let other = loopback().await;
+        let cfg = fixture_config(&origin);
+        let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
+        let base = build_request(
+            "fix",
+            "PC06_PRIVATE_SELECTION",
+            "en",
+            &[],
+            &Default::default(),
+        )
+        .unwrap();
+        let draft = Prepared::action(
+            Route::resolve(&cfg, Some("fix")),
+            &base,
+            Source::Selection,
+            None,
+        );
+        assert_eq!(
+            review_payload(&draft)["port"],
+            origin.local_addr().unwrap().port()
+        );
+        let token = CancellationToken::new();
+        let redirect = async {
+            let (mut socket, _) = origin.accept().await.unwrap();
+            let mut buf = [0; 4096];
+            let mut used = 0;
+            while !buf[..used]
+                .windows(22)
+                .any(|w| w == b"PC06_PRIVATE_SELECTION")
+            {
+                let n = socket.read(&mut buf[used..]).await.unwrap();
+                assert_ne!(n, 0);
+                used += n;
+            }
+            let reply=format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{}/other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",other.local_addr().unwrap());
+            socket.write_all(reply.as_bytes()).await.unwrap();
+            socket.shutdown().await.unwrap();
+            let _ = tokio::time::timeout(Duration::from_secs(2), socket.read(&mut [0])).await;
+        };
+        let (result, (), forwarded) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                provider.complete(draft.request(), &token, None),
+                redirect,
+                tokio::time::timeout(Duration::from_millis(500), receive(&other))
+            )
+        })
+        .await
+        .unwrap();
+        assert!(
+            forwarded.is_err(),
+            "a second receiver received an unapproved request"
+        );
+        assert!(result.is_err());
+    }
+    #[tokio::test]
+    async fn pc05_fresh_id_after_changes_and_no_stale_or_injected_decisions() {
+        let mut cfg = custom(9011);
+        cfg.share_context = true;
+        let mut changed = cfg.clone();
+        changed.custom_url.push_str("/changed");
+        changed.model = "new-model".into();
+        let base = build_request("fix", "keep", "en", &[], &Default::default()).unwrap();
+        let data = Prepared::action(
+            Route::resolve(&cfg, Some("fix")),
+            &base,
+            Source::Selection,
+            WindowContext::new("App", "private"),
+        );
+        let first = data.id();
+        let mut pending = Pending::new(data, CancellationToken::new());
+        let mut ids = Vec::new();
+        let p = pending
+            .authorize_with(
+                &mut cfg,
+                true,
+                None,
+                |ev| {
+                    if let Ev::ShowPopup(Popup::Review { payload, handle }, _) = ev {
+                        ids.push(handle.id);
+                        for bad in [
+                            json!([0, true, []]),
+                            json!([handle.id,true,{"text":"injected"}]),
+                            json!([handle.id, true, [1]]),
+                            json!([handle.id, true, [], "extra"]),
+                        ] {
+                            assert!(handle.decide(&bad).is_none());
+                        }
+                        let omit = if handle.id == first {
+                            vec!["title"]
+                        } else {
+                            assert!(handle.decide(&json!([first, true, []])).is_none());
+                            assert!(payload["title"].is_null());
+                            assert_eq!(payload["model"], "new-model");
+                            vec![]
+                        };
+                        let decision = handle.decide(&json!([handle.id, true, omit])).unwrap();
+                        handle.answer.send(decision).unwrap();
+                    }
+                },
+                || changed.clone(),
+                |cfg, r| provider_for(cfg, r.provider, &r.model, |_| None),
+            )
+            .await
+            .unwrap();
+        assert!(p.is_some());
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+        assert!(!pending
+            .active()
+            .unwrap()
+            .request()
+            .prompt
+            .contains("private"));
+    }
+
+    #[tokio::test]
+    async fn pc05_changed_chat_destination_and_late_approval_cannot_dispatch() {
+        let messages=orbit_core::chat::parse_chat(&json!([{"role":"user","content":"old"},{"role":"assistant","content":"old reply"},{"role":"user","content":"new"}])).unwrap();
+        for companion in [true, false] {
+            let mut cfg = custom(9011);
+            for url in ["https://one.invalid/v1", "https://two.invalid/v1"] {
+                let mut next = cfg.clone();
+                next.custom_url = url.into();
+                let mut pending = Pending::new(
+                    Prepared::chat(&cfg, &messages, None, companion),
+                    CancellationToken::new(),
+                );
+                let result = pending
+                    .authorize_with(
+                        &mut cfg,
+                        true,
+                        None,
+                        |ev| {
+                            if let Ev::ShowPopup(Popup::Review { handle, .. }, _) = ev {
+                                handle
+                                    .answer
+                                    .send(Some(vec!["history:0".into(), "history:1".into()]))
+                                    .unwrap();
+                            }
+                        },
+                        || next.clone(),
+                        |cfg, r| provider_for(cfg, r.provider, &r.model, |_| None),
+                    )
+                    .await;
+                assert_eq!(result.err().unwrap().message, CHANGED);
+                cfg = next;
+            }
+            let token = CancellationToken::new();
+            let mut late = None;
+            let mut pending = Pending::new(
+                Prepared::chat(&cfg, &messages, None, companion),
+                token.clone(),
+            );
+            let result = pending
+                .authorize_with(
+                    &mut cfg,
+                    true,
+                    None,
+                    |ev| {
+                        if let Ev::ShowPopup(Popup::Review { handle, .. }, _) = ev {
+                            late = Some(handle);
+                            token.cancel();
+                        }
+                    },
+                    || panic!("cancelled"),
+                    |_, _| panic!("cancelled"),
+                )
+                .await
+                .unwrap();
+            assert!(result.is_none());
+            let old = late.unwrap();
+            assert!(old.decide(&json!([old.id, true, []])).is_none());
+            assert!(old.answer.send(Some(vec![])).is_err());
+        }
+    }
+    #[tokio::test]
+    async fn pc05_only_approved_content_reaches_both_receivers() {
+        let _fixture = LOOPBACK.lock().await;
+        let a = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let b = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        for (listener, companion) in [(&a, false), (&b, true)] {
+            let mut cfg = custom(listener.local_addr().unwrap().port());
+            cfg.share_context = true;
+            cfg.companion_see_window = true;
+            let messages = serde_json::from_value::<Vec<orbit_core::chat::ChatMessage>>(json!([
+                {"role":"user","content":"HIDDEN_HISTORY"},
+                {"role":"assistant","content":"VISIBLE_REPLY"},
+                {"role":"user","content":"QUESTION","attachments":[
+                    {"kind":"image","name":"window.png","mime":"image/png","data":"QUJD"},
+                    {"kind":"text","name":"window.txt","mime":"text/plain","data":"SECRET_WORDS"},
+                    {"kind":"text","name":"private.txt","mime":"text/plain","data":"PRIVATE_FILE"}]}
+            ]))
+            .unwrap();
+            let draft = Prepared::chat(
+                &cfg,
+                &messages,
+                WindowContext::new("SECRET_APP", "KEEP_TITLE"),
+                companion,
+            );
+            let before = cfg.clone();
+            for bad in [
+                "input",
+                "selection",
+                "file:3",
+                "history:2",
+                "history:-1",
+                "injected",
+            ] {
+                assert!(draft
+                    .restricted(&cfg, &[bad.into()], Some("SECRET_APP"))
+                    .is_none());
+            }
+            let first = draft.id();
+            let token = CancellationToken::new();
+            let mut pending = Pending::new(draft, token.clone());
+            let provider = pending
+                .authorize_with(
+                    &mut cfg,
+                    true,
+                    Some("SECRET_APP"),
+                    |event| {
+                        if let Ev::ShowPopup(Popup::Review { handle, .. }, _) = event {
+                            let answer = handle
+                                .decide(&json!([
+                                    first,
+                                    true,
+                                    ["app", "history:0", "file:0", "file:1", "file:2"]
+                                ]))
+                                .unwrap();
+                            handle.answer.send(answer).unwrap();
+                        }
+                    },
+                    || before.clone(),
+                    |cfg, r| provider_for(cfg, r.provider, &r.model, |_| None),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            let filtered = pending.active().unwrap();
+            assert_ne!(first, filtered.id());
+            assert_eq!(cfg, before);
+            let mut partial = |_: &str| {};
+            let (reply, body) = tokio::time::timeout(Duration::from_secs(8), async {
+                tokio::join!(
+                    complete(
+                        provider.as_ref(),
+                        filtered.request(),
+                        &token,
+                        Some(&mut partial)
+                    ),
+                    async {
+                        let failed = receive_status(listener, 503).await;
+                        let retried = receive(listener).await;
+                        // A failed stream can also fall back to a non-streaming call.
+                        let content = |body: &str| {
+                            let mut value: Value = serde_json::from_str(body).unwrap();
+                            value.as_object_mut().unwrap().remove("stream");
+                            value
+                        };
+                        assert_eq!(
+                            content(&failed),
+                            content(&retried),
+                            "retry changed the approved payload"
+                        );
+                        retried
+                    }
+                )
+            })
+            .await
+            .unwrap();
+            assert_eq!(reply.unwrap(), "ok");
+            for hidden in [
+                "SECRET_APP",
+                "HIDDEN_HISTORY",
+                "window.png",
+                "window.txt",
+                "private.txt",
+                "QUJD",
+                "SECRET_WORDS",
+                "PRIVATE_FILE",
+            ] {
+                assert!(!body.contains(hidden), "{hidden}");
+            }
+            for visible in ["KEEP_TITLE", "QUESTION", "VISIBLE_REPLY"] {
+                assert!(body.contains(visible), "{visible}");
+            }
+        }
+    }
+
+    #[test]
+    fn pc05_refresh_detects_path_permission_and_conversation_changes() {
+        let mut cfg = custom(9011);
+        cfg.share_context = true;
+        let base = build_request("fix", "REQUIRED", "en", &[], &Default::default()).unwrap();
+        let draft = Prepared::follow_up(
+            Route::resolve(&cfg, Some("fix")),
+            &base,
+            Source::Selection,
+            WindowContext::new("APP_NAME", "HIDDEN_TITLE"),
+            "OLD_RESULT",
+            "QUESTION",
+        )
+        .unwrap();
+        let mut next = cfg.clone();
+        next.custom_url.push_str("/other");
+        assert!(review_changed(&draft, &cfg, &next));
+        let approved = draft
+            .restricted(&next, &["title".into(), "previous".into()], None)
+            .unwrap();
+        let prompt = &approved.request().prompt;
+        assert!(
+            prompt.contains("APP_NAME")
+                && prompt.contains("REQUIRED")
+                && prompt.contains("QUESTION")
+        );
+        assert!(!prompt.contains("HIDDEN_TITLE") && !prompt.contains("OLD_RESULT"));
+        next.share_context = false;
+        let fresh = approved.restricted(&next, &[], None).unwrap();
+        assert!(fresh.preview().optional.app.is_none());
+        assert!(!fresh.request().prompt.contains("<context>"));
+        for url in ["https://first.invalid/api", "https://second.invalid/api"] {
+            let mut origin = Some(chat_info(&cfg)["route"].as_str().unwrap().to_owned());
+            next.custom_url = url.into();
+            let info = chat_info(&next);
+            assert_eq!(accept_chat(&mut origin, 3, &info, &info), Err(NEW_CHAT));
+            cfg = next.clone();
+        }
+    }
+    #[tokio::test]
+    async fn pc04_review_is_local_one_shot_and_cancellable() {
+        let _fixture = LOOPBACK.lock().await;
+        use orbit_core::privacy::PreviewMode;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut cfg = custom(listener.local_addr().unwrap().port());
+        let messages = serde_json::from_value::<Vec<orbit_core::chat::ChatMessage>>(json!([
+            {"role":"user","content":"earlier"},{"role":"assistant","content":"answer"},
+            {"role":"user","content":"now","attachments":[{"kind":"text","name":"window.txt","mime":"text/plain","data":"private words"}]}
+        ])).unwrap();
+        cfg.request_preview = PreviewMode::Remote;
+        let local = Prepared::chat(&cfg, &messages, None, true);
+        assert!(!needs_review(local.route(), false));
+        assert!(needs_review(local.route(), true));
+        cfg.request_preview = PreviewMode::Always;
+        let data = Prepared::chat(&cfg, &messages, None, true);
+        let cancel = CancellationToken::new();
+        assert!(needs_review(data.route(), false));
+        assert!(wait_review(&data, &cancel, |view, tx| {
+            assert_eq!(view["input"], "now");
+            assert_eq!(view["history"].as_array().unwrap().len(), 2);
+            assert_eq!(view["files"][0]["text"], "private words");
+            assert_eq!(view["files"][0]["kind"], "Accessibility text");
+            assert_eq!(view["local"], true);
+            tx.send(None).unwrap();
+        })
+        .await
+        .is_none());
+        assert!(wait_review(&data, &cancel, |_, tx| {
+            cancel.cancel();
+            tx.send(Some(vec![])).unwrap();
+        })
+        .await
+        .is_none());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(40), listener.accept())
+                .await
+                .is_err()
+        );
+        let token = CancellationToken::new();
+        assert!(
+            wait_review(&data, &token, |_, tx| tx.send(Some(vec![])).unwrap())
+                .await
+                .is_some()
+        );
+        let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
+        let mut partial = |_: &str| {};
+        let (reply, body) = tokio::time::timeout(Duration::from_secs(8), async {
+            tokio::join!(
+                complete(
+                    provider.as_ref(),
+                    data.request(),
+                    &token,
+                    Some(&mut partial)
+                ),
+                receive(&listener)
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(reply.unwrap(), "ok");
+        assert!(body.contains("private words") && body.contains("earlier") && body.contains("now"));
+    }
+
+    #[test]
+    fn pc04_review_projects_only_prepared_fields() {
+        let mut cfg = custom(9011);
+        cfg.custom_url = "https://user:SECRET@example.org/SECRET?key=SECRET".into();
+        cfg.request_preview = orbit_core::privacy::PreviewMode::Remote;
+        cfg.share_context = true;
+        let base = build_request("fix", "selected", "en", &[], &Default::default()).unwrap();
+        let data = Prepared::follow_up(
+            Route::resolve(&cfg, Some("fix")),
+            &base,
+            Source::Selection,
+            WindowContext::new("Editor", "Title"),
+            "prior",
+            "question",
+        )
+        .unwrap();
+        let v = review_payload(&data);
+        assert!(needs_review(data.route(), false));
+        assert!(!v.to_string().contains("SECRET"));
+        assert_eq!(v["host"], "example.org");
+        assert_eq!(v["port"], 443);
+        assert_eq!(v["selection"], "selected");
+        assert_eq!(v["input"], "question");
+        assert_eq!(v["previous"], "prior");
+        assert_eq!(v["app"], "Editor");
+        assert_eq!(v["title"], "Title");
+        let own = cfg.builtin_overrides.entry("fix".into()).or_default();
+        own.provider = Some("openai".into());
+        own.model = Some("override".into());
+        let action = Prepared::action(
+            Route::resolve(&cfg, Some("fix")),
+            &base,
+            Source::Selection,
+            None,
+        );
+        let v = review_payload(&action);
+        assert_eq!(v["model"], "override");
+        assert_eq!(v["host"], "api.openai.com");
+        assert_eq!(v["selection"], "selected");
+    }
+    #[test]
+    fn pc02_revocation_invalidates_only_matching_confirmations() {
+        let mut confirmations = Confirmations::default();
+        let (old, mut first) = confirmations.ask("a.invalid");
+        assert!(!confirmations.invalidate(Some("b.invalid")));
+        assert!(confirmations.invalidate(Some("a.invalid")));
+        assert!(!first.try_recv().unwrap());
+        let (new, mut second) = confirmations.ask("a.invalid");
+        assert!(confirmations.take(old).is_none());
+        assert!(confirmations.take(new).unwrap().sender.send(true).is_ok());
+        assert!(second.try_recv().unwrap());
+        let (_, mut third) = confirmations.ask("c.invalid");
+        assert!(confirmations.invalidate(None));
+        assert!(!third.try_recv().unwrap());
+    }
+    use orbit_core::privacy::FileKind;
+    #[tokio::test]
+    async fn pc03_excluded_app_drops_cached_metadata_and_files_but_keeps_explicit_input() {
+        let _fixture = LOOPBACK.lock().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut cfg = custom(listener.local_addr().unwrap().port());
+        cfg.share_context = true;
+        cfg.companion_see_window = true;
+        let ctx = WindowContext::new("PRIVATE_APP", "PRIVATE_TITLE");
+        cfg.excluded_apps = vec!["private_app".into()];
+        let base =
+            build_request("fix", "EXPLICIT_SELECTION", "en", &[], &Default::default()).unwrap();
+        let prepared = Prepared::action(
+            Route::resolve(&cfg, Some("fix")),
+            &base,
+            Source::Selection,
+            ctx.clone(),
+        );
+        assert_eq!(prepared.request().prompt, base.prompt);
+        let mut draft = ChatDraft {
+            messages: serde_json::from_value(
+                json!([{"role":"user","content":"TYPED_QUESTION","attachments":[
+                {"kind":"image","name":"window.png","mime":"image/png","data":"QUJD"},
+                {"kind":"text","name":"window.txt","mime":"text/plain","data":"PRIVATE_WORDS"}]}]),
+            )
+            .unwrap(),
+            context: ctx.clone(),
+            window_program: Some("PRIVATE_APP".into()),
+            window_permission: None,
+        };
+        let chat = draft.prepare(&cfg, ChatTo::Window);
+        assert!(chat.preview().optional.app.is_none());
+        assert_eq!(chat.preview().optional.files.len(), 2);
+        draft.context = ctx;
+        let prepared = draft.prepare(&cfg, ChatTo::Companion);
+        assert!(prepared.preview().optional.files.is_empty());
+        let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
+        let token = CancellationToken::new();
+        let mut partial = |_: &str| {};
+        let (reply, body) = tokio::time::timeout(Duration::from_secs(8), async {
+            tokio::join!(
+                complete(
+                    provider.as_ref(),
+                    prepared.request(),
+                    &token,
+                    Some(&mut partial)
+                ),
+                receive(&listener)
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(reply.unwrap(), "ok");
+        assert!(body.contains("TYPED_QUESTION"));
+        for private in [
+            "PRIVATE_APP",
+            "PRIVATE_TITLE",
+            "PRIVATE_WORDS",
+            "QUJD",
+            "window.png",
+            "window.txt",
+        ] {
+            assert!(!body.contains(private));
+        }
+    }
+
+    #[test]
+    fn pc01_routes_hide_transport_secrets_and_resolve_overrides() {
+        let mut cfg = custom(9011);
+        for (url, host, port, local) in [
+            ("http://127.0.0.1:9011/v1", "127.0.0.1:9011", 9011, true),
+            ("http://[::1]/v1", "[::1]", 80, true),
+            ("http://192.168.1.9:8080", "192.168.1.9:8080", 8080, false),
+            (
+                "https://user:SECRET@example.org/SECRET?key=SECRET",
+                "example.org",
+                443,
+                false,
+            ),
+        ] {
+            cfg.custom_url = url.into();
+            let route = Route::resolve(&cfg, None);
+            assert_eq!(route.destination.host, host);
+            assert_eq!(route.destination.local, local);
+            assert_eq!(route.port, Some(port));
+            assert_eq!(route.model, "sample");
+            assert!(!chat_info(&cfg).to_string().contains("SECRET"));
+        }
+        let own = cfg.builtin_overrides.entry("fix".into()).or_default();
+        own.provider = Some("openai".into());
+        let route = Route::resolve(&cfg, Some("fix"));
+        assert_eq!(route.provider, ProviderId::Openai);
+        assert_eq!(route.model, default_model(ProviderId::Openai));
+        assert_eq!(route.destination.host, "api.openai.com");
+        cfg.builtin_overrides.get_mut("fix").unwrap().model = Some("override".into());
+        assert_eq!(Route::resolve(&cfg, Some("fix")).model, "override");
+    }
+
+    #[test]
+    fn pc01_action_and_follow_up_track_exact_inputs() {
+        let mut cfg = custom(9011);
+        cfg.share_context = true;
+        let base = build_request("fix", "selection", "en", &[], &Default::default()).unwrap();
+        let context = WindowContext::new("Editor", "Draft\nTitle");
+        let action = Prepared::action(
+            Route::resolve(&cfg, Some("fix")),
+            &base,
+            Source::Selection,
+            context.clone(),
+        );
+        let view = action.preview();
+        assert_eq!(view.required.selection, Some("selection"));
+        assert_eq!(view.required.input, None);
+        assert_eq!(view.optional.app, Some("Editor"));
+        assert_eq!(view.optional.title, Some("Draft Title"));
+        assert!(action.request().prompt.contains("Draft Title"));
+        let manual = Prepared::action(
+            Route::resolve(&cfg, Some("fix")),
+            &base,
+            Source::Manual,
+            None,
+        );
+        assert_eq!(manual.preview().required.input, Some("selection"));
+        assert_eq!(manual.preview().required.selection, None);
+        cfg.share_context = false;
+        let follow = Prepared::follow_up(
+            Route::resolve(&cfg, Some("fix")),
+            &base,
+            Source::Selection,
+            context,
+            &"x".repeat(9000),
+            &format!("  {}  ", "q".repeat(1100)),
+        )
+        .unwrap();
+        let view = follow.preview();
+        assert_eq!(view.required.input.unwrap().len(), 1000);
+        assert_eq!(view.required.selection, Some("selection"));
+        assert_eq!(view.optional.previous_result.unwrap().len(), 8000);
+        assert!(view.optional.title.is_none());
+        assert!(!follow.request().prompt.contains("Draft Title"));
+        assert!(follow
+            .request()
+            .prompt
+            .contains(view.required.input.unwrap()));
+    }
+
+    #[test]
+    fn pc01_companion_only_marks_native_window_files() {
+        let cfg = custom(9011);
+        let messages = serde_json::from_value::<Vec<orbit_core::chat::ChatMessage>>(json!([
+            {"role":"user","content":"what?", "attachments":[
+                {"kind":"image","name":"window.png","mime":"image/png","data":"iVBORw=="},
+                {"kind":"text","name":"window.txt","mime":"text/plain","data":"é"}
+            ]}
+        ]))
+        .unwrap();
+        for to in [ChatTo::Window, ChatTo::Companion] {
+            let prepared = chat_request(&cfg, &messages, None, to);
+            let view = prepared.preview();
+            let files = &view.optional.files;
+            assert_eq!(files.len(), 2);
+            assert_eq!((files[0].bytes, files[1].bytes), (4, 2));
+            assert_eq!(files[0].mime, "image/png");
+            assert_eq!(files[1].name, "window.txt");
+            assert_eq!(
+                files[0].kind == FileKind::WindowImage,
+                to == ChatTo::Companion
+            );
+            assert_eq!(
+                files[1].kind == FileKind::Accessibility,
+                to == ChatTo::Companion
+            );
+            assert!(view.optional.history.is_empty());
+            assert!(view.optional.app.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn pc01_preview_is_local_and_cancellable_before_loopback_send() {
+        let _fixture = LOOPBACK.lock().await;
+        use tokio::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let cfg = custom(listener.local_addr().unwrap().port());
+        let draft = serde_json::from_value::<Vec<orbit_core::chat::ChatMessage>>(json!([
+            {"role":"user","content":"earlier","attachments":[
+                {"kind":"image","name":"old.png","mime":"image/png","data":"T0xE"}]},
+            {"role":"assistant","content":"reply"},
+            {"role":"user","content":"draft","attachments":[
+                {"kind":"image","name":"screen.png","mime":"image/png","data":"iVBORw=="}]}
+        ]))
+        .unwrap();
+        let prepare = |token| Pending::new(chat_request(&cfg, &draft, None, ChatTo::Window), token);
+        let token = CancellationToken::new();
+        let mut first = prepare(token.clone());
+        let first_id = first.active().unwrap().id();
+        token.cancel();
+        assert!(first.active().is_none());
+        assert_eq!(draft[2].content, "draft");
+        let token = CancellationToken::new();
+        let mut next = prepare(token.clone());
+        let ready = next.active().unwrap();
+        assert_ne!(first_id, ready.id());
+        let view = ready.preview();
+        assert_eq!(view.required.input, Some("draft"));
+        assert_eq!(view.optional.history.len(), 2);
+        assert!(view.optional.history[0].content.contains("old.png"));
+        assert_eq!(view.optional.files.len(), 1);
+        assert_eq!(view.optional.files[0].kind, FileKind::ScreenImage);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
+        let provider =
+            provider_for(&cfg, view.route.provider, &view.route.model, |_| None).unwrap();
+        let mut partial = |_: &str| {};
+        let (answer, body) = tokio::time::timeout(Duration::from_secs(8), async {
+            tokio::join!(
+                complete(
+                    provider.as_ref(),
+                    ready.request(),
+                    &token,
+                    Some(&mut partial)
+                ),
+                receive(&listener)
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(answer.unwrap(), "ok");
+        for marker in ["draft", "earlier", "reply", "iVBORw==", "sample"] {
+            assert!(body.contains(marker));
+        }
+        assert!(!body.contains("T0xE"));
+    }
     fn custom(port: u16) -> Settings {
         Settings {
             provider: ProviderId::Custom,
@@ -1064,6 +2253,9 @@ mod privacy8 {
 
     // Real HTTP through the compatible adapter. No Store, system credentials or live providers.
     async fn receive(listener: &tokio::net::TcpListener) -> String {
+        receive_status(listener, 200).await
+    }
+    async fn receive_status(listener: &tokio::net::TcpListener, status: u16) -> String {
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
         let (socket, _) = listener.accept().await.unwrap();
         let mut reader = BufReader::new(socket);
@@ -1080,14 +2272,29 @@ mod privacy8 {
         }
         let mut body = vec![0; len.unwrap()];
         reader.read_exact(&mut body).await.unwrap();
-        let response = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
-        let http=format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len());
+        let streaming = serde_json::from_slice::<Value>(&body).unwrap()["stream"] == true;
+        let (mime, response) = match (status, streaming) {
+            (503, _) => ("application/json", "{}"),
+            (_, true) => (
+                "text/event-stream",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n",
+            ),
+            (_, false) => (
+                "application/json",
+                r#"{"choices":[{"message":{"content":"ok"}}]}"#,
+            ),
+        };
+        let http=format!("HTTP/1.1 {status} OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len());
         reader.get_mut().write_all(http.as_bytes()).await.unwrap();
+        reader.get_mut().shutdown().await.unwrap();
+        // Wait for the peer to consume the response before closing on Windows.
+        let _ = tokio::time::timeout(Duration::from_secs(2), reader.read(&mut [0])).await;
         String::from_utf8(body).unwrap()
     }
 
     #[tokio::test]
     async fn profile_match_is_local_and_does_not_become_request_metadata() {
+        let _fixture = LOOPBACK.lock().await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let cfg = orbit_core::settings::validate_settings_with_current(
             &json!({"shareContext":false,"contextProfiles":{"enabled":true,"profiles":[
@@ -1138,6 +2345,7 @@ mod privacy8 {
 
     #[tokio::test]
     async fn switching_loopback_servers_never_forwards_old_turns_or_disabled_context() {
+        let _fixture = LOOPBACK.lock().await;
         use tokio::net::TcpListener;
         let mut origin = None;
         let mut last = Value::Null;
@@ -1166,7 +2374,7 @@ mod privacy8 {
             let req = chat_request(
                 &cfg,
                 &messages,
-                Some("SYNTHETIC_APP SYNTHETIC_TITLE".into()),
+                WindowContext::new("SYNTHETIC_APP", "SYNTHETIC_TITLE"),
                 ChatTo::Window,
             );
             let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
@@ -1174,7 +2382,7 @@ mod privacy8 {
             let mut partial = |_: &str| {};
             let (answer, body) = tokio::time::timeout(Duration::from_secs(8), async {
                 tokio::join!(
-                    complete(provider.as_ref(), &req, &token, Some(&mut partial)),
+                    complete(provider.as_ref(), req.request(), &token, Some(&mut partial)),
                     receive(listener)
                 )
             })
@@ -1199,8 +2407,13 @@ mod privacy8 {
                     share_context: enabled,
                     ..Settings::default()
                 };
-                let req = chat_request(&cfg, &messages, Some("SYNTHETIC_TITLE".into()), to);
-                assert_eq!(req.system.contains("SYNTHETIC_TITLE"), enabled);
+                let req = chat_request(
+                    &cfg,
+                    &messages,
+                    WindowContext::new("app", "SYNTHETIC_TITLE"),
+                    to,
+                );
+                assert_eq!(req.request().system.contains("SYNTHETIC_TITLE"), enabled);
             }
         }
     }

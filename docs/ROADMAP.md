@@ -204,6 +204,97 @@ Deliver SCP-01 through SCP-06 in order, one issue and PR per task from the lates
 - [ ] Remove a screenshot or disable context after opening the preview. The next request contains no removed data. A blocked app produces neither a window image nor accessibility text, even when window sharing is enabled.
 - [ ] Revoke a destination approval and verify the next affected send requires consent again. If the destination changes during preview, invalidate the old confirmation and show the new destination before sending.
 
+#### Proposed implementation sequence
+
+Deliver PC-01 through PC-06 in order. Start each task with focused tests and record agreed behavior and UI changes in [scope section 1.5](../documentation/01-vision-and-scope.md) before implementation. Keep intermediate work off the automatic publication path. Bring the complete feature to `main` in one release PR after PC-06. The initial estimate is 11–18 engineering days, excluding time waiting for desktop validation and platform-specific fixes.
+
+| Task | Deliverable | Priority | Engineering days |
+| --- | --- | --- | --- |
+| PC-01 | Privacy core and request metadata | P0 | 1.5–2.5 |
+| PC-02 | Privacy settings and destination management | P0 | 1.5–2.5 |
+| PC-03 | Application exclusion rules | P0 | 2–3 |
+| PC-04 | Request preview UI | P0 | 2–3 |
+| PC-05 | Per-request data controls and enforcement | P0 | 2–4 |
+| PC-06 | Privacy audit, regression and release validation | P0 | 2–3 |
+
+#### PC-01 — Privacy core and request metadata
+
+**Scope.** Define pure privacy rules in a proposed `orbit-core/src/privacy.rs` module. Prepare each request in [the application pipeline](../src/crates/orbit-app/src/pipeline.rs) after resolving global settings and action overrides. Derive the preview and provider input from the same in-memory data. Keep credentials and transport headers out of the preview model. Reuse [destination classification](../src/crates/orbit-core/src/destination.rs).
+
+**Acceptance**
+
+- [ ] Cover text actions, follow-ups, Chat and Companion. Resolve the effective provider, model, host and port for each, including Custom endpoints. Classify loopback as local and LAN or external hosts as remote.
+- [ ] Identify required and optional content separately. Account for user input, selected text, app name, title, window images, screen attachments, accessibility text, file names, types and sizes, and prior turns. Test absent and empty fields.
+- [ ] Associate each prepared request with an ID and cancellation state. Preparing or inspecting it contacts no provider. Cancellation discards the preview copy without deleting the user's draft.
+- [ ] Verify that API keys, authorization headers and credentials embedded in URLs never appear in preview data, IPC responses or diagnostics. Keep preview content out of persistent storage.
+
+#### PC-02 — Privacy settings and destination management
+
+**Scope.** Add a Privacy page to [Settings](../src/ui/settings/settings.html). Reuse existing context and Companion window controls with one source of truth across pages. Expose approval management through the [bridge](../src/ui/bridge.js), [Rust settings handlers](../src/crates/orbit-app/src/settings_ipc.rs) and [store](../src/crates/orbit-app/src/store.rs). Keep the existing `approved-destinations.json` host scope. Preview preferences never bypass required consent.
+
+| Preview mode | Proposed behavior for supported requests |
+| --- | --- |
+| Standard (default) | Preserve existing confirmations and offer preview on demand. |
+| Remote requests only | Automatically preview every remote request, including LAN destinations. Allow manual preview for local requests. |
+| Always preview | Preview every request, including loopback requests. |
+
+**Acceptance**
+
+- [ ] Fresh installs and 1.1.x upgrades default to Standard without granting new permissions. Preserve existing approvals, context settings and Smart Context Profiles across partial saves and restart.
+- [ ] Exercise all three modes with local and remote destinations. Persist mode changes and keep shared controls synchronized across Settings pages.
+- [ ] List approved hosts with their local or remote status. Revoke one without affecting others. Require confirmation to revoke all. Neither operation deletes credentials, provider settings or history.
+- [ ] Invalidate pending confirmations affected by revocation. After restart, the next send subject to that approval must ask again. Simulate a failed write and show a recoverable error without claiming success.
+- [ ] Check keyboard navigation, focus, [translations](../data/i18n/) and RTL layout.
+
+#### PC-03 — Application exclusion rules
+
+**Scope.** Let users select a running program or enter its identifier, inspect blocked status and remove exclusions. Reuse the identity checks from [SCP-02](../src/crates/orbit-app/src/profile_lookup.rs) independently of profile matching. Check the actual [Companion target](../src/crates/orbit-app/src/companion_win.rs) before automatic capture. Keep [explicit display sharing](../src/crates/orbit-app/src/screen_share.rs) separate.
+
+**Acceptance**
+
+- [ ] Add and remove exclusions, restart and verify persistence with Smart Context Profiles both on and off. Menu selection and profile assignments remain unchanged.
+- [ ] For an excluded target, skip automatic window capture and accessibility reads entirely. Suppress automatic app and title metadata. Verify with capture counters and a mock provider while window access and context sharing are enabled.
+- [ ] Skip automatic capture if identity cannot be verified. Switch rapidly between allowed and excluded windows, including while capture is pending. Discard stale results and never reuse previous images, accessibility text or cached metadata.
+- [ ] Keep typed questions and deliberately selected text subject to normal preview and consent. Warn that explicit full-display sharing can include excluded apps. Never start or expand sharing automatically.
+- [ ] Exercise Windows, Linux X11 and GNOME Wayland. Record unsupported capture paths and verify safe fallback on each.
+
+#### PC-04 — Request preview UI
+
+**Scope.** Connect the preview to [native events](../src/crates/orbit-app/src/main.rs), the action and follow-up popup, [Chat](../src/ui/chat/chat.html) and Companion. Show the effective provider, model, host, port and local or remote status. Keep sensitive details collapsed until explicitly opened. Distinguish required content from optional items and provide Send and Cancel.
+
+**Acceptance**
+
+- [ ] For actions and follow-ups, show the selected text, action, question and applicable context. For Chat and Companion, show the current message, prior turns and any included files, images or accessibility text. Verify counts and expandable details against PC-01 fixtures.
+- [ ] Check on-demand and automatic previews, including action overrides and Custom endpoints. Combine consent and review where appropriate without asking twice for the same permission or silently granting future access.
+- [ ] Opening, inspecting, cancelling, pressing Esc or closing a preview sends nothing. Preserve the Chat draft and attachments on cancellation. Verify clipboard restoration, source focus and Esc ownership.
+- [ ] Verify keyboard-only operation, light and dark themes, translated labels and RTL layout. No credential or authentication header is visible.
+
+#### PC-05 — Per-request data controls and enforcement
+
+**Scope.** Let the user exclude optional data for one send. Keep the primary question and any text required by the chosen action read-only in the preview. Pass only the request ID and user choices back through IPC. Enforce the approved content in [Rust](../src/crates/orbit-app/src/pipeline.rs) before [provider serialization](../src/crates/orbit-providers/src/). A single request cannot broaden global permissions.
+
+**Acceptance**
+
+- [ ] Independently remove app name, title, screenshot, accessibility text, individual attachments and prior messages. Compare the resulting payloads at two loopback providers. Excluded content, derived context and file metadata are absent. Global preferences stay unchanged.
+- [ ] Reject unknown, stale, cancelled or already consumed request IDs and attempts to inject content or remove required input. Double Send starts one logical request. Retry preserves exclusions and never recaptures a removed image.
+- [ ] Immediately before sending, revalidate provider, host, port, full Custom base URL including path, model, permissions and exclusions. A change invalidates the old confirmation. Show the updated review before sending and honor newly disabled sharing.
+- [ ] Preserve P1 #8 conversation boundaries. On a provider or endpoint change, keep the conversation visible and block reuse until New or a return to the original destination. Test local-to-remote and remote-to-remote changes with no transfer of old turns.
+- [ ] Cancel or supersede a pending request and deliver late capture or confirmation events. Verify they cannot send data, restore removed fields or approve a different request.
+
+#### PC-06 — Privacy audit, regression and release validation
+
+**Scope.** Validate the complete workflow using synthetic fixtures, two loopback providers and disposable desktops. Record evidence and gaps in the [parity ledger](../documentation/02-feature-parity-spec.md). Update the English, Vietnamese and Turkish READMEs, [website and guides](../src/site/), [architecture](ARCHITECTURE.md) and [project status](PROJECT_STATUS.md).
+
+**Acceptance**
+
+- [ ] Compare accepted previews with received requests for every supported flow and mode. Cover Cancel, revoked approval, context off, excluded apps, removed images and files, destination changes, double Send and retries. Inspect logs, history and temporary files for unauthorized copies of synthetic markers.
+- [ ] Upgrade from 1.1.x, restart and exercise settings recovery after malformed input or a failed save. Preserve profiles and approvals without granting extra access. Recheck all four menu styles, custom actions, overrides, clipboard, focus, screen tools, Chat, Companion, voice and computer control.
+- [ ] Test Windows 10/11, Linux X11 and GNOME Wayland, including light, dark and RTL layouts. Document skipped and unsupported cases. Resolve all P0 and P1 defects affecting Privacy Center before recommending release.
+- [ ] Run [formatting, Clippy, Rust, JavaScript and release tests](DEVELOPMENT.md#verification). Add failing version tests before updating the [automatic release floor](../scripts/set_version.py). From 1.1.0 or 1.1.5 expect 1.2.0. With a tag or manifest at 1.2.0 expect 1.2.1, then 1.2.2. A higher version continues from the highest matching tag or app version. Preserve explicit manual bumps.
+- [ ] On the exact release PR commit, run the [release workflow](../.github/workflows/release.yml) with `dry_run=true` and `bump=auto`. Require 1.2.0, successful Windows and Linux x64/ARM64 builds, all 12 downloads verified against checksums and a skipped publish job. Confirm the rehearsal created no tag or release.
+
+**Deferred beyond this feature.** Keep model switching and cross-destination transfers in 1.3.0, persistent conversations and Temporary Chat in 1.4.0, and voice, computer control and MCP changes in their later milestones. Evaluate automatic redaction, detailed outbound data logs and per-profile privacy rules separately.
+
 ## 1.3.0 · Model Freedom
 
 ### 13. AI Model Switcher

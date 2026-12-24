@@ -2,7 +2,7 @@ name: release
 # Fork: publishes a GitHub release of this repository from main, built on GitHub's runners: the Windows installer and portable
 # zip, and the Linux .deb, .rpm, AppImage and .tar.gz for x86_64 and arm64, with one SHA256SUMS.
 # Runs by itself on every push to main that changes code (docs, media, the product site and Markdown alone do not release), and by hand (Run
-# workflow) to preview or publish a chosen bump. Automatic releases start at 1.1.0, then patch the highest app version or
+# workflow) to preview or publish a chosen bump. Automatic releases start at 1.2.0, then patch the highest app version or
 # matching tag (scripts/set_version.py). The version is written before building, so the app, the installer and the file names carry
 # it, and committed to main as "Released: version X" before creating the release, with the tag vX on that commit.
 # The installers are not signed, and the app's own update check stays off (updater.rs, UPDATES_ENABLED), so a release is

@@ -302,9 +302,9 @@
     if (e.button !== 0 || e.target.closest("#hint")) return;
     const hit = sectorAt(e.clientX, e.clientY);
     if (hit.kind === "sub") {
-      window.orbit.ringPick(hit.idx, hit.sub);
+      window.orbit.ringPick(hit.idx, hit.sub, e.ctrlKey);
     } else if (hit.kind === "sector" || hit.kind === "center") {
-      window.orbit.ringPick(hit.idx);
+      window.orbit.ringPick(hit.idx, null, e.ctrlKey);
     } else {
       window.orbit.ringDismiss();
     }

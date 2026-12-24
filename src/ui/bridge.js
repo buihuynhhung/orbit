@@ -23,7 +23,7 @@
     onState: on("menu-state"),
     onBadge: on("badge-show"),
     badgeOpen: () => send("badge-open"),
-    badgeRun: () => send("badge-run"),
+    badgeRun: (review = false) => send("badge-run", review),
     badgeHover: (inside) => send("badge-hover", inside),
     onCompanion: on("companion-set"),
     companionOpen: () => send("companion-open"),
@@ -31,7 +31,7 @@
     companionPanelClose: () => send("companion-panel-close"),
     companionPanelSize: (h) => send("companion-panel-size", h),
     companionType: () => send("companion-type"),
-    companionAsk: (id, messages, see, session) => send("companion-ask", id, messages, see, session),
+    companionAsk: (id, messages, see, session, review = false) => send("companion-ask", id, messages, see, session, review),
     companionStop: (id) => send("companion-stop", id),
     companionCopy: (text) => send("companion-copy", text),
     companionContinue: (messages) => send("companion-continue", messages),
@@ -58,10 +58,14 @@
     onPopupEdit: on("popup-edit"),
     popupCopy: () => call("popup-copy"),
     popupCancel: () => send("popup-cancel"),
-    popupSend: () => send("popup-send"),
+    popupSend: (id) => send("popup-send", id),
+    popupReview: (id, sendOnce, omit) => sendOnce && Array.isArray(omit)
+      ? send("popup-review", id, true, omit)
+      : send("popup-review", id, sendOnce),
+    onReviewClear: on("review-clear"),
     popupSettings: () => send("popup-settings"),
     popupAsk: () => send("popup-ask"),
-    popupFollowUp: (q) => send("popup-followup", q),
+    popupFollowUp: (q, review = false) => send("popup-followup", q, review),
     popupHover: (inside) => send("popup-hover", inside),
     popupExpand: (open) => send("popup-expand", open),
     popupSize: (h) => send("popup-size", h),
@@ -69,6 +73,9 @@
     popupStyle: (s) => send("popup-style", s),
     getSettings: () => call("settings-get"),
     profileApps: () => call("settings-profile-apps"),
+    approvedDestinations: () => call("settings-destinations"),
+    revokeDestination: (host) => call("settings-revoke", "one", host),
+    revokeAllDestinations: () => call("settings-revoke", "all", true),
     saveSettings: (s) => call("settings-save", s),
     setKey: (p, k) => call("settings-key-set", p, k),
     clearKey: (p) => call("settings-key-clear", p),
@@ -90,7 +97,7 @@
     tutorialDone: () => send("tutorial-done"),
     chatInfo: () => call("chat-info"),
     onChatInfo: on("chat-info"),
-    chatSend: (id, messages, shown) => send("chat-send", id, messages, shown),
+    chatSend: (id, messages, shown, review = false) => send("chat-send", id, messages, shown, review),
     chatStop: () => send("chat-stop"),
     chatScreen: () => send("chat-screen"),
     chatAct: (task) => send("chat-act", task),
@@ -122,7 +129,9 @@
     submitManual: (t) => send("manual-submit", t),
     cancelManual: () => send("manual-cancel"),
     ringHover: (index, sub) => send("ring-hover", index, sub ?? null),
-    ringPick: (index, sub) => send("ring-pick", index, sub ?? null),
+    ringPick: (index, sub, review = false) => review
+      ? send("ring-pick", index, sub ?? null, true)
+      : send("ring-pick", index, sub ?? null),
     ringDismiss: () => send("ring-dismiss"),
     // Sub-options of the highlighted action (#133), shared by the Stack, Arc and Dock. The page draws one (make, which also
     // places it) and says what a highlight shows (label); this keeps which one is highlighted or under the pointer.
@@ -147,7 +156,7 @@
           el.addEventListener("pointermove", () => { if (k !== m.on) { m.select(k); send("ring-hover", m.parent, k); } });
           el.addEventListener("pointerenter", () => (m.under = k));
           el.addEventListener("pointerleave", () => { if (m.under === k) m.under = -1; });
-          el.addEventListener("click", (e) => { e.stopPropagation(); if (e.button === 0) send("ring-pick", m.parent, k); });
+          el.addEventListener("click", (e) => { e.stopPropagation(); if (e.button === 0) window.orbit.ringPick(m.parent, k, e.ctrlKey); });
           return el;
         });
         return true;
@@ -459,6 +468,7 @@
     const toBottom = () => { plog.scrollTop = plog.scrollHeight; };
     const setBusy = (on) => {
       document.getElementById("p-send").hidden = on;
+      document.getElementById("p-preview").hidden = on;
       document.getElementById("p-stop").hidden = !on;
     };
     const syncEmpty = () => {
@@ -478,7 +488,7 @@
       typeBtn = spotBtn = null;
       plog.querySelectorAll(".typerow").forEach((row) => row.remove());
     };
-    const ask = () => {
+    const ask = (review = false) => {
       const text = input.value.trim();
       if (!text || live || !panelOpen) return;
       clearActions();
@@ -488,13 +498,13 @@
       history.push({ role: "user", content: text });
       const u = msgEl("user", text);
       const a = msgEl("assistant typing", "");
-      live = { id: ++turn, u, a, text: "", typed: text, dropped };
+      live = { id: ++turn, u, a, text: "", typed: input.value, dropped };
       input.value = "";
       setBusy(true);
       syncEmpty();
       measure();
       toBottom();
-      window.orbit.companionAsk(live.id, history, seeOn(), session);
+      window.orbit.companionAsk(live.id, history, seeOn(), session, review);
     };
     const undo = () => {
       if (!live) return;
@@ -508,8 +518,10 @@
       e.preventDefault();
       ask();
     });
+    document.getElementById("p-preview").onclick = () => ask(true);
     input.addEventListener("pointerdown", () => window.orbit.companionType());
     input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.ctrlKey && !e.isComposing) { e.preventDefault(); ask(true); }
       if (e.key === "Escape") {
         e.preventDefault();
         window.orbit.companionPanelClose();
@@ -603,6 +615,7 @@
     // ---- from Rust ----
     window.orbit.onCompanion((p) => {
       if (!p) return;
+      if (p.stopSharing) { seeOff = true; syncSee(); }
       if (p.skin) c.dataset.skin = p.skin === "custom" && !p.image ? "robot" : p.skin;
       if (p.image !== undefined) img.src = p.image || "";
       if (p.state !== undefined) {
@@ -679,10 +692,10 @@
     // for the selection (word: Translate, sentence: Explain, paragraph: Summarize).
     const go = document.getElementById("orbit-badge-go");
     document.getElementById("orbit-badge-btn").addEventListener("click", () => window.orbit.badgeOpen());
-    go.addEventListener("click", () => window.orbit.badgeRun());
+    go.addEventListener("click", (e) => window.orbit.badgeRun(e.ctrlKey));
     badge.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      window.orbit.badgeRun();
+      window.orbit.badgeRun(e.ctrlKey);
     });
     badge.addEventListener("mouseenter", () => window.orbit.badgeHover(true));
     badge.addEventListener("mouseleave", () => window.orbit.badgeHover(false));

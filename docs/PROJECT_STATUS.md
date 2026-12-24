@@ -1,5 +1,15 @@
 # Orbit Companion project status
 
+## 1.2.0 Privacy & Control · working tree, 2026-12-24
+
+**Hold release.** PC-01 through PC-05 are present locally. The [PC-06 audit](../documentation/02-feature-parity-spec.md#pc-06-release-readiness) covers the working tree based on `428f011`. No release commit, tag or deployment was made during this check.
+
+- Windows 11 x64, Rust 1.100.1 and Node 25.2.1. Formatting and locked offline Clippy passed with an existing Cargo manifest warning about `orbit-linux` depending on `orbit-core`. Filtered Rust workspace tests passed 378, ignored one and excluded two desktop probes. All 45 JavaScript and 14 release tests passed.
+- Local locked release builds of the Windows app and setup passed using the current 1.1.0 manifests. [Automatic selection](../scripts/set_version.py) returned 1.2.0 with local tags. An isolated portable ZIP passed CRC, file-list and executable byte comparison checks. These builds do not validate stamped packages. All four local website pages passed width and privacy-link checks in headless Edge at 375 and 1280 px after correcting an overflowing guide image.
+- Remaining gates include disposable native sessions on Windows 10/11, X11 and GNOME Wayland, a runtime privacy inspection and the [PC-06 release rehearsal](ROADMAP.md#pc-06--privacy-audit-regression-and-release-validation) on the exact PR commit. Resolve any remaining P0/P1 findings before release.
+
+## Historical baseline
+
 **Snapshot · 2026-12-22 · `main` · `6c8fc9e` · local tag `v1.0.22`**
 
 The Windows release binaries and portable archive built locally. At the audited commit the filtered Windows workspace run passed 286 tests and failed two in `orbit-providers`. See the [local P0 #4 results](#provider-fixture-verification) for the working tree. Two desktop probes were deliberately excluded. Linux, live services and interactive behavior were outside this run.
