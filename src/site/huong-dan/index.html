@@ -130,13 +130,21 @@
         <p>Đổi phím nào cũng được trong Settings.</p>
 
         <h2 id="rieng-tu">7. Dữ liệu nào rời khỏi máy</h2>
-        <p><strong>1.2.0 đang phát triển.</strong> Trong Settings → Privacy, bạn có thể thu hồi quyền theo máy chủ và cổng. Standard giữ cách hỏi quyền hiện tại. Remote requests only xem trước cả yêu cầu tới máy trong mạng LAN. Always preview áp dụng cả với máy cục bộ. Nhấn Ctrl+Enter để xem trước một lần khi chọn tác vụ văn bản, hỏi tiếp, dùng Chat hoặc Companion.</p>
-        <p>Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệp đính kèm rồi chọn Send để gửi một lần. Esc hủy yêu cầu. Ứng dụng bị loại trừ sẽ không tự chia sẻ tên, tiêu đề và ảnh cửa sổ với Companion. Văn bản bạn chọn và ảnh toàn màn hình vẫn có thể chứa dữ liệu nhạy cảm. Hãy ẩn cửa sổ riêng tư trước khi dùng Show my screen. Giọng nói và điều khiển máy tính có cơ chế cấp quyền riêng. Hãy dùng URL đích trực tiếp vì Orbit không tự chuyển hướng yêu cầu hoàn thành văn bản.</p>
+        <h3><a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0">Privacy &amp; Control · 1.2.0</a></h3>
+        <p>Để thử tính năng xem trước trong Chat, hãy đính kèm hai tệp, nhập câu hỏi rồi nhấn <kbd>Ctrl+Enter</kbd>. Bạn cũng có thể xem trước khi chọn tác vụ văn bản, hỏi tiếp hoặc đặt câu hỏi cho Companion.</p>
+        <ol>
+          <li>Kiểm tra nhà cung cấp, model, máy chủ và cổng. Mở từng mục để xem nội dung sắp gửi.</li>
+          <li>Trong <b>Optional</b>, bỏ chọn một tệp. Bạn cũng có thể bỏ tiêu đề cửa sổ, kết quả trước đó hoặc một tin nhắn cùng các tệp đính kèm.</li>
+          <li>Chọn <b>Send</b> để đồng ý gửi một lần hoặc nhấn <kbd>Esc</kbd> để quay lại bản nháp. Lựa chọn này chỉ áp dụng cho yêu cầu hiện tại.</li>
+        </ol>
+        <p>Trong <b>Settings → Privacy → Request preview</b>, <b>Standard</b> giữ cách hỏi quyền thông thường. <b>Remote requests only</b> xem trước yêu cầu gửi ra ngoài máy, kể cả tới máy chủ trong mạng LAN. <b>Always preview</b> xem trước cả yêu cầu gửi tới máy chủ chạy trên máy của bạn. Vào <b>Approved destinations</b> để thu hồi quyền theo máy chủ và cổng hoặc thu hồi tất cả.</p>
+        <p><b>Excluded applications</b> chặn chia sẻ tự động tên ứng dụng, tiêu đề cửa sổ, ảnh cửa sổ và văn bản mà Companion đọc qua tính năng trợ năng. Văn bản bạn chọn và ảnh chụp bằng <b>Show my screen</b> vẫn có thể chứa thông tin riêng tư. Hãy ẩn cửa sổ nhạy cảm trước khi chia sẻ màn hình.</p>
+        <p>Giọng nói và điều khiển máy tính có quyền riêng. Hãy nhập URL đích trực tiếp vì Orbit không tự chuyển hướng yêu cầu hoàn thành văn bản.</p>
         <table>
           <tr><th>Gì</th><th>Đi đâu</th></tr>
           <tr><td><b>Đoạn chữ của bạn</b></td><td>Gửi tới AI bạn chọn, chỉ khi bạn chọn một hành động. Dùng Ollama thì ở lại trên máy.</td></tr>
           <tr><td><b>API key</b></td><td>Ở trên máy, được mã hóa. Chỉ gửi tới đúng AI của nó.</td></tr>
-          <tr><td><b>Cửa sổ bạn hỏi nhân vật</b></td><td>Tắt sẵn. Khi bật, ảnh cửa sổ đó (và trên Windows cả tên nút, chữ trong đó) gửi tới AI kèm mỗi câu hỏi. Không gửi khi ô mật khẩu đang được chọn, không lưu lại.</td></tr>
+          <tr><td><b>Cửa sổ bạn hỏi nhân vật</b></td><td>Tắt sẵn. Khi bật, ảnh cửa sổ đó (và trên Windows cả tên nút, chữ trong đó) có thể đi kèm câu hỏi nếu bạn không loại trừ ứng dụng hoặc bỏ chọn nội dung khi xem trước. Không gửi khi ô mật khẩu đang được chọn, không lưu lại.</td></tr>
           <tr><td><b>Screen text</b></td><td>Ảnh không bị gửi đi, Orbit đọc chữ ngay trên máy.</td></tr>
           <tr><td><b>Theo dõi</b></td><td>Không có. Orbit Companion không bao giờ tự kiểm tra cập nhật.</td></tr>
         </table>

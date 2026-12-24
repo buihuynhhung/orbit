@@ -10,6 +10,10 @@
 <p align="center">Developed from <a href="https://github.com/Yasine8710/orbit">Orbit by Yasine8710</a>. Website and user guide: <a href="https://orbitcompanion.vercel.app/en/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0">1.2.0 · Privacy &amp; Control</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#privacy">Review what you send to AI</a>
+</p>
+
+<p align="center">
   <a href="../../releases/latest/download/Orbit-Companion-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="media/readme/download-dark.png"><img src="media/readme/download-light.png" height="68" alt="Download Orbit Companion for Windows"></picture></a>
 </p>
 
@@ -86,7 +90,7 @@ A small character (robot, cat, girl or a picture of your own) sits in a corner o
 
 ### Ask about the window you are in
 
-Turn on *Let the companion see the window* in **Settings > General**, under Companion (off by default, and Orbit asks before it turns on). From then on, each question you ask in the panel goes with a picture of the window the panel opened over and, on Windows, the names of the buttons, links and text Orbit reads in it with UI Automation. The companion answers about what is on your screen, using the words written there.
+Turn on *Let the companion see the window* in **Settings > General**, under Companion (off by default, and Orbit asks before it turns on). Unless you exclude the app or remove the capture in preview, your panel question can include a picture of the window the panel opened over and, on Windows, the names of the buttons, links and text Orbit reads in it with UI Automation. The companion answers about what is on your screen, using the words written there.
 
 | You ask | The companion |
 |---|---|
@@ -109,7 +113,7 @@ Ask the panel for a command while a terminal is open and it shows a **Type into 
 | Feature | What it does |
 |---|---|
 | **Show my screen** | A button in the chat attaches a picture of your screen to the next message, and you can remove it before sending. |
-| **Share what I am working in** | Off by default. When on, the name of the app and the title of the window in front go with each request, so answers fit what you are doing. |
+| **Share what I am working in** | Off by default. When on, the name of the app and the title of the window in front can accompany requests unless you exclude the app or remove those details in preview. |
 | **Do it** | Ask the chat to open an app and it opens it from Start. |
 | **Busy model retry** | When the provider is overloaded (503 and similar), Orbit asks again after 2 s and 5 s and then tells you plainly that the model is busy. |
 | **No silent updates** | The upstream installers are unsigned and installed silently, so the update check is off here. You install each release yourself. |
@@ -154,7 +158,7 @@ You can change them in Settings.
 
 ## What leaves your PC
 
-**Privacy & Control · 1.2.0 preview (unreleased).** Use the final server URL. Completion requests do not follow redirects. Voice and computer control have separate permissions. Open **Settings → Privacy** to manage the same sharing switches as General. Under **Approved destinations**, revoke one host and port or confirm **Revoke all**. Orbit asks again the next time an action needs that approval. This leaves keys and history intact.
+**Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Use the final server URL. Completion requests do not follow redirects. Voice and computer control have separate permissions. Open **Settings → Privacy** to manage the same sharing switches as General. Under **Approved destinations**, revoke one host and port or confirm **Revoke all**. Orbit asks again the next time an action needs that approval. This leaves keys and history intact.
 
 **Request preview** covers text actions, follow-ups, Chat and Companion. **Standard** keeps the usual destination prompts. Choose **Remote requests only** to review non-loopback requests, including LAN servers, or **Always preview** to include local requests. For a one-off preview, press **Ctrl+Enter** on a highlighted text action or in a message or follow-up field. You can also Ctrl-click a text action, click **Preview** in a follow-up or use the eye button in Chat or Companion.
 
@@ -192,7 +196,7 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 
 ## Releases and versions
 
-GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. Automatic releases target at least 1.2.0, then increment the patch (1.2.1, 1.2.2, …). Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
+GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. After 1.2.0, automatic releases increment the patch (1.2.1, 1.2.2, …). Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
 
 Orbit Companion does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
 
