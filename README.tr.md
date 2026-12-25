@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0">1.2.0 · Privacy &amp; Control</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#privacy">Göndermeden önce isteği inceleyin (İngilizce)</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0">1.3.0 · Model Freedom</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#model-switcher">Sohbette yapay zekâ modelini değiştirin (İngilizce)</a>
 </p>
 
 <p align="center">
@@ -129,7 +129,7 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 
 **Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Ayarlar → Gizlilik bölümünde sunucu ve bağlantı noktası için verdiğiniz izni kaldırabilirsiniz. Standard mevcut onayları korur. Remote requests only yerel ağdaki sunucuları da kapsar. Always preview aynı bilgisayardaki sunucuları da kapsar. Metin işlemleri, takip soruları, Chat ve Companion için Ctrl+Enter ile tek bir isteği inceleyebilirsiniz.
 
-**Model Freedom · 1.3.0 (AI Model Switcher).** Genel Ayarları veya işlem başına yönlendirmeleri değiştirmeden doğrudan Chat başlığından yapılandırılmış bir sağlayıcı ve model seçin. Seçiciyi açmak yalnızca yerel yapılandırmayı okur; yalnızca açıkça **Refresh models** düğmesine bastığınızda Ollama veya Özel sunucunuz sorgulanır. Hedef değiştirirken yerel modelden uzak hedefe geçişte uyarı gösterilir, varsayılan olarak boş bağlamla başlanır (önceki mesajlar ve ekler tutulur), her hedefin geçmişi ayrı kalır ve önceki mesajları veya ekleri yeni hedefe aktarmadan önce tek seferlik inceleme gerekir. Model seçimi yalnızca geçerli sohbet oturumu boyunca bellekte tutulur.
+**Model Freedom · [1.3.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0) (AI Model Switcher).** Genel Ayarları veya işlem başına yönlendirmeleri değiştirmeden doğrudan Chat başlığından yapılandırılmış bir sağlayıcı ve model seçin. Seçiciyi açmak yalnızca yerel yapılandırmayı okur; yalnızca açıkça **Refresh models** düğmesine bastığınızda Ollama veya Özel sunucunuz sorgulanır. Hedef değiştirirken yerel modelden uzak hedefe geçişte uyarı gösterilir, varsayılan olarak boş bağlamla başlanır (önceki mesajlar ve ekler tutulur), her hedefin geçmişi ayrı kalır ve önceki mesajları veya ekleri yeni hedefe aktarmadan önce tek seferlik inceleme gerekir. Model seçimi yalnızca geçerli sohbet oturumu boyunca bellekte tutulur.
 
 Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işaretini kaldırın. Send yalnızca bu isteğe izin verir. Esc iptal eder. Hariç tutulan uygulamaların adı, pencere başlığı ve Companion pencere görüntüsü otomatik olarak paylaşılmaz. Seçili metin ve tam ekran görüntüsü yine de özel bilgiler içerebilir. Show my screen öncesinde hassas pencereleri gizleyin. Ses ve bilgisayar denetimi ayrı izinler kullanır. Metin istekleri yönlendirmeleri izlemediği için doğrudan hedef URL’yi girin.
 
@@ -157,7 +157,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 
 ## Sürümler
 
-GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.2.0’dan sonra otomatik sürümlerde son sayı artar (1.2.1, 1.2.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
+GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.3.0’dan sonra otomatik sürümlerde son sayı artar (1.3.1, 1.3.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
 
 Bu çatal kendini güncellemez. Güncellemek için yeni sürümü eskisinin üzerine kurun veya taşınabilir klasördeki `orbit.exe` dosyasını değiştirin.
 
