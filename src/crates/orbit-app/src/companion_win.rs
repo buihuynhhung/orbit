@@ -606,7 +606,16 @@ impl App {
                         self.toggle_chat(target);
                     }
                     if let Some(c) = self.chat.as_mut() {
+                        self.chat_state.reset_new_chat();
+                        self.chat_turn = None;
+                        self.chat_stopped_turn = None;
+                        self.chat_busy = false;
                         self.chat_origin = Some(origin.clone());
+                        let cfg = self.shared.store.load_settings();
+                        c.emit(
+                            "chat-info",
+                            &pipeline::chat_info_for(&cfg, &self.chat_state),
+                        );
                         c.emit("chat-load", &json!({"messages":list,"route":origin}));
                     }
                 }
@@ -956,6 +965,8 @@ impl App {
                                 context: ctx,
                                 window_program: turn.target.and_then(|t| t.program),
                                 window_permission: Some(allowed),
+                                selection: orbit_core::chat_route::ChatSelection::FollowSettings,
+                                transfer: None,
                             },
                             info,
                             ChatTo::Companion,
