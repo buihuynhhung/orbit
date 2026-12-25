@@ -130,8 +130,14 @@
         <p>You can change any of them in Settings.</p>
 
         <h2 id="privacy">7. What leaves your PC</h2>
-        <h3 id="model-switcher">Model Freedom · 1.3.0 (AI Model Switcher)</h3>
-        <p>Pick any configured provider and model directly from the <b>Chat</b> header without changing global Settings or per-action routes. Opening the picker stays local; click <b>Refresh models</b> to query Ollama or your Custom endpoint. Switching destinations warns on local-to-remote transitions, defaults to empty context, and requires a one-time transfer preview before carrying prior turns or attachments across destinations.</p>
+        <h3 id="model-switcher"><a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0">Model Freedom · 1.3.0</a> (AI Model Switcher)</h3>
+        <p>Pick any configured provider and model directly from the <b>Chat</b> header (<kbd>Alt+Q</kbd>) without changing global Settings or per-action routes.</p>
+        <ol>
+          <li>Click the model button in the Chat header to open the picker. Opening it reads local configuration only; click <b>Refresh models</b> to query Ollama or your Custom server without downloading models.</li>
+          <li>Choose a provider and model (or enter a valid model ID) and click <b>Apply</b>. The badge changes to <b>Custom choice</b>; use <b>Use default</b> or <b>New chat</b> to return to global defaults.</li>
+          <li>When switching destinations mid-conversation, Orbit warns on local-to-remote changes, defaults to empty context (holding prior turns and attachments back) and offers <b>Cancel switch</b>. Checking <b>Include prior conversation (review required)</b> opens a one-time transfer preview so you can inspect or omit items before sending.</li>
+        </ol>
+        <p>Conversation model overrides stay in memory for the current Chat session only, are never written to disk, and are locked while streaming, dictating or reviewing a request.</p>
 
         <h3><a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0">Privacy &amp; Control · 1.2.0</a></h3>
         <p>Try a one-time preview in Chat. Attach two files, type a question and press <kbd>Ctrl+Enter</kbd>. You can also preview a text action, a follow-up or a Companion question.</p>
