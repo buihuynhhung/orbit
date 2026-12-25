@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod agent;
 pub mod chat;
+pub mod chat_route;
 pub mod clipboard;
 pub mod companion;
 pub mod context;

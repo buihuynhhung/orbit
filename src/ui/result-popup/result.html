@@ -335,6 +335,17 @@
     const host = s.host.replace(/:\d+$/, "");
     add(destination, "bdi", " · " + host + (s.port ? ":" + s.port : ""), true).dir = "ltr";
     add(destination, "div", s.provider + " · " + s.model, true);
+    if (s.transfer) {
+      const tr = add(body, "section", "");
+      add(tr, "strong", "Destination transfer");
+      const fromHost = String(s.transfer.fromHost || "").replace(/:\d+$/, "");
+      const fromLabel = [s.transfer.fromProvider, fromHost + (s.transfer.fromPort ? ":" + s.transfer.fromPort : "")].filter(Boolean).join(" · ");
+      add(tr, "div", fromLabel + " → " + s.provider + " · " + host + (s.port ? ":" + s.port : ""), true);
+      if (s.transfer.localToRemote) {
+        const warn = add(tr, "small", "Warning: switching from a local model to a remote destination.");
+        warn.style.color = "var(--danger)";
+      }
+    }
     add(body, "h3", "Required");
     const flow = add(body, "div", s.flow);
     if (s.flow === "Action" || s.flow === "Follow up") add(flow, "bdi", " · " + s.action, true);

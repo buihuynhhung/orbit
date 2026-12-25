@@ -158,6 +158,8 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 
 **Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Trong Settings → Privacy, bạn có thể thu hồi quyền theo máy chủ và cổng. Standard giữ cách hỏi quyền hiện tại. Remote requests only xem trước cả yêu cầu tới máy trong mạng LAN. Always preview áp dụng cả với máy cục bộ. Nhấn Ctrl+Enter để xem trước một lần khi chọn tác vụ văn bản, hỏi tiếp, dùng Chat hoặc Companion.
 
+**Model Freedom · 1.3.0 (AI Model Switcher).** Chọn nhanh nhà cung cấp và model đã cấu hình ngay trên thanh tiêu đề cửa sổ Chat mà không làm thay đổi cài đặt toàn cục hay cấu hình riêng của từng tác vụ. Mở danh sách model chỉ đọc cấu hình trên máy; chỉ khi bạn bấm **Refresh models** Orbit mới truy vấn Ollama hoặc máy chủ Custom và không tự tải model. Khi đổi nơi nhận, Orbit cảnh báo nếu chuyển từ máy cục bộ sang máy chủ từ xa, mặc định bắt đầu với ngữ cảnh rỗng (giữ lại tin nhắn cũ, tệp đính kèm và ngữ cảnh ứng dụng), tách biệt lịch sử theo từng nơi nhận và yêu cầu xem trước một lần trước khi chuyển tin nhắn hoặc tệp qua nơi nhận mới. Lựa chọn model chỉ lưu trong bộ nhớ cho phiên Chat hiện tại.
+
 Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệp đính kèm rồi chọn Send để gửi một lần. Esc hủy yêu cầu. Ứng dụng bị loại trừ sẽ không tự chia sẻ tên, tiêu đề và ảnh cửa sổ với Companion. Văn bản bạn chọn và ảnh toàn màn hình vẫn có thể chứa dữ liệu nhạy cảm. Hãy ẩn cửa sổ riêng tư trước khi dùng Show my screen. Giọng nói và điều khiển máy tính có cơ chế cấp quyền riêng. Hãy dùng URL đích trực tiếp vì Orbit không tự chuyển hướng yêu cầu hoàn thành văn bản.
 
 | Gì | Đi đâu |

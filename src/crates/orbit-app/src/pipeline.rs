@@ -217,6 +217,10 @@ fn needs_review(route: &Route, manual: bool) -> bool {
     manual || route.requires_preview()
 }
 
+fn needs_review_prepared(data: &Prepared, manual: bool) -> bool {
+    manual || data.route().requires_preview() || data.requires_transfer_review()
+}
+
 /// Explicit allowlist for the local WebView. Keep headers, credentials, URL paths
 /// and provider prompts out of IPC. Only retained attachments have turn indices.
 fn review_payload(data: &Prepared) -> Value {
@@ -250,12 +254,23 @@ fn review_payload(data: &Prepared) -> Value {
         Flow::Action(_) => "Action",
         Flow::FollowUp(_) => "Follow up",
     };
-    json!({"kind":"review","id":p.id,"flow":flow,"action":p.action,
+    let mut v = json!({"kind":"review","id":p.id,"flow":flow,"action":p.action,
         "provider":label_of(route.provider),"model":route.model,"host":route.destination.host,
         "port":route.port,"local":route.destination.local,
         "input":p.required.input,"selection":p.required.selection,"original":p.required.original_input,
         "previous":p.optional.previous_result,"app":p.optional.app,"title":p.optional.title,
-        "history":history,"files":files})
+        "history":history,"files":files});
+    if let Some(t) = data.transfer() {
+        v["transfer"] = json!({
+            "fromProvider": label_of(t.from_provider),
+            "fromHost": t.from_host,
+            "fromPort": t.from_port,
+            "fromLocal": t.from_local,
+            "localToRemote": t.local_to_remote,
+            "includePrior": t.include_prior,
+        });
+    }
+    v
 }
 
 type Decision = Option<Vec<String>>;
@@ -306,8 +321,12 @@ impl ReviewHandle {
 fn review_changed(data: &Prepared, cfg: &Settings, next: &Settings) -> bool {
     use orbit_core::privacy::Flow;
     let p = data.preview();
-    let action = matches!(p.flow, Flow::Action(_) | Flow::FollowUp(_)).then_some(p.action);
-    let latest = Route::resolve(next, action);
+    let latest = if let Some((provider, model)) = data.explicit_route() {
+        Route::resolve_for(next, provider, model)
+    } else {
+        let action = matches!(p.flow, Flow::Action(_) | Flow::FollowUp(_)).then_some(p.action);
+        Route::resolve(next, action)
+    };
     latest.provider != p.route.provider
         || latest.model != p.route.model
         || latest.destination != p.route.destination
@@ -317,6 +336,23 @@ fn review_changed(data: &Prepared, cfg: &Settings, next: &Settings) -> bool {
         || next.companion_see_window != cfg.companion_see_window
         || next.excluded_apps != cfg.excluded_apps
         || next.request_preview != cfg.request_preview
+}
+
+fn provider_key_name(provider: ProviderId) -> Option<&'static str> {
+    match provider {
+        ProviderId::Gemini => Some("gemini"),
+        ProviderId::Openai => Some("openai"),
+        ProviderId::Anthropic => Some("anthropic"),
+        ProviderId::Custom => Some("custom"),
+        ProviderId::Ollama => None,
+    }
+}
+
+fn provider_needs_key(provider: ProviderId) -> bool {
+    matches!(
+        provider,
+        ProviderId::Gemini | ProviderId::Openai | ProviderId::Anthropic
+    )
 }
 
 impl Pending {
@@ -329,18 +365,44 @@ impl Pending {
         reviewing: bool,
         program: Option<&str>,
     ) -> Result<Option<Box<dyn Provider>>, ProviderError> {
-        self.authorize_with(
+        self.authorize_checked(
             cfg,
             reviewing,
             program,
             |event| shared.send(event),
             || shared.store.load_settings(),
             |cfg, route| build_provider(&shared.store, cfg, route.provider, &route.model),
+            |provider| provider_key_name(provider).is_none_or(|k| shared.store.key(k).is_some()),
+            |host| shared.store.destination_approved(host),
         )
         .await
     }
 
+    #[cfg(test)]
     async fn authorize_with(
+        &mut self,
+        cfg: &mut Settings,
+        reviewing: bool,
+        program: Option<&str>,
+        emit: impl FnMut(Ev),
+        load: impl FnMut() -> Settings,
+        build: impl FnMut(&Settings, &Route) -> Result<Box<dyn Provider>, ProviderError>,
+    ) -> Result<Option<Box<dyn Provider>>, ProviderError> {
+        self.authorize_checked(
+            cfg,
+            reviewing,
+            program,
+            emit,
+            load,
+            build,
+            |_| true,
+            |_| true,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn authorize_checked(
         &mut self,
         cfg: &mut Settings,
         mut reviewing: bool,
@@ -348,13 +410,17 @@ impl Pending {
         mut emit: impl FnMut(Ev),
         mut load: impl FnMut() -> Settings,
         mut build: impl FnMut(&Settings, &Route) -> Result<Box<dyn Provider>, ProviderError>,
+        mut has_key: impl FnMut(ProviderId) -> bool,
+        mut host_approved: impl FnMut(&str) -> bool,
     ) -> Result<Option<Box<dyn Provider>>, ProviderError> {
+        use orbit_core::chat_route::EndpointKey;
         use orbit_core::privacy::Flow;
         let ctrl = self.cancel.clone();
         loop {
             let Some(data) = self.active() else {
                 return Ok(None);
             };
+            let initial_approved = host_approved(&data.route().destination.host);
             if reviewing {
                 let decision = wait_review(data, &ctrl, |payload, answer| {
                     let handle = ReviewHandle {
@@ -381,16 +447,40 @@ impl Pending {
                 return Ok(None);
             };
             let route = data.route();
-            let provider = build(cfg, route);
+            if let Some(turns) = data.request().messages.as_deref() {
+                if let Some(reason) =
+                    orbit_core::privacy::unsupported_chat_content(route.provider, turns)
+                {
+                    return Err(ProviderError::new(ErrorKind::Provider, reason));
+                }
+            }
             let next = load();
             if ctrl.is_cancelled() {
                 return Ok(None);
             }
-            if !review_changed(data, cfg, &next) {
-                return provider.map(Some);
+            // Unavailable explicit selections must fail cleanly without falling back to global defaults.
+            if let Some((provider, _)) = data.explicit_route() {
+                if EndpointKey::from_settings(&next, provider).is_err() {
+                    return Err(ProviderError::new(
+                        ErrorKind::NoKey,
+                        "Set the server address and pick a model in Settings, AI provider.",
+                    ));
+                }
             }
-            if matches!(data.preview().flow, Flow::Chat | Flow::Companion)
-                && chat_info(cfg)["route"] != chat_info(&next)["route"]
+            if provider_needs_key(route.provider) && !has_key(route.provider) {
+                return Err(ProviderError::new(
+                    ErrorKind::NoKey,
+                    "Add an API key in Settings, AI provider.",
+                ));
+            }
+            let approval_revoked = initial_approved && !host_approved(&route.destination.host);
+            let changed = review_changed(data, cfg, &next);
+            if !changed && !approval_revoked {
+                return build(cfg, route).map(Some);
+            }
+            if changed
+                && matches!(data.preview().flow, Flow::Chat | Flow::Companion)
+                && chat_route_id(data, cfg) != chat_route_id(data, &next)
             {
                 return Err(ProviderError::new(ErrorKind::Provider, CHANGED));
             }
@@ -1012,21 +1102,118 @@ impl Shared {
 /// The provider and model named in the chat window header.
 pub fn chat_info(cfg: &Settings) -> Value {
     let resolved = Route::resolve(cfg, None);
-    let model = resolved.model;
-    let host = resolved.destination.host;
+    chat_info_from_route(cfg, &resolved, false, true, None, None)
+}
+
+/// Effective Chat header information for the current in-memory conversation selection.
+pub fn chat_info_for(cfg: &Settings, state: &orbit_core::chat_route::ConversationState) -> Value {
+    chat_info_for_selection(cfg, state.selection())
+}
+
+pub fn chat_info_for_selection(
+    cfg: &Settings,
+    selection: &orbit_core::chat_route::ChatSelection,
+) -> Value {
+    let mut state = orbit_core::chat_route::ConversationState::new();
+    let resolved_res = match selection {
+        orbit_core::chat_route::ChatSelection::FollowSettings => state.resolve(cfg),
+        orbit_core::chat_route::ChatSelection::Explicit { provider, model } => state
+            .select(cfg, *provider, model)
+            .and_then(|_| state.resolve(cfg)),
+    };
+    match resolved_res {
+        Ok(route) => {
+            let privacy_route = route.to_privacy_route(cfg);
+            chat_info_from_route(cfg, &privacy_route, route.is_override, true, None, None)
+        }
+        Err(err) => {
+            let (provider, model, is_override) = match selection {
+                orbit_core::chat_route::ChatSelection::FollowSettings => {
+                    (cfg.provider, cfg.model.clone(), false)
+                }
+                orbit_core::chat_route::ChatSelection::Explicit { provider, model } => {
+                    (*provider, model.clone(), true)
+                }
+            };
+            let resolved = Route::resolve_for(cfg, provider, &model);
+            let reason = match err {
+                orbit_core::chat_route::RouteError::MissingEndpoint
+                | orbit_core::chat_route::RouteError::InvalidEndpoint => {
+                    "Set a valid server address in Settings, AI provider."
+                }
+                orbit_core::chat_route::RouteError::MissingModel
+                | orbit_core::chat_route::RouteError::InvalidModel => {
+                    "Pick or enter a valid model name."
+                }
+                orbit_core::chat_route::RouteError::MissingOrigin => {
+                    "Start a new chat to continue."
+                }
+            };
+            chat_info_from_route(
+                cfg,
+                &resolved,
+                is_override,
+                false,
+                Some(reason),
+                Some("settings"),
+            )
+        }
+    }
+}
+
+fn chat_route_id(data: &Prepared, cfg: &Settings) -> Value {
+    match data.explicit_route() {
+        Some((provider, model)) => chat_info_for_selection(
+            cfg,
+            &orbit_core::chat_route::ChatSelection::Explicit {
+                provider,
+                model: model.to_owned(),
+            },
+        )["route"]
+            .clone(),
+        None => chat_info(cfg)["route"].clone(),
+    }
+}
+
+fn chat_info_from_route(
+    cfg: &Settings,
+    resolved: &Route,
+    is_override: bool,
+    available: bool,
+    reason: Option<&str>,
+    fix: Option<&str>,
+) -> Value {
+    let model = &resolved.model;
+    let host = &resolved.destination.host;
     // Distinguish paths on the same host without exposing the private URL path in the header or IPC.
     use sha2::{Digest, Sha256};
-    let endpoint = if cfg.provider == ProviderId::Custom {
+    let endpoint = if resolved.provider == ProviderId::Custom {
         &cfg.custom_url
     } else {
-        &host
+        host
     };
     let route = format!(
         "{:?}-{:x}",
-        cfg.provider,
+        resolved.provider,
         Sha256::digest(endpoint.as_bytes())
     );
-    json!({"provider":label_of(cfg.provider),"model":model,"host":host,"route":route})
+    let mut v = json!({
+        "provider": label_of(resolved.provider),
+        "model": model,
+        "host": host,
+        "port": resolved.port,
+        "local": resolved.destination.local,
+        "route": route,
+        "isOverride": is_override,
+        "available": available,
+    });
+    if let Some(r) = reason {
+        v["reason"] = json!(r);
+    }
+    if let Some(f) = fix {
+        v["fix"] = json!(f);
+    }
+    v
 }
 
 pub const CHANGED: &str = "The destination changed. Check the chat header and send again.";
@@ -1079,10 +1266,12 @@ pub(crate) struct ChatDraft {
     /// Native Companion target only. Explicit Chat attachments have no automatic target.
     pub window_program: Option<String>,
     pub window_permission: Option<std::sync::Arc<std::sync::atomic::AtomicU8>>,
+    pub selection: orbit_core::chat_route::ChatSelection,
+    pub transfer: Option<orbit_core::privacy::TransferInfo>,
 }
 
 impl ChatDraft {
-    fn prepare(&mut self, cfg: &Settings, to: ChatTo) -> Prepared {
+    fn prepare(&mut self, cfg: &Settings, to: ChatTo) -> Result<Prepared, &'static str> {
         if to == ChatTo::Companion {
             let allowed = self
                 .window_program
@@ -1097,7 +1286,39 @@ impl ChatDraft {
                 }
             }
         }
-        chat_request(cfg, &self.messages, self.context.take(), to)
+        let explicit = match (&self.selection, to) {
+            (
+                orbit_core::chat_route::ChatSelection::Explicit { provider, model },
+                ChatTo::Window,
+            ) => Some((*provider, model.clone())),
+            _ => None,
+        };
+        if to == ChatTo::Window {
+            if let Some(transfer) = self.transfer.take() {
+                return Prepared::chat_transfer(
+                    cfg,
+                    explicit,
+                    &self.messages,
+                    self.context.take(),
+                    transfer,
+                );
+            }
+        }
+        let prepared = Prepared::chat_with_route(
+            cfg,
+            explicit,
+            &self.messages,
+            self.context.take(),
+            to == ChatTo::Companion,
+        );
+        if let Some(turns) = prepared.request().messages.as_deref() {
+            if let Some(reason) =
+                orbit_core::privacy::unsupported_chat_content(prepared.route().provider, turns)
+            {
+                return Err(reason);
+            }
+        }
+        Ok(prepared)
     }
 }
 
@@ -1115,20 +1336,47 @@ pub async fn run_chat(
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
     }
     let mut cfg = shared.store.load_settings();
-    if chat_info(&cfg) != expected {
+    let current_info = if to == ChatTo::Window {
+        chat_info_for_selection(&cfg, &draft.selection)
+    } else {
+        chat_info(&cfg)
+    };
+    if current_info != expected {
         if to == ChatTo::Window {
-            shared.send(Ev::Chat("chat-info", chat_info(&cfg)));
+            shared.send(Ev::Chat("chat-info", current_info));
         }
         return shared.send(Ev::Chat(
             to.channel("error"),
             json!({"id":id,"message":CHANGED}),
         ));
     }
-    let mut pending = Pending::new(draft.prepare(&cfg, to), ctrl.clone());
+    if current_info["available"] == json!(false) {
+        let message = current_info["reason"]
+            .as_str()
+            .unwrap_or("That model or provider is not available.");
+        return chat_failure(
+            &shared,
+            id,
+            &ProviderError::new(ErrorKind::NoKey, message),
+            to,
+        );
+    }
+    let prepared = match draft.prepare(&cfg, to) {
+        Ok(p) => p,
+        Err(reason) => {
+            return chat_failure(
+                &shared,
+                id,
+                &ProviderError::new(ErrorKind::Provider, reason),
+                to,
+            );
+        }
+    };
+    let mut pending = Pending::new(prepared, ctrl.clone());
     let Some(ready) = pending.active() else {
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
     };
-    let reviewing = needs_review(ready.route(), manual);
+    let reviewing = needs_review_prepared(ready, manual);
     let provider = match pending
         .authorize(
             &shared,
@@ -1381,6 +1629,7 @@ pub async fn run_voice(shared: std::sync::Arc<Shared>, instruction: String) {
     }
 }
 
+#[cfg(test)]
 fn chat_request(
     cfg: &Settings,
     messages: &[orbit_core::chat::ChatMessage],
@@ -2010,12 +2259,14 @@ mod privacy8 {
             context: ctx.clone(),
             window_program: Some("PRIVATE_APP".into()),
             window_permission: None,
+            selection: orbit_core::chat_route::ChatSelection::FollowSettings,
+            transfer: None,
         };
-        let chat = draft.prepare(&cfg, ChatTo::Window);
+        let chat = draft.prepare(&cfg, ChatTo::Window).unwrap();
         assert!(chat.preview().optional.app.is_none());
         assert_eq!(chat.preview().optional.files.len(), 2);
         draft.context = ctx;
-        let prepared = draft.prepare(&cfg, ChatTo::Companion);
+        let prepared = draft.prepare(&cfg, ChatTo::Companion).unwrap();
         assert!(prepared.preview().optional.files.is_empty());
         let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
         let token = CancellationToken::new();
@@ -2416,5 +2667,453 @@ mod privacy8 {
                 assert_eq!(req.request().system.contains("SYNTHETIC_TITLE"), enabled);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn ms04_two_loopback_servers_match_header_preview_and_payload_for_streamed_and_fallback()
+    {
+        use orbit_core::chat_route::{ChatSelection, ConversationState};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        async fn spawn_chat_mock(
+            streamed: bool,
+            reply: &'static str,
+        ) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+            let listener = match TcpListener::bind("[::1]:0").await {
+                Ok(l) => l,
+                Err(_) => TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            };
+            let addr = listener.local_addr().unwrap();
+            let base = if addr.is_ipv6() {
+                format!("http://[::1]:{}/v1", addr.port())
+            } else {
+                format!("http://127.0.0.1:{}/v1", addr.port())
+            };
+            let handle = tokio::spawn(async move {
+                let mut bodies = Vec::new();
+                let count = if streamed { 1 } else { 2 };
+                for idx in 0..count {
+                    let (mut sock, _) = listener.accept().await.unwrap();
+                    let mut raw = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    let mut header_end = None;
+                    let mut content_len = 0usize;
+                    loop {
+                        let n = sock.read(&mut tmp).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&tmp[..n]);
+                        if header_end.is_none() {
+                            if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                                header_end = Some(pos + 4);
+                                let headers = String::from_utf8_lossy(&raw[..pos]);
+                                for line in headers.lines() {
+                                    if let Some((k, v)) = line.split_once(':') {
+                                        if k.eq_ignore_ascii_case("content-length") {
+                                            content_len = v.trim().parse().unwrap_or(0);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(end) = header_end {
+                            if raw.len() >= end + content_len {
+                                break;
+                            }
+                        }
+                    }
+                    bodies.push(String::from_utf8_lossy(&raw).to_string());
+                    let resp = if streamed {
+                        let body = format!(
+                            "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{reply}\"}}}}]}}\n\ndata: [DONE]\n\n"
+                        );
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        )
+                    } else if idx == 0 {
+                        // First streamed call returns empty SSE -> complete() retries once non-streaming on same route.
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()
+                    } else {
+                        let body = format!(
+                            "{{\"choices\":[{{\"message\":{{\"content\":\"{reply}\"}}}}]}}"
+                        );
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        )
+                    };
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    let _ = sock.shutdown().await;
+                    let mut drain = [0u8; 64];
+                    let _ = tokio::time::timeout(Duration::from_millis(200), sock.read(&mut drain))
+                        .await;
+                }
+                bodies
+            });
+            (base, handle)
+        }
+
+        // Server A: streamed response with explicit model A.
+        let (url_a, reqs_a) = spawn_chat_mock(true, "alpha-ok").await;
+        let cfg_a = Settings {
+            provider: ProviderId::Custom,
+            custom_url: url_a.clone(),
+            model: "global/default".into(),
+            ..Default::default()
+        };
+        let mut state = ConversationState::new();
+        state
+            .select(&cfg_a, ProviderId::Custom, "server-a/model-1")
+            .unwrap();
+        let header_a = chat_info_for(&cfg_a, &state);
+        assert_eq!(header_a["model"], json!("server-a/model-1"));
+        assert_eq!(header_a["isOverride"], json!(true));
+
+        let messages =
+            orbit_core::chat::parse_chat(&json!([{"role":"user","content":"MARKER_A"}])).unwrap();
+        let mut draft_a = ChatDraft {
+            messages,
+            context: None,
+            window_program: None,
+            window_permission: None,
+            selection: state.selection().clone(),
+            transfer: None,
+        };
+        let prepared_a = draft_a.prepare(&cfg_a, ChatTo::Window).unwrap();
+        let preview_a = review_payload(&prepared_a);
+        assert_eq!(preview_a["model"], header_a["model"]);
+        assert_eq!(preview_a["host"], header_a["host"]);
+
+        let provider_a = provider_for(
+            &cfg_a,
+            prepared_a.route().provider,
+            &prepared_a.route().model,
+            |_| None,
+        )
+        .unwrap();
+        let ctrl_a = CancellationToken::new();
+        let mut seen_delta = String::new();
+        let mut on_delta = |s: &str| seen_delta = s.to_owned();
+        let out_a = complete(
+            provider_a.as_ref(),
+            prepared_a.request(),
+            &ctrl_a,
+            Some(&mut on_delta),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out_a, "alpha-ok");
+        assert_eq!(seen_delta, "alpha-ok");
+        let captured_a = reqs_a.await.unwrap();
+        assert_eq!(captured_a.len(), 1);
+        assert!(captured_a[0].contains("\"model\":\"server-a/model-1\""));
+        assert!(captured_a[0].contains("MARKER_A"));
+
+        // Server B: interrupted stream retries once non-streaming on same route with same approved content.
+        let (url_b, reqs_b) = spawn_chat_mock(false, "beta-fallback").await;
+        let cfg_b = Settings {
+            provider: ProviderId::Custom,
+            custom_url: url_b,
+            model: "global/default".into(),
+            ..Default::default()
+        };
+        let selection_b = ChatSelection::Explicit {
+            provider: ProviderId::Custom,
+            model: "server-b/model-2".into(),
+        };
+        let header_b = chat_info_for_selection(&cfg_b, &selection_b);
+        assert_eq!(header_b["model"], json!("server-b/model-2"));
+        let messages_b =
+            orbit_core::chat::parse_chat(&json!([{"role":"user","content":"MARKER_B"}])).unwrap();
+        let mut draft_b = ChatDraft {
+            messages: messages_b,
+            context: None,
+            window_program: None,
+            window_permission: None,
+            selection: selection_b,
+            transfer: None,
+        };
+        let prepared_b = draft_b.prepare(&cfg_b, ChatTo::Window).unwrap();
+        let provider_b = provider_for(
+            &cfg_b,
+            prepared_b.route().provider,
+            &prepared_b.route().model,
+            |_| None,
+        )
+        .unwrap();
+        let ctrl_b = CancellationToken::new();
+        let mut on_delta_b = |_: &str| {};
+        let out_b = complete(
+            provider_b.as_ref(),
+            prepared_b.request(),
+            &ctrl_b,
+            Some(&mut on_delta_b),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out_b, "beta-fallback");
+        let captured_b = reqs_b.await.unwrap();
+        assert_eq!(captured_b.len(), 2);
+        assert!(captured_b[0].contains("\"model\":\"server-b/model-2\""));
+        assert!(captured_b[1].contains("\"model\":\"server-b/model-2\""));
+        assert!(captured_b[1].contains("MARKER_B"));
+    }
+
+    #[tokio::test]
+    async fn ms04_revoked_approval_removed_key_and_endpoint_change_invalidate_without_fallback() {
+        use orbit_core::chat_route::ChatSelection;
+        use std::cell::Cell;
+
+        let cfg = Settings {
+            provider: ProviderId::Ollama,
+            model: "qwen3.5:4b".into(),
+            custom_url: "http://127.0.0.1:18080/v1".into(),
+            ..Default::default()
+        };
+        let messages =
+            orbit_core::chat::parse_chat(&json!([{"role":"user","content":"hello"}])).unwrap();
+
+        // 1. Explicit OpenAI override loses its API key during review -> fails NoKey, never falls back to Ollama.
+        let mut draft_key = ChatDraft {
+            messages: messages.clone(),
+            context: None,
+            window_program: None,
+            window_permission: None,
+            selection: ChatSelection::Explicit {
+                provider: ProviderId::Openai,
+                model: "gpt-6-luna".into(),
+            },
+            transfer: None,
+        };
+        let mut pending = Pending::new(
+            draft_key.prepare(&cfg, ChatTo::Window).unwrap(),
+            CancellationToken::new(),
+        );
+        let mut cfg_copy = cfg.clone();
+        let res = pending
+            .authorize_checked(
+                &mut cfg_copy,
+                true,
+                None,
+                |ev| {
+                    if let Ev::ShowPopup(Popup::Review { handle, .. }, _) = ev {
+                        let _ = handle.answer.send(Some(vec![]));
+                    }
+                },
+                || cfg.clone(),
+                |c, r| provider_for(c, r.provider, &r.model, |_| Some("sk-test".into())),
+                |_| false, // Key removed before dispatch
+                |_| true,
+            )
+            .await;
+        assert_eq!(res.err().unwrap().kind, ErrorKind::NoKey);
+
+        // 2. Host approval revoked during review -> requires a fresh review round before dispatch.
+        let mut draft_rev = ChatDraft {
+            messages: messages.clone(),
+            context: None,
+            window_program: None,
+            window_permission: None,
+            selection: ChatSelection::Explicit {
+                provider: ProviderId::Custom,
+                model: "mock/fast".into(),
+            },
+            transfer: None,
+        };
+        let mut pending_rev = Pending::new(
+            draft_rev.prepare(&cfg, ChatTo::Window).unwrap(),
+            CancellationToken::new(),
+        );
+        let mut cfg_rev = cfg.clone();
+        let reviews = Cell::new(0usize);
+        let approval_checks = Cell::new(0usize);
+        let res_rev = pending_rev
+            .authorize_checked(
+                &mut cfg_rev,
+                true,
+                None,
+                |ev| {
+                    if let Ev::ShowPopup(Popup::Review { handle, .. }, _) = ev {
+                        reviews.set(reviews.get() + 1);
+                        let _ = handle.answer.send(Some(vec![]));
+                    }
+                },
+                || cfg.clone(),
+                |c, r| provider_for(c, r.provider, &r.model, |_| None),
+                |_| true,
+                |_| {
+                    let n = approval_checks.get();
+                    approval_checks.set(n + 1);
+                    // Approved when first review opened, revoked before dispatch, stays unapproved on fresh review.
+                    n == 0
+                },
+            )
+            .await;
+        assert!(res_rev.unwrap().is_some());
+        assert_eq!(reviews.get(), 2);
+
+        // 3. Explicit Custom override loses its URL during review -> fails NoKey, never falls back to global Ollama.
+        let mut draft_url = ChatDraft {
+            messages,
+            context: None,
+            window_program: None,
+            window_permission: None,
+            selection: ChatSelection::Explicit {
+                provider: ProviderId::Custom,
+                model: "mock/fast".into(),
+            },
+            transfer: None,
+        };
+        let mut pending_url = Pending::new(
+            draft_url.prepare(&cfg, ChatTo::Window).unwrap(),
+            CancellationToken::new(),
+        );
+        let mut cfg_url = cfg.clone();
+        let mut cleared = cfg.clone();
+        cleared.custom_url.clear();
+        let res_url = pending_url
+            .authorize_checked(
+                &mut cfg_url,
+                true,
+                None,
+                |ev| {
+                    if let Ev::ShowPopup(Popup::Review { handle, .. }, _) = ev {
+                        let _ = handle.answer.send(Some(vec![]));
+                    }
+                },
+                || cleared.clone(),
+                |c, r| provider_for(c, r.provider, &r.model, |_| None),
+                |_| true,
+                |_| true,
+            )
+            .await;
+        assert_eq!(res_url.err().unwrap().kind, ErrorKind::NoKey);
+    }
+
+    #[test]
+    fn ms04_same_destination_model_switch_keeps_history_and_new_chat_resets_to_global() {
+        use orbit_core::chat_route::ConversationState;
+
+        let cfg = Settings {
+            provider: ProviderId::Custom,
+            custom_url: "http://127.0.0.1:18080/v1".into(),
+            model: "mock/default".into(),
+            ..Default::default()
+        };
+        let mut state = ConversationState::new();
+        let mut origin = None;
+
+        let info1 = chat_info_for(&cfg, &state);
+        assert!(accept_chat(&mut origin, 1, &info1, &info1).is_ok());
+
+        // Switch model on the same endpoint -> history stays accepted.
+        state
+            .select(&cfg, ProviderId::Custom, "mock/second")
+            .unwrap();
+        let info2 = chat_info_for(&cfg, &state);
+        assert_eq!(info2["model"], json!("mock/second"));
+        assert_eq!(info2["route"], info1["route"]);
+        assert!(accept_chat(&mut origin, 3, &info2, &info2).is_ok());
+
+        // Switch provider -> cross-destination history remains blocked until MS-05.
+        state
+            .select(&cfg, ProviderId::Ollama, "qwen3.5:4b")
+            .unwrap();
+        let info3 = chat_info_for(&cfg, &state);
+        assert_eq!(accept_chat(&mut origin, 3, &info3, &info3), Err(NEW_CHAT));
+
+        // New chat resets to global defaults and accepts a fresh first turn.
+        state.reset_new_chat();
+        origin = None;
+        let info4 = chat_info_for(&cfg, &state);
+        assert_eq!(info4["provider"], json!("Custom"));
+        assert_eq!(info4["model"], json!("mock/default"));
+        assert_eq!(info4["isOverride"], json!(false));
+        assert!(accept_chat(&mut origin, 1, &info4, &info4).is_ok());
+    }
+
+    #[tokio::test]
+    async fn ms05_reviewed_transfer_enforces_one_time_preview_omissions_and_rejects_stale_replay() {
+        use orbit_core::chat_route::ChatSelection;
+        use orbit_core::privacy::{PreviewMode, TransferInfo};
+        use std::cell::Cell;
+
+        let cfg = Settings {
+            provider: ProviderId::Custom,
+            custom_url: "http://127.0.0.1:18080/v1".into(),
+            model: "mock/target".into(),
+            request_preview: PreviewMode::Standard,
+            ..Default::default()
+        };
+        let messages = orbit_core::chat::parse_chat(&json!([
+            {"role":"user","content":"OLD_SECRET_A"},
+            {"role":"assistant","content":"OLD_REPLY_A"},
+            {"role":"user","content":"NEW_QUESTION_B"}
+        ]))
+        .unwrap();
+        let transfer = TransferInfo {
+            from_provider: ProviderId::Ollama,
+            from_host: "127.0.0.1:11434".into(),
+            from_port: Some(11434),
+            from_local: true,
+            local_to_remote: true,
+            include_prior: true,
+        };
+        let mut draft = ChatDraft {
+            messages,
+            context: None,
+            window_program: None,
+            window_permission: None,
+            selection: ChatSelection::Explicit {
+                provider: ProviderId::Custom,
+                model: "mock/target".into(),
+            },
+            transfer: Some(transfer),
+        };
+        let prepared = draft.prepare(&cfg, ChatTo::Window).unwrap();
+        // Mandatory review even in Standard mode and even when host is already approved.
+        assert!(needs_review_prepared(&prepared, false));
+        let payload = review_payload(&prepared);
+        assert_eq!(payload["transfer"]["fromProvider"], json!("Ollama (local)"));
+        assert_eq!(payload["transfer"]["localToRemote"], json!(true));
+
+        let mut pending = Pending::new(prepared, CancellationToken::new());
+        let mut cfg_copy = cfg.clone();
+        let seen_review = Cell::new(false);
+        let provider = pending
+            .authorize_checked(
+                &mut cfg_copy,
+                true,
+                None,
+                |ev| {
+                    if let Ev::ShowPopup(Popup::Review { handle, .. }, _) = ev {
+                        seen_review.set(true);
+                        // Reject replayed/wrong ID and injected keys, then omit history:0.
+                        assert!(handle.decide(&json!([handle.id + 99, true, []])).is_none());
+                        assert!(handle
+                            .decide(&json!([handle.id, true, ["history:0"]]))
+                            .is_some());
+                        let _ = handle.answer.send(Some(vec!["history:0".into()]));
+                    }
+                },
+                || cfg.clone(),
+                |c, r| provider_for(c, r.provider, &r.model, |_| None),
+                |_| true,
+                |_| true,
+            )
+            .await
+            .unwrap();
+        assert!(seen_review.get());
+        assert!(provider.is_some());
+        let final_req =
+            serde_json::to_string(&pending.active().unwrap().request().messages).unwrap();
+        assert!(!final_req.contains("OLD_SECRET_A"));
+        assert!(final_req.contains("OLD_REPLY_A"));
+        assert!(final_req.contains("NEW_QUESTION_B"));
     }
 }

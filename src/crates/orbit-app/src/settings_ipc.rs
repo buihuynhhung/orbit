@@ -554,8 +554,12 @@ impl SaveRuntime for App {
         }
         self.apply_companion_privacy(next);
         self.shared.clear_excluded_context(next);
+        self.chat_state.on_settings_saved(next);
         if let Some(c) = self.chat.as_mut() {
-            c.emit("chat-info", &crate::pipeline::chat_info(next));
+            c.emit(
+                "chat-info",
+                &crate::pipeline::chat_info_for(next, &self.chat_state),
+            );
         }
         self.apply_theme(next);
         self.sync_mouse_hook(next);

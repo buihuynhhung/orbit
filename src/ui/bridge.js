@@ -97,7 +97,16 @@
     tutorialDone: () => send("tutorial-done"),
     chatInfo: () => call("chat-info"),
     onChatInfo: on("chat-info"),
-    chatSend: (id, messages, shown, review = false) => send("chat-send", id, messages, shown, review),
+    chatModels: () => call("chat-models"),
+    chatModelsRefresh: (providerId) => call("chat-models-refresh", providerId),
+    chatSelect: (providerId, model) => call("chat-select", providerId, model),
+    chatSelectDefault: () => call("chat-select-default"),
+    chatNew: () => send("chat-new"),
+    onChatReview: on("chat-review"),
+    chatSend: (id, messages, shown, review = false, transferMode = null) =>
+      transferMode
+        ? send("chat-send", id, messages, shown, review, transferMode)
+        : send("chat-send", id, messages, shown, review),
     chatStop: () => send("chat-stop"),
     chatScreen: () => send("chat-screen"),
     chatAct: (task) => send("chat-act", task),

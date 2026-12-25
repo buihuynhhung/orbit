@@ -81,13 +81,21 @@ impl Route {
     }
 
     pub fn resolve(cfg: &Settings, action: Option<&str>) -> Self {
-        let (provider, mut model) = match action {
+        let (provider, model) = match action {
             Some(id) => action_route(cfg, id),
             None => (cfg.provider, cfg.model.clone()),
         };
-        if model.is_empty() {
-            model = default_model(provider).into();
-        }
+        Self::resolve_for(cfg, provider, &model)
+    }
+
+    /// Resolve a privacy route for an explicit provider and model while keeping
+    /// global sharing, exclusion and preview settings from `cfg`.
+    pub fn resolve_for(cfg: &Settings, provider: ProviderId, model: &str) -> Self {
+        let model = if model.is_empty() {
+            default_model(provider).into()
+        } else {
+            model.to_owned()
+        };
         let destination = destination(provider, &cfg.custom_url);
         let port = if destination.host.is_empty() {
             None
@@ -171,6 +179,35 @@ pub struct Preview<'a> {
     pub optional: Optional<'a>,
 }
 
+/// Metadata for a one-time cross-destination Chat transfer review (MS-05).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransferInfo {
+    pub from_provider: ProviderId,
+    pub from_host: String,
+    pub from_port: Option<u16>,
+    pub from_local: bool,
+    pub local_to_remote: bool,
+    pub include_prior: bool,
+}
+
+/// Check whether `messages` contain attachments unsupported by `provider`.
+pub fn unsupported_chat_content(
+    provider: ProviderId,
+    messages: &[ChatMessage],
+) -> Option<&'static str> {
+    if provider == ProviderId::Ollama
+        && messages.iter().any(|m| {
+            m.attachments
+                .iter()
+                .flatten()
+                .any(|a| a.kind == AttachmentKind::Pdf)
+        })
+    {
+        return Some("Ollama cannot read PDF files. Remove the PDF or pick another model.");
+    }
+    None
+}
+
 pub struct Prepared {
     id: u64,
     route: Route,
@@ -178,6 +215,10 @@ pub struct Prepared {
     request: CompletionRequest,
     // Rebuild actions from the original prompt, never by parsing user-supplied tags.
     base_prompt: Option<String>,
+    // Preserve an explicit Chat conversation override across review restrictions.
+    explicit_route: Option<(ProviderId, String)>,
+    // One-time cross-destination transfer metadata (never persisted).
+    transfer: Option<TransferInfo>,
     context: Option<WindowContext>,
     previous: Option<String>,
     question: Option<String>,
@@ -197,6 +238,8 @@ impl Prepared {
             flow,
             request,
             base_prompt: None,
+            explicit_route: None,
+            transfer: None,
             context,
             previous: None,
             question: None,
@@ -243,6 +286,16 @@ impl Prepared {
         context: Option<WindowContext>,
         companion: bool,
     ) -> Self {
+        Self::chat_with_route(cfg, None, messages, context, companion)
+    }
+
+    pub fn chat_with_route(
+        cfg: &Settings,
+        explicit: Option<(ProviderId, String)>,
+        messages: &[ChatMessage],
+        context: Option<WindowContext>,
+        companion: bool,
+    ) -> Self {
         let mut request = build_chat_request(messages);
         let context = context.filter(|c| cfg.permits_context(c));
         if let Some(c) = &context {
@@ -281,7 +334,66 @@ impl Prepared {
         } else {
             Flow::Chat
         };
-        Self::new(Route::resolve(cfg, None), flow, request, context)
+        let route = match &explicit {
+            Some((provider, model)) if !companion => Route::resolve_for(cfg, *provider, model),
+            _ => Route::resolve(cfg, None),
+        };
+        let mut prepared = Self::new(route, flow, request, context);
+        if !companion {
+            prepared.explicit_route = explicit;
+        }
+        prepared
+    }
+
+    pub fn explicit_route(&self) -> Option<(ProviderId, &str)> {
+        self.explicit_route.as_ref().map(|(p, m)| (*p, m.as_str()))
+    }
+
+    pub fn transfer(&self) -> Option<&TransferInfo> {
+        self.transfer.as_ref()
+    }
+
+    pub fn requires_transfer_review(&self) -> bool {
+        self.transfer.as_ref().is_some_and(|t| t.include_prior)
+    }
+
+    /// Prepare a Chat request across a destination boundary (MS-05).
+    ///
+    /// - When `transfer.include_prior` is `false` (default), strips prior turns,
+    ///   held attachments and cached app/title context so only new text travels.
+    /// - When `transfer.include_prior` is `true`, applies chat trimming and old-file
+    ///   reduction before confirmation, blocks unsupported content, and forces a
+    ///   one-time review even in Standard mode or for approved hosts.
+    pub fn chat_transfer(
+        cfg: &Settings,
+        explicit: Option<(ProviderId, String)>,
+        messages: &[ChatMessage],
+        context: Option<WindowContext>,
+        transfer: TransferInfo,
+    ) -> Result<Self, &'static str> {
+        let target_provider = explicit.as_ref().map_or(cfg.provider, |(p, _)| *p);
+        if !transfer.include_prior {
+            let mut last = messages
+                .last()
+                .cloned()
+                .ok_or("That message cannot be sent.")?;
+            last.attachments = None;
+            if last.content.trim().is_empty() {
+                return Err(
+                    "Type a message or include attachments in a reviewed transfer before sending.",
+                );
+            }
+            let mut prepared = Self::chat_with_route(cfg, explicit, &[last], None, false);
+            prepared.transfer = Some(transfer);
+            return Ok(prepared);
+        }
+        let mut prepared = Self::chat_with_route(cfg, explicit, messages, context, false);
+        let turns = prepared.request.messages.as_deref().unwrap_or_default();
+        if let Some(reason) = unsupported_chat_content(target_provider, turns) {
+            return Err(reason);
+        }
+        prepared.transfer = Some(transfer);
+        Ok(prepared)
     }
 
     pub fn id(&self) -> u64 {
@@ -374,7 +486,15 @@ impl Prepared {
                     .map(|(_, m)| m)
                     .collect();
                 kept.push(last);
-                Some(Self::chat(cfg, &kept, context, companion))
+                let mut next = Self::chat_with_route(
+                    cfg,
+                    self.explicit_route.clone(),
+                    &kept,
+                    context,
+                    companion,
+                );
+                next.transfer = self.transfer.clone();
+                Some(next)
             }
         }
     }
@@ -425,7 +545,7 @@ impl Prepared {
         };
         Preview {
             id: self.id,
-            automatic: self.route.requires_preview(),
+            automatic: self.route.requires_preview() || self.requires_transfer_review(),
             route: &self.route,
             flow: self.flow,
             action: &self.request.action_id,
@@ -624,5 +744,114 @@ mod tests {
         assert_eq!(preview.optional.files[0].kind, FileKind::File);
         assert_eq!(preview.optional.files[0].bytes, 3);
         assert!(preview.optional.history.is_empty());
+    }
+
+    #[test]
+    fn ms05_empty_context_strips_prior_turns_files_and_cached_metadata() {
+        let cfg = Settings {
+            share_context: true,
+            request_preview: PreviewMode::Standard,
+            ..Default::default()
+        };
+        let messages = parse_chat(&json!([
+            {"role":"user","content":"OLD_TURN_MARKER","attachments":[{"kind":"text","name":"old.txt","mime":"text/plain","data":"OLD_FILE_BYTES"}]},
+            {"role":"assistant","content":"OLD_REPLY_MARKER"},
+            {"role":"user","content":"NEW_QUESTION_MARKER","attachments":[{"kind":"text","name":"held.txt","mime":"text/plain","data":"HELD_FILE_BYTES"}]}
+        ])).unwrap();
+        let transfer = TransferInfo {
+            from_provider: ProviderId::Ollama,
+            from_host: "127.0.0.1:11434".into(),
+            from_port: Some(11434),
+            from_local: true,
+            local_to_remote: true,
+            include_prior: false,
+        };
+        let prepared = Prepared::chat_transfer(
+            &cfg,
+            Some((ProviderId::Openai, "gpt-6-luna".into())),
+            &messages,
+            WindowContext::new("CACHED_APP", "CACHED_TITLE"),
+            transfer,
+        )
+        .unwrap();
+        let preview = prepared.preview();
+        assert_eq!(preview.required.input, Some("NEW_QUESTION_MARKER"));
+        assert!(preview.optional.history.is_empty());
+        assert!(preview.optional.files.is_empty());
+        assert!(preview.optional.app.is_none());
+        assert!(preview.optional.title.is_none());
+        let serialized = format!(
+            "{}\n{}\n{}",
+            prepared.request().system,
+            prepared.request().prompt,
+            serde_json::to_string(&prepared.request().messages).unwrap()
+        );
+        for forbidden in [
+            "OLD_TURN_MARKER",
+            "OLD_REPLY_MARKER",
+            "OLD_FILE_BYTES",
+            "HELD_FILE_BYTES",
+            "old.txt",
+            "held.txt",
+            "CACHED_APP",
+            "CACHED_TITLE",
+        ] {
+            assert!(!serialized.contains(forbidden), "leaked {forbidden}");
+        }
+    }
+
+    #[test]
+    fn ms05_reviewed_transfer_forces_preview_applies_reduction_and_blocks_unsupported_pdf() {
+        let cfg = Settings {
+            request_preview: PreviewMode::Standard,
+            ..Default::default()
+        };
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+        let messages = parse_chat(&json!([
+            {"role":"user","content":"FIRST_MARKER","attachments":[{"kind":"image","name":"old.png","mime":"image/png","data":png}]},
+            {"role":"assistant","content":"SECOND_MARKER"},
+            {"role":"user","content":"THIRD_MARKER"}
+        ])).unwrap();
+        let transfer = TransferInfo {
+            from_provider: ProviderId::Ollama,
+            from_host: "127.0.0.1:11434".into(),
+            from_port: Some(11434),
+            from_local: true,
+            local_to_remote: true,
+            include_prior: true,
+        };
+        let prepared = Prepared::chat_transfer(
+            &cfg,
+            Some((ProviderId::Openai, "gpt-6-luna".into())),
+            &messages,
+            None,
+            transfer.clone(),
+        )
+        .unwrap();
+        // Mandatory review even in Standard mode.
+        assert!(prepared.requires_transfer_review());
+        assert!(prepared.preview().automatic);
+        // Old image is reduced to a filename note before confirmation.
+        assert!(prepared.preview().optional.history[0]
+            .content
+            .contains("[Earlier files not shown again: old.png]"));
+        assert!(prepared.preview().optional.files.is_empty());
+
+        // Unsupported PDF on Ollama is blocked before review.
+        let pdf = base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            b"%PDF-1.4 synthetic",
+        );
+        let with_pdf = parse_chat(&json!([
+            {"role":"user","content":"read","attachments":[{"kind":"pdf","name":"doc.pdf","mime":"application/pdf","data":pdf}]}
+        ])).unwrap();
+        assert!(Prepared::chat_transfer(
+            &cfg,
+            Some((ProviderId::Ollama, "qwen3.5:4b".into())),
+            &with_pdf,
+            None,
+            transfer,
+        )
+        .is_err());
     }
 }

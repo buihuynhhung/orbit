@@ -1,6 +1,7 @@
 //! Orbit (Rust): tray app, ring menu, result card. Phase 1 core flow.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod agent_run;
+mod chat_models;
 mod chat_win;
 mod companion_win;
 mod keymap;
@@ -81,6 +82,7 @@ pub enum Ev {
     RefreshUi,
     OpenSettings,
     ToggleChat,
+    ChatModels(u64, chat_models::RefreshResult),
     Startup,
     Speech(u64, &'static str, Value),
     SpeechText(u64, Result<String, String>),
@@ -386,6 +388,12 @@ struct App {
     /// Fork: the app in front when the chat was opened, told to the model with each message.
     chat_ctx: Option<orbit_core::context::WindowContext>,
     chat_origin: Option<String>,
+    chat_origin_meta: Option<(orbit_core::settings::ProviderId, String, Option<u16>, bool)>,
+    chat_state: orbit_core::chat_route::ConversationState,
+    chat_models: chat_models::ChatModelCatalog,
+    chat_busy: bool,
+    chat_turn: Option<u64>,
+    chat_stopped_turn: Option<u64>,
     rs: RingState,
     cs: CardState,
     esc: Vec<EscOwner>,
@@ -1308,6 +1316,11 @@ impl App {
             kind == "confirm",
         );
         if let Popup::Review { handle, .. } = popup {
+            if handle.flow == orbit_core::privacy::Flow::Chat {
+                if let Some(c) = self.chat.as_mut() {
+                    c.emit("chat-review", &json!({"active": true}));
+                }
+            }
             self.cs.review = Some(handle);
         }
         self.update_ticking();
@@ -1396,7 +1409,17 @@ impl App {
     }
 
     pub(crate) fn close_popup(&mut self) {
+        let had_chat_review = self
+            .cs
+            .review
+            .as_ref()
+            .is_some_and(|r| r.flow == orbit_core::privacy::Flow::Chat);
         self.cs.review = None;
+        if had_chat_review {
+            if let Some(c) = self.chat.as_mut() {
+                c.emit("chat-review", &json!({"active": false}));
+            }
+        }
         if self.cs.kind == "review" {
             if let Some(c) = self.card.as_mut() {
                 c.emit("review-clear", &Value::Null);
@@ -1801,7 +1824,10 @@ impl App {
         self.chat_ctx = context_now(&cfg, sys::keys::grab_foreground());
         let Some(c) = self.chat.as_mut() else { return };
         c.show();
-        c.emit("chat-info", &pipeline::chat_info(&cfg));
+        c.emit(
+            "chat-info",
+            &pipeline::chat_info_for(&cfg, &self.chat_state),
+        );
         c.emit("chat-focus", &Value::Null);
     }
 
@@ -1818,7 +1844,154 @@ impl App {
             }
             "chat-info" => {
                 if let (Some(id), Some(c)) = (msg["id"].as_u64(), self.chat.as_ref()) {
-                    c.resolve(id, &pipeline::chat_info(&self.shared.store.load_settings()));
+                    let cfg = self.shared.store.load_settings();
+                    c.resolve(id, &pipeline::chat_info_for(&cfg, &self.chat_state));
+                }
+            }
+            "chat-select" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                let reviewing = self
+                    .cs
+                    .review
+                    .as_ref()
+                    .is_some_and(|r| r.flow == orbit_core::privacy::Flow::Chat);
+                if self.chat_busy || reviewing || self.voice.dictation {
+                    if let Some(c) = self.chat.as_ref() {
+                        c.resolve(
+                            id,
+                            &json!({"ok": false, "busy": true, "error": "Finish or stop the current operation before switching models."}),
+                        );
+                    }
+                    return;
+                }
+                let token = a[0].as_str().unwrap_or("");
+                let raw_model = a[1].as_str().unwrap_or("");
+                let cfg = self.shared.store.load_settings();
+                match self.chat_models.resolve_choice(&cfg, token, raw_model) {
+                    Ok((provider, model)) => {
+                        let key_needed = matches!(
+                            provider,
+                            orbit_core::settings::ProviderId::Gemini
+                                | orbit_core::settings::ProviderId::Openai
+                                | orbit_core::settings::ProviderId::Anthropic
+                        );
+                        let key_name = match provider {
+                            orbit_core::settings::ProviderId::Gemini => "gemini",
+                            orbit_core::settings::ProviderId::Openai => "openai",
+                            orbit_core::settings::ProviderId::Anthropic => "anthropic",
+                            _ => "",
+                        };
+                        if key_needed && self.shared.store.key(key_name).is_none() {
+                            if let Some(c) = self.chat.as_ref() {
+                                c.resolve(
+                                    id,
+                                    &json!({"ok": false, "error": "Add an API key in Settings, AI provider.", "fix": "settings"}),
+                                );
+                            }
+                            return;
+                        }
+                        if self.chat_state.select(&cfg, provider, &model).is_err() {
+                            if let Some(c) = self.chat.as_ref() {
+                                c.resolve(
+                                    id,
+                                    &json!({"ok": false, "error": "That model or provider is not available."}),
+                                );
+                            }
+                            return;
+                        }
+                        let info = pipeline::chat_info_for(&cfg, &self.chat_state);
+                        if let Some(c) = self.chat.as_mut() {
+                            c.emit("chat-info", &info);
+                            c.resolve(id, &json!({"ok": true, "info": info}));
+                        }
+                    }
+                    Err(message) => {
+                        if let Some(c) = self.chat.as_ref() {
+                            c.resolve(id, &json!({"ok": false, "error": message}));
+                        }
+                    }
+                }
+            }
+            "chat-select-default" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                let reviewing = self
+                    .cs
+                    .review
+                    .as_ref()
+                    .is_some_and(|r| r.flow == orbit_core::privacy::Flow::Chat);
+                if self.chat_busy || reviewing || self.voice.dictation {
+                    if let Some(c) = self.chat.as_ref() {
+                        c.resolve(
+                            id,
+                            &json!({"ok": false, "busy": true, "error": "Finish or stop the current operation before switching models."}),
+                        );
+                    }
+                    return;
+                }
+                let cfg = self.shared.store.load_settings();
+                let _ = self.chat_state.follow_settings(&cfg);
+                let info = pipeline::chat_info_for(&cfg, &self.chat_state);
+                if let Some(c) = self.chat.as_mut() {
+                    c.emit("chat-info", &info);
+                    c.resolve(id, &json!({"ok": true, "info": info}));
+                }
+            }
+            "chat-new" => {
+                self.shared.stop_chat();
+                self.chat_busy = false;
+                self.chat_turn = None;
+                self.chat_stopped_turn = None;
+                self.chat_origin = None;
+                self.chat_origin_meta = None;
+                self.chat_state.reset_new_chat();
+                let cfg = self.shared.store.load_settings();
+                if let Some(c) = self.chat.as_mut() {
+                    c.emit(
+                        "chat-info",
+                        &pipeline::chat_info_for(&cfg, &self.chat_state),
+                    );
+                }
+            }
+            "chat-models" => {
+                if let Some(id) = msg["id"].as_u64() {
+                    let cfg = self.shared.store.load_settings();
+                    let snap = self
+                        .chat_models
+                        .snapshot(&cfg, |p| self.shared.store.key(p).is_some());
+                    if let Some(c) = self.chat.as_ref() {
+                        c.resolve(id, &snap);
+                    }
+                }
+            }
+            "chat-models-refresh" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                let token = a[0].as_str().unwrap_or("");
+                let cfg = self.shared.store.load_settings();
+                match self.chat_models.begin_refresh(&cfg, token) {
+                    Ok(target) => {
+                        let key = (target.provider == orbit_core::settings::ProviderId::Custom)
+                            .then(|| self.shared.store.key("custom"))
+                            .flatten();
+                        let proxy = self.proxy.clone();
+                        self.rt.spawn(async move {
+                            let res = chat_models::fetch_models(target, key).await;
+                            let _ = proxy.send_event(Ev::ChatModels(id, res));
+                        });
+                    }
+                    Err(err) => {
+                        if let Some(c) = self.chat.as_ref() {
+                            c.resolve(
+                                id,
+                                &json!({
+                                    "ok": false,
+                                    "status": err.status,
+                                    "error": err.message,
+                                    "retry": err.retry,
+                                    "fix": err.fix,
+                                }),
+                            );
+                        }
+                    }
                 }
             }
             "chat-send" => {
@@ -1835,20 +2008,92 @@ impl App {
                     Some(messages) => {
                         let shared = self.shared.clone();
                         let cfg = shared.store.load_settings();
-                        let info = pipeline::chat_info(&cfg);
-                        if let Err(message) = pipeline::accept_chat(
-                            &mut self.chat_origin,
-                            messages.len(),
-                            &a[2],
-                            &info,
-                        ) {
+                        let info = pipeline::chat_info_for(&cfg, &self.chat_state);
+                        if info["available"] == json!(false) {
                             if let Some(c) = self.chat.as_mut() {
                                 c.emit("chat-info", &info);
-                                c.emit("chat-error", &json!({"id":id,"message":message}));
+                                let mut err = json!({
+                                    "id": id,
+                                    "message": info["reason"].as_str().unwrap_or("That model or provider is not available."),
+                                });
+                                if let Some(fix) = info["fix"].as_str() {
+                                    err["fix"] = json!(fix);
+                                }
+                                c.emit("chat-error", &err);
                             }
                             return;
                         }
+                        let transfer_mode = a[4].as_str();
+                        let mut transfer_info = None;
+                        if let Some(mode @ ("empty" | "transfer")) = transfer_mode {
+                            if a[2] != info {
+                                if let Some(c) = self.chat.as_mut() {
+                                    c.emit("chat-info", &info);
+                                    c.emit(
+                                        "chat-error",
+                                        &json!({"id": id, "message": pipeline::CHANGED}),
+                                    );
+                                }
+                                return;
+                            }
+                            let target_route = self.chat_state.resolve(&cfg).ok();
+                            let target_local = target_route
+                                .as_ref()
+                                .map_or(info["local"].as_bool() == Some(true), |r| {
+                                    r.endpoint.is_local()
+                                });
+                            let (from_provider, from_host, from_port, from_local) =
+                                self.chat_origin_meta.clone().unwrap_or_else(|| {
+                                    let r = orbit_core::privacy::Route::resolve(&cfg, None);
+                                    (r.provider, r.destination.host, r.port, r.destination.local)
+                                });
+                            transfer_info = Some(orbit_core::privacy::TransferInfo {
+                                from_provider,
+                                from_host,
+                                from_port,
+                                from_local,
+                                local_to_remote: from_local && !target_local,
+                                include_prior: mode == "transfer",
+                            });
+                            if let Some(route_id) = info["route"].as_str() {
+                                self.chat_origin = Some(route_id.to_owned());
+                            }
+                            if let Some(r) = target_route {
+                                self.chat_origin_meta = Some((
+                                    r.endpoint.provider(),
+                                    r.endpoint.host().to_owned(),
+                                    Some(r.endpoint.port()),
+                                    r.endpoint.is_local(),
+                                ));
+                            }
+                        } else {
+                            if let Err(message) = pipeline::accept_chat(
+                                &mut self.chat_origin,
+                                messages.len(),
+                                &a[2],
+                                &info,
+                            ) {
+                                if let Some(c) = self.chat.as_mut() {
+                                    c.emit("chat-info", &info);
+                                    c.emit("chat-error", &json!({"id":id,"message":message}));
+                                }
+                                return;
+                            }
+                            if self.chat_origin_meta.is_none() {
+                                if let Ok(r) = self.chat_state.resolve(&cfg) {
+                                    self.chat_origin_meta = Some((
+                                        r.endpoint.provider(),
+                                        r.endpoint.host().to_owned(),
+                                        Some(r.endpoint.port()),
+                                        r.endpoint.is_local(),
+                                    ));
+                                }
+                            }
+                        }
                         let ctx = self.chat_ctx.clone().filter(|_| cfg.share_context);
+                        self.chat_busy = true;
+                        self.chat_turn = Some(id);
+                        self.chat_stopped_turn = None;
                         self.rt.spawn(pipeline::run_chat(
                             shared,
                             id,
@@ -1857,6 +2102,8 @@ impl App {
                                 context: ctx,
                                 window_program: None,
                                 window_permission: None,
+                                selection: self.chat_state.selection().clone(),
+                                transfer: transfer_info,
                             },
                             info,
                             pipeline::ChatTo::Window,
@@ -1866,7 +2113,10 @@ impl App {
                     }
                 }
             }
-            "chat-stop" => self.shared.stop_chat(),
+            "chat-stop" => {
+                self.chat_stopped_turn = self.chat_turn;
+                self.shared.stop_chat();
+            }
             "chat-copy" => {
                 if let (Some(id), Some(c)) = (msg["id"].as_u64(), self.chat.as_ref()) {
                     let ok = a[0]
@@ -2353,6 +2603,12 @@ fn main() {
         companion: Default::default(),
         chat_ctx: None,
         chat_origin: None,
+        chat_origin_meta: None,
+        chat_state: orbit_core::chat_route::ConversationState::new(),
+        chat_models: chat_models::ChatModelCatalog::new(),
+        chat_busy: false,
+        chat_turn: None,
+        chat_stopped_turn: None,
         rs: RingState::default(),
         cs: CardState::default(),
         esc: vec![],
@@ -2537,8 +2793,32 @@ fn main() {
                 app.companion_chat_event(ch, &payload);
             }
             Ev::Chat(ch, payload) => {
+                if matches!(
+                    ch,
+                    "chat-delta" | "chat-done" | "chat-stopped" | "chat-error"
+                ) {
+                    let ev_id = payload["id"].as_u64();
+                    if ev_id != app.chat_turn {
+                        return;
+                    }
+                    if app.chat_stopped_turn == ev_id && matches!(ch, "chat-delta" | "chat-done") {
+                        return;
+                    }
+                    if matches!(ch, "chat-done" | "chat-stopped" | "chat-error") {
+                        app.chat_busy = false;
+                        app.chat_turn = None;
+                        app.chat_stopped_turn = None;
+                    }
+                }
                 if let Some(c) = app.chat.as_mut() {
                     c.emit(ch, &payload);
+                }
+            }
+            Ev::ChatModels(id, result) => {
+                let cfg = app.shared.store.load_settings();
+                let value = app.chat_models.finish_refresh(&cfg, result);
+                if let Some(c) = app.chat.as_ref() {
+                    c.resolve(id, &value);
                 }
             }
             Ev::Loaded(Win::Chat) => {

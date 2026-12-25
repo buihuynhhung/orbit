@@ -5,21 +5,47 @@ const vm = require("node:vm");
 const read = file => require("node:fs").readFileSync(require.resolve("../src/ui/" + file), "utf8");
 const noop = () => {};
 function page() {
-  const nodes = {}, sent = [];
-  const el = () => ({
-    value: "", style: { removeProperty: noop, setProperty: noop },
-    classList: { add: noop, remove: noop, toggle: noop }, setAttribute: noop, removeAttribute: noop,
-    focus: noop, appendChild: noop, replaceChildren: noop, querySelectorAll: () => [], remove: noop,
-    addEventListener(name, cb) { this[name] = cb; },
-  });
+  const nodes = {}, sent = [], docListeners = {};
+  const el = () => {
+    const node = {
+      value: "", textContent: "", title: "", hidden: false, disabled: false,
+      scrollTop: 0, selectionStart: 0, selectionEnd: 0, dataset: {},
+      children: [], focused: 0,
+      style: { removeProperty: noop, setProperty: noop },
+      classList: {
+        _set: new Set(),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        toggle(c, on) { if (on === undefined) { if (this._set.has(c)) this._set.delete(c); else this._set.add(c); } else if (on) this._set.add(c); else this._set.delete(c); },
+        contains(c) { return this._set.has(c); },
+      },
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      focus() { this.focused++; },
+      setSelectionRange(s, e) { this.selectionStart = s; this.selectionEnd = e; },
+      appendChild(c) { this.children.push(c); },
+      replaceChildren(...list) { this.children = list; },
+      querySelectorAll: () => [],
+      remove: noop,
+      addEventListener(name, cb) { this[name] = cb; },
+    };
+    return node;
+  };
   const get = id => nodes[id] ??= el();
-  const document = { getElementById: get, createElement: el, addEventListener: noop };
+  get("picker").hidden = true;
+  const document = {
+    getElementById: get,
+    createElement: el,
+    addEventListener(name, cb) { (docListeners[name] ??= []).push(cb); },
+  };
   const window = { ipc: { postMessage(raw) { sent.push(JSON.parse(raw)); } } };
   const ctx = vm.createContext({ window, document, setTimeout: noop, clearTimeout: noop });
   vm.runInContext(read("bridge.js"), ctx);
   vm.runInContext(read("chat/chat.html").split("<script>")[1].split("</script>")[0], ctx);
   const send = text => { get("input").value = text; get("form").submit({ preventDefault: noop }); };
-  return { get, sent, window, send, turns: () => sent.filter(m => m.ch === "chat-send") };
+  const keydown = ev => (docListeners.keydown || []).forEach(cb => cb({ preventDefault: noop, ...ev }));
+  return { get, sent, window, send, keydown, turns: () => sent.filter(m => m.ch === "chat-send") };
 }
 const a = {provider:"Custom", host:"127.0.0.1:9011", model:"sample", route:"a"};
 const b = {...a, host:"127.0.0.1:9012", route:"b"};
@@ -95,4 +121,275 @@ test("a stale Send restores the draft and never retries automatically", () => {
   f.send("next");
   assert.deepEqual(f.turns()[2].a[2], changed);
   assert.equal(f.turns()[2].a[1].length, 3);
+});
+
+const catalogFixture = {
+  defaultProviderId: "p:ollama",
+  defaultModel: "qwen3.5:4b",
+  providers: [
+    {
+      id: "p:ollama",
+      label: "Ollama (local)",
+      host: "127.0.0.1:11434",
+      port: 11434,
+      local: true,
+      available: true,
+      status: "local",
+      reason: null,
+      fix: null,
+      supportsRefresh: true,
+      manualModel: true,
+      defaultModel: "qwen3.5:4b",
+      models: ["qwen3.5:4b", "llama3.2:latest"],
+      refreshed: true,
+    },
+    {
+      id: "p:openai",
+      label: "OpenAI",
+      host: "api.openai.com",
+      port: 443,
+      local: false,
+      available: true,
+      status: "ready",
+      reason: null,
+      fix: null,
+      supportsRefresh: false,
+      manualModel: true,
+      defaultModel: "gpt-6-luna",
+      models: ["gpt-6-luna"],
+      refreshed: false,
+    },
+    {
+      id: "p:anthropic",
+      label: "Anthropic",
+      host: "api.anthropic.com",
+      port: 443,
+      local: false,
+      available: false,
+      status: "missing_key",
+      reason: "Add an API key in Settings, AI provider.",
+      fix: "settings",
+      supportsRefresh: false,
+      manualModel: false,
+      defaultModel: "claude-haiku-5-5",
+      models: ["claude-haiku-5-5"],
+      refreshed: false,
+    },
+  ],
+};
+
+test("MS-03: picker selects two models, distinguishes override from default, and agrees with privacy notice", async () => {
+  const f = page();
+  const baseInfo = {
+    provider: "Ollama (local)", host: "127.0.0.1:11434", port: 11434, local: true,
+    model: "qwen3.5:4b", route: "ollama-1", isOverride: false, available: true,
+  };
+  f.window.__emit("chat-info", baseInfo);
+  assert.equal(f.get("model-badge").textContent, "Default");
+  assert.ok(f.get("who").textContent.includes("Local"));
+  assert.ok(f.get("privacy").textContent.includes("127.0.0.1:11434"));
+
+  // Open picker, choose another Ollama model via chip + Apply.
+  f.get("model-btn").onclick();
+  const catReq = f.sent.find(m => m.ch === "chat-models");
+  f.window.__resolve(catReq.id, catalogFixture);
+  await new Promise(setImmediate);
+  assert.equal(f.get("picker").hidden, false);
+  assert.equal(f.turns().length, 0);
+
+  // Keyboard navigation to OpenAI, then Apply.
+  f.get("picker-providers").children[0].onkeydown({ key: "ArrowDown", preventDefault: noop });
+  assert.equal(f.get("picker-model").value, "gpt-6-luna");
+  f.get("picker-apply").onclick();
+  const selReq = f.sent.find(m => m.ch === "chat-select");
+  assert.deepEqual(selReq.a, ["p:openai", "gpt-6-luna"]);
+  const overrideInfo = {
+    provider: "OpenAI", host: "api.openai.com", port: 443, local: false,
+    model: "gpt-6-luna", route: "openai-1", isOverride: true, available: true,
+  };
+  f.window.__resolve(selReq.id, { ok: true, info: overrideInfo });
+  await new Promise(setImmediate);
+  assert.equal(f.get("picker").hidden, true);
+  assert.equal(f.get("model-badge").textContent, "Custom choice");
+  assert.ok(f.get("who").textContent.includes("api.openai.com:443"));
+  assert.ok(f.get("who").textContent.includes("Remote"));
+  assert.ok(f.get("privacy").textContent.includes("api.openai.com:443"));
+
+  // Return to global default via Use default button.
+  f.get("model-btn").onclick();
+  const catReq2 = f.sent.filter(m => m.ch === "chat-models")[1];
+  f.window.__resolve(catReq2.id, catalogFixture);
+  await new Promise(setImmediate);
+  assert.equal(f.get("picker-default").hidden, false);
+  f.get("picker-default").onclick();
+  const defReq = f.sent.find(m => m.ch === "chat-select-default");
+  f.window.__resolve(defReq.id, { ok: true, info: baseInfo });
+  await new Promise(setImmediate);
+  assert.equal(f.get("model-badge").textContent, "Default");
+  assert.equal(f.turns().length, 0);
+});
+
+test("MS-03: Esc closes picker before chat window and preserves draft, attachments, scroll, selection and focus", async () => {
+  const f = page();
+  f.window.__emit("chat-info", {
+    provider: "Ollama (local)", host: "127.0.0.1:11434", port: 11434, local: true,
+    model: "qwen3.5:4b", route: "ollama-1", isOverride: false, available: true,
+  });
+  f.window.__emit("chat-attach", { kind: "image", name: "screen.png", mime: "image/png", data: "QUJD" });
+  f.get("input").value = "keep my draft";
+  f.get("input").selectionStart = 5;
+  f.get("input").selectionEnd = 7;
+  f.get("log").scrollTop = 140;
+
+  f.get("model-btn").onclick();
+  f.window.__resolve(f.sent.find(m => m.ch === "chat-models").id, catalogFixture);
+  await new Promise(setImmediate);
+  assert.equal(f.get("picker").hidden, false);
+
+  const focusedBefore = f.get("input").focused;
+  // First Esc closes picker only, not the Chat window.
+  f.keydown({ key: "Escape" });
+  assert.equal(f.get("picker").hidden, true);
+  assert.equal(f.sent.filter(m => m.ch === "chat-close").length, 0);
+  assert.equal(f.turns().length, 0);
+  assert.equal(f.get("input").value, "keep my draft");
+  assert.equal(f.get("input").selectionStart, 5);
+  assert.equal(f.get("input").selectionEnd, 7);
+  assert.equal(f.get("log").scrollTop, 140);
+  assert.equal(f.get("input").focused, focusedBefore + 1);
+
+  // Second Esc closes the Chat window.
+  f.keydown({ key: "Escape" });
+  assert.equal(f.sent.filter(m => m.ch === "chat-close").length, 1);
+});
+
+test("MS-03: switching is disabled during streaming, dictation and pending review, while Stop stays available", () => {
+  const f = page();
+  f.window.__emit("chat-info", {
+    provider: "Ollama (local)", host: "127.0.0.1:11434", port: 11434, local: true,
+    model: "qwen3.5:4b", route: "ollama-1", isOverride: false, available: true,
+  });
+  assert.equal(f.get("model-btn").disabled, false);
+
+  // Streaming disables model switch; Stop remains visible.
+  f.send("hello");
+  assert.equal(f.get("model-btn").disabled, true);
+  assert.equal(f.get("stop").hidden, false);
+  f.window.__emit("chat-stopped", { id: 1 });
+  assert.equal(f.get("model-btn").disabled, false);
+
+  // Pending review disables model switch.
+  f.window.__emit("chat-review", { active: true });
+  assert.equal(f.get("model-btn").disabled, true);
+  f.window.__emit("chat-review", { active: false });
+  assert.equal(f.get("model-btn").disabled, false);
+
+  // Dictation disables model switch.
+  f.get("mic").onclick();
+  assert.equal(f.get("model-btn").disabled, true);
+  f.window.__emit("chat-dictation", { id: 1, kind: "cancelled" });
+  assert.equal(f.get("model-btn").disabled, false);
+});
+
+test("MS-03: missing credentials explain why without replacing choice, stale refresh is ignored, and New chat notifies Rust", async () => {
+  const f = page();
+  const longModel = "organization/very-long-experimental-model-name-2026-12-24-v99-preview";
+  f.window.__emit("chat-info", {
+    provider: "Ollama (local)", host: "127.0.0.1:11434", port: 11434, local: true,
+    model: longModel, route: "ollama-1", isOverride: true, available: true,
+  });
+  assert.equal(f.get("model-label").textContent, longModel);
+
+  // Open picker and inspect unavailable Anthropic (missing key).
+  f.get("model-btn").onclick();
+  f.window.__resolve(f.sent.find(m => m.ch === "chat-models").id, catalogFixture);
+  await new Promise(setImmediate);
+  f.get("picker-providers").children[2].onclick();
+  assert.equal(f.get("picker-apply").disabled, true);
+  assert.equal(f.get("picker-settings").hidden, false);
+  assert.ok(f.get("picker-status").textContent.includes("API key"));
+  // Current choice stays untouched.
+  assert.equal(f.get("model-label").textContent, longModel);
+
+  // Stale refresh response after closing picker is ignored.
+  f.get("picker-providers").children[0].onclick();
+  f.get("picker-refresh").onclick();
+  const refReq = f.sent.find(m => m.ch === "chat-models-refresh");
+  f.get("picker-cancel").onclick();
+  f.window.__resolve(refReq.id, { ok: true, models: ["late-model"] });
+  await new Promise(setImmediate);
+  assert.equal(f.get("picker").hidden, true);
+
+  // New chat notifies Rust via chat-new.
+  f.get("new").onclick();
+  assert.equal(f.sent.filter(m => m.ch === "chat-new").length, 1);
+});
+
+test("MS-05: destination switch warns local-to-remote, defaults to empty context, supports cancel and A->B->A separation", async () => {
+  const f = page();
+  const infoA = {
+    provider: "Ollama (local)", host: "127.0.0.1:11434", port: 11434, local: true,
+    model: "qwen3.5:4b", route: "route-a", isOverride: false, available: true,
+  };
+  const infoB = {
+    provider: "OpenAI", host: "api.openai.com", port: 443, local: false,
+    model: "gpt-6-luna", route: "route-b", isOverride: true, available: true,
+  };
+  f.window.__emit("chat-info", infoA);
+  f.send("turn on A");
+  f.window.__emit("chat-done", { id: 1, text: "reply from A" });
+  f.window.__emit("chat-attach", { kind: "image", name: "held.png", mime: "image/png", data: "QUJD" });
+
+  // Switch A (local) -> B (remote) via picker: no chat request sent by switching alone.
+  f.get("model-btn").onclick();
+  f.window.__resolve(f.sent.find(m => m.ch === "chat-models").id, catalogFixture);
+  await new Promise(setImmediate);
+  f.get("picker-providers").children[1].onclick();
+  f.get("picker-apply").onclick();
+  const selB = f.sent.find(m => m.ch === "chat-select");
+  f.window.__resolve(selB.id, { ok: true, info: infoB });
+  await new Promise(setImmediate);
+  assert.equal(f.turns().length, 1);
+  assert.equal(f.get("transfer-bar").hidden, false);
+  assert.equal(f.get("transfer-warn").hidden, false);
+
+  // Cancel switch restores A without losing draft or attachments.
+  f.get("input").value = "editable draft";
+  f.get("transfer-cancel").onclick();
+  const defBack = f.sent.find(m => m.ch === "chat-select-default");
+  f.window.__resolve(defBack.id, { ok: true, info: infoA });
+  await new Promise(setImmediate);
+  assert.equal(f.get("transfer-bar").hidden, true);
+  assert.equal(f.get("input").value, "editable draft");
+
+  // Switch A -> B again and send with default empty context: old turns and held attachment are absent.
+  f.get("model-btn").onclick();
+  f.window.__resolve(f.sent.filter(m => m.ch === "chat-models")[1].id, catalogFixture);
+  await new Promise(setImmediate);
+  f.get("picker-providers").children[1].onclick();
+  f.get("picker-apply").onclick();
+  const selB2 = f.sent.filter(m => m.ch === "chat-select")[1];
+  f.window.__resolve(selB2.id, { ok: true, info: infoB });
+  await new Promise(setImmediate);
+  f.send("fresh on B");
+  const turnB = f.turns()[1];
+  assert.equal(turnB.a[4], "empty");
+  assert.deepEqual(turnB.a[1], [{ role: "user", content: "fresh on B" }]);
+  f.window.__emit("chat-done", { id: 2, text: "reply from B" });
+
+  // Switch B -> A and opt in to explicit reviewed transfer -> forces review = true and transferMode = "transfer".
+  f.get("model-btn").onclick();
+  f.window.__resolve(f.sent.filter(m => m.ch === "chat-models")[2].id, catalogFixture);
+  await new Promise(setImmediate);
+  f.get("picker-providers").children[0].onclick();
+  f.get("picker-apply").onclick();
+  const selA = f.sent.filter(m => m.ch === "chat-select")[2];
+  f.window.__resolve(selA.id, { ok: true, info: infoA });
+  await new Promise(setImmediate);
+  f.get("transfer-include").checked = true;
+  f.send("back to A with transfer");
+  const turnTransfer = f.turns()[2];
+  assert.equal(turnTransfer.a[3], true);
+  assert.equal(turnTransfer.a[4], "transfer");
+  assert.ok(turnTransfer.a[1].length >= 5);
 });

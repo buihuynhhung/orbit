@@ -307,6 +307,99 @@ Deliver PC-01 through PC-06 in order. Start each task with focused tests and rec
 - [ ] During streaming, prevent a switch from redirecting the active turn or mixing replies. Stop still cancels that turn. A missing key or unavailable model leaves the draft intact and causes no silent fallback.
 - [ ] Warn before switching from local to remote. On a destination change, start with empty context by default. Transferring earlier messages or attachments requires explicit approval after preview. Cancelling keeps the original destination and conversation.
 
+#### Proposed implementation sequence
+
+**Starting point in 1.2.0.** [Chat](../src/ui/chat/chat.html) displays the route from Settings. [`chat_info` and `accept_chat`](../src/crates/orbit-app/src/pipeline.rs) distinguish a model change from a provider or endpoint change, including a different Custom path on the same host. Today, a destination change blocks reuse of earlier turns until New chat or a return to the original destination. The following tasks propose an explicit, reviewed way to cross that boundary.
+
+Deliver MS-01 through MS-06 in order. Start each task with failing tests and record agreed changes to [scope section 1.5](../documentation/01-vision-and-scope.md) and [F-41/F-42](../documentation/02-feature-parity-spec.md) before implementation. Keep intermediate work off the automatic publication path. Bring the complete feature to `main` in one release PR after MS-06. Estimate 12.5–20 engineering days, excluding time waiting for desktop validation and platform-specific fixes.
+
+| Task | Deliverable | Priority | Engineering days |
+| --- | --- | --- | --- |
+| MS-01 | Conversation routing and lifecycle rules | P0 | 1.5–2.5 |
+| MS-02 | Configured providers and model availability | P0 | 2–3 |
+| MS-03 | Chat selector and destination feedback | P0 | 2–3 |
+| MS-04 | Turn dispatch, cancellation and recovery | P0 | 2–3.5 |
+| MS-05 | Destination changes and reviewed transfers | P0 | 3–5 |
+| MS-06 | Privacy audit, regression and release validation | P0 | 2–3 |
+
+#### MS-01 — Conversation routing and lifecycle rules
+
+**Scope.** Define a pure conversation selection model in `orbit-core`. Reuse [provider defaults and model validation](../src/crates/orbit-core/src/settings.rs), [destination classification](../src/crates/orbit-core/src/destination.rs) and [Privacy Center routes](../src/crates/orbit-core/src/privacy.rs). Keep the selection in memory for full Chat. Distinguish following Settings from an explicit choice. Define these transitions before changing the UI.
+
+| Event | Proposed behavior |
+| --- | --- |
+| First open, New chat or restart | Use the current global provider and model. Clear any prior override and transfer permission. |
+| Hide and reopen Chat | Restore the current selection, visible conversation and unsent draft for this session. |
+| Change only the model at the same destination | Keep eligible history. Apply the model to the next send. |
+| Change provider or endpoint | Keep earlier turns visible behind a destination boundary. Start the next request with no prior context unless MS-05 authorizes a transfer. |
+| Save Settings | Refresh a chat following defaults. Preserve a valid explicit choice. Require review of any changed destination before reuse. |
+
+**Acceptance**
+
+- [ ] Test every transition without a desktop. Compare provider and endpoint identity separately from model ID. Cover scheme, host, port and Custom base path changes, including two paths on one approved host.
+- [ ] Verify that selecting a model writes no settings, history, approvals or credentials. Global defaults, action overrides, Smart Context Profiles, Companion, voice and computer control retain their existing routes.
+- [ ] Test [Continue in chat](../src/crates/orbit-app/src/companion_win.rs) with matching and different origins. Preserve the imported origin and apply the same transfer rules. Never inherit an unrelated Chat override.
+- [ ] Reject malformed selections and unavailable destinations. A change to Settings cannot silently redirect a draft or reassign earlier messages.
+
+#### MS-02 — Configured providers and model availability
+
+**Scope.** Build a Rust-owned list of Chat choices using [Settings](../src/crates/orbit-core/src/settings.rs), [key presence](../src/crates/orbit-app/src/store.rs) and existing [provider adapters](../src/crates/orbit-providers/src/). Reuse [model listing](../src/crates/orbit-app/src/settings_ipc.rs) where supported. Expose display labels, availability, safe destination details and opaque identifiers through the [bridge](../src/ui/bridge.js).
+
+**Acceptance**
+
+- [ ] Cover Gemini, Anthropic and OpenAI with and without keys, Ollama with installed models or an unavailable server, and Custom with a validated base URL and optional key. Never reuse another provider's model name as a default.
+- [ ] Opening the selector uses local configuration only. Offer validated manual model IDs where listing is unavailable. Only an explicit refresh may query a configured model endpoint. Send no messages, files or app context and never start a download.
+- [ ] Simulate empty lists, timeouts, malformed responses and out-of-order refreshes. Discard results for a previous provider or URL. Keep the active selection and draft intact and offer a retry or Settings link.
+- [ ] Reject forged identifiers, arbitrary endpoint URLs and invalid model names in Rust. Expose no secrets, authorization headers or private URL paths in IPC, labels, errors or diagnostics.
+
+#### MS-03 — Chat selector and destination feedback
+
+**Scope.** Add a provider and model selector to the [Chat header](../src/ui/chat/chat.html). Connect it to [native Chat events](../src/crates/orbit-app/src/main.rs) and the [bridge](../src/ui/bridge.js). Show the effective model, provider, host, port and local or remote status. Keep the current destination active until a proposed switch is accepted.
+
+**Acceptance**
+
+- [ ] Select two configured models without opening Settings. Distinguish a conversation override from the global default and provide a way to return to that default. Header, privacy notice and request preview agree.
+- [ ] Opening, browsing, cancelling or pressing Esc in the picker sends no chat request. Restore input focus and preserve draft text, attachments, scroll position and selection. Esc closes the picker before the chat window.
+- [ ] Disable switching during dictation, pending review and streaming. Keep Stop available for the active operation. Explain missing credentials and unavailable models without replacing the user's choice.
+- [ ] Extend [Chat UI tests](../tests/chat-privacy.cjs) for keyboard navigation, stale responses, New chat and reopen. Check long model names, narrow windows, light and dark themes, [translations](../data/i18n/) and RTL layouts.
+
+#### MS-04 — Turn dispatch, cancellation and recovery
+
+**Scope.** Carry the accepted choice from [Chat IPC](../src/crates/orbit-app/src/main.rs) through [`run_chat`, review and provider construction](../src/crates/orbit-app/src/pipeline.rs). Bind the turn ID, effective route, approved content and cancellation token together. Resolve credentials in Rust. Retain the existing block on cross-destination history until MS-05.
+
+**Acceptance**
+
+- [ ] Use two loopback servers with distinct model IDs. Compare the header and preview with the actual endpoint, model and body for streamed and non-streamed requests. Check a same-destination model switch and a new chat using global defaults.
+- [ ] Delay review, the first token and completion. Attempt to switch through both UI and IPC. Stop cancels only the active turn. Late events after Stop or New cannot append text, change the selector or send another request.
+- [ ] Change the endpoint, remove a key or revoke an approval before dispatch. Invalidate stale confirmation and require a fresh decision. An unavailable explicit selection never falls back to a global model or another provider.
+- [ ] Simulate authentication failure, missing model, unsupported attachment, timeout and interrupted streaming. Preserve recoverable input and avoid duplicate turns. Existing automatic retries stay on the same route with the same approved content. An explicit retry rechecks availability and permissions.
+
+#### MS-05 — Destination changes and reviewed transfers
+
+**Scope.** Extend [Privacy Center](../src/crates/orbit-core/src/privacy.rs) and [request authorization](../src/crates/orbit-app/src/pipeline.rs) with a one-time transfer review. Show source and target, mark LAN destinations as remote and warn before local-to-remote switching. Separate choosing a destination from sending data. Rust must enforce which messages and files can cross the boundary.
+
+**Acceptance**
+
+- [ ] Test local-to-remote, remote-to-local, remote-to-remote and same-host path changes in all three preview modes. Switching alone contacts no chat endpoint. Cancel restores the old destination, transcript, draft and attachments.
+- [ ] Default to empty context at the new destination. Keep unsent text editable and hold existing attachments back for explicit inclusion. Verify that old turns, filenames, file bytes, screenshots, accessibility text and cached app or title metadata are absent from the default payload.
+- [ ] Require explicit selection and preview of prior messages and attachments before transfer, even in Standard mode or for an approved host. Apply [chat limits and history reduction](../src/crates/orbit-core/src/chat.rs) before confirmation. Show exactly what will travel, including any filename notes. Block unsupported content until the user removes it or changes the model.
+- [ ] Compare approved and received payloads using unique synthetic markers. Reject injected content, stale or replayed approvals and double Send. Changes to the model, destination, included data or permissions invalidate the pending review. Never grant permanent transfer permission.
+- [ ] Exercise A → B → A with and without an approved transfer. Keep each destination's eligible history separate. Returning to A must not silently include B's replies. Test [Companion handoff](../src/crates/orbit-app/src/companion_win.rs), cancellation and retries against the same rules.
+
+#### MS-06 — Privacy audit, regression and release validation
+
+**Scope.** Verify the complete workflow on disposable desktops using synthetic conversations and loopback providers. Record results and limitations in the [parity ledger](../documentation/02-feature-parity-spec.md). Update the English, Vietnamese and Turkish READMEs, [website and guides](../src/site/), [architecture](ARCHITECTURE.md) and [project status](PROJECT_STATUS.md).
+
+**Acceptance**
+
+- [ ] Check fresh installation and upgrade from 1.2.x. Preserve provider settings, keys, per-action routes, profiles, exclusions, approvals and preview preferences. After restart, verify that chat text, transfers and model overrides have not been persisted.
+- [ ] On Windows 10/11, Linux X11 and GNOME Wayland, verify selection, streaming, Stop, New, reopen, transfer, cancellation and failure recovery. Recheck dictation, screen sharing, Companion, action routing and clipboard behavior. Record platform gaps and resolve release-blocking P0/P1 defects.
+- [ ] Inspect mock requests, logs, settings, action history and temporary files for unintended synthetic markers or credentials. Include evidence for both the default empty-context path and explicit transfer.
+- [ ] Run [formatting, Clippy, Rust, JavaScript and release checks](DEVELOPMENT.md#verification). Add failing [version tests](../tests/test_release_workflow.py) before changing the [automatic release floor](../scripts/set_version.py). Expect 1.3.0 from 1.2.0 or 1.2.5, then 1.3.1 and 1.3.2 on subsequent patches. Preserve higher tags or manifest versions and explicit manual bumps.
+- [ ] Rehearse the exact release PR commit with [`dry_run=true` and `bump=auto`](../.github/workflows/release.yml). Require version 1.3.0, successful Windows and Linux x64/ARM64 builds, all 12 downloads verified against checksums and a skipped publish job. Confirm no tag or release was created.
+
+**Deferred beyond this feature.** Keep saved conversations and Temporary Chat in 1.4.0. Leave voice, control-model selection and MCP to their planned milestones. Defer multiple saved Custom endpoints, automatic provider fallback and side-by-side model comparisons.
+
 ## 1.4.0 · Conversation History
 
 ### 14. Conversation History and Temporary Chat

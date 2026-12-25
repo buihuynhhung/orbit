@@ -46,17 +46,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("auto", bump["options"])
         self.assertEqual(bump["default"], "patch")
 
-    def test_privacy_release_once_then_patch_from_highest_version(self):
+    def test_model_freedom_release_once_then_patch_from_highest_version(self):
         cases = [
-            ((1, 0, 24), ["v1.0.25", "unrelated"], "1.2.0"),
-            ((1, 1, 0), ["v1.1.0"], "1.2.0"),
-            ((1, 1, 5), [], "1.2.0"),
-            ((1, 1, 5), ["v1.2.0"], "1.2.1"),
-            ((1, 2, 0), ["v1.1.5"], "1.2.1"),
-            ((1, 2, 1), ["v1.2.0"], "1.2.2"),
-            ((1, 2, 0), ["1.2.1"], "1.2.2"),
-            ((1, 3, 7), ["v1.2.8"], "1.3.8"),
-            ((1, 1, 2), ["fork-v2.0.3"], "2.0.4"),
+            ((1, 0, 24), ["v1.0.25", "unrelated"], "1.3.0"),
+            ((1, 2, 0), ["v1.2.0"], "1.3.0"),
+            ((1, 2, 5), [], "1.3.0"),
+            ((1, 2, 5), ["v1.3.0"], "1.3.1"),
+            ((1, 3, 0), ["v1.2.5"], "1.3.1"),
+            ((1, 3, 1), ["v1.3.0"], "1.3.2"),
+            ((1, 3, 0), ["1.3.1"], "1.3.2"),
+            ((1, 4, 7), ["v1.3.8"], "1.4.8"),
+            ((1, 2, 0), ["fork-v2.0.3"], "2.0.4"),
         ]
         for current, tags, expected in cases:
             with self.subTest(current=current, tags=tags), patch.object(set_version, "current", return_value=current):

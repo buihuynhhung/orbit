@@ -673,4 +673,78 @@ pub(crate) mod recoverable {
             assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
         }
     }
+
+    #[test]
+    fn ms06_upgrade_from_1_2_preserves_settings_and_never_persists_chat_overrides_or_transfers() {
+        use orbit_core::chat_route::{ChatSelection, ConversationState};
+        use orbit_core::privacy::PreviewMode;
+        use orbit_core::settings::ProviderId;
+
+        let tmp = Temp::new();
+        let settings_path = tmp.0.dir.join("settings.json");
+        let v12_settings = json!({
+            "provider": "ollama",
+            "model": "qwen3.5:4b",
+            "customUrl": "http://127.0.0.1:18080/v1",
+            "shareContext": true,
+            "requestPreview": "remote",
+            "excludedApps": ["keepassxc"],
+            "builtinOverrides": {
+                "fix": { "provider": "custom", "model": "mock/fixer" }
+            },
+            "contextProfiles": {
+                "enabled": true,
+                "profiles": [
+                    { "id": "p1", "name": "Coding", "applications": ["code"], "actionIds": ["explain", "fix"] }
+                ]
+            }
+        });
+        fs::write(&settings_path, v12_settings.to_string()).unwrap();
+        tmp.0.approve_destination("127.0.0.1:18080");
+
+        let reopened = Store {
+            dir: tmp.0.dir.clone(),
+            orbit_dir: None,
+        };
+        let cfg = reopened.load_settings();
+        assert_eq!(cfg.provider, ProviderId::Ollama);
+        assert_eq!(cfg.model, "qwen3.5:4b");
+        assert_eq!(cfg.custom_url, "http://127.0.0.1:18080/v1");
+        assert_eq!(cfg.request_preview, PreviewMode::Remote);
+        assert!(cfg.excludes("keepassxc"));
+        assert!(cfg.context_profiles.enabled);
+        assert_eq!(
+            orbit_core::settings::action_route(&cfg, "fix"),
+            (ProviderId::Custom, "mock/fixer".into())
+        );
+        assert!(reopened.destination_approved("127.0.0.1:18080"));
+
+        // Perform an in-memory Chat model override and transfer selection.
+        let mut session = ConversationState::new();
+        session
+            .select(&cfg, ProviderId::Custom, "CHAT_OVERRIDE_MARKER")
+            .unwrap();
+        assert!(matches!(
+            session.selection(),
+            ChatSelection::Explicit {
+                provider: ProviderId::Custom,
+                ..
+            }
+        ));
+
+        // Simulate restart: settings, approvals and disk files contain no chat markers or overrides.
+        let restarted_session = ConversationState::new();
+        assert_eq!(
+            restarted_session.selection(),
+            &ChatSelection::FollowSettings
+        );
+        assert!(!restarted_session.transfer_approved());
+        for entry in fs::read_dir(&tmp.0.dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file() {
+                let text = fs::read_to_string(&path).unwrap();
+                assert!(!text.contains("CHAT_OVERRIDE_MARKER"));
+            }
+        }
+    }
 }
