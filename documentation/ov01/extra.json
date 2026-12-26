@@ -1,0 +1,152 @@
+[
+  {
+    "key": "extra-0-0",
+    "row": [
+      "vi:\u0110\u1eb7t l\u1ecbch h\u1ecdp tr\u00ean",
+      "en:Microsoft Teams",
+      "vi:v\u00e0o s\u00e1ng mai."
+    ],
+    "sha256": "e8c464b325c33be2e607d734c93f724c102a0c550a5e0cce6d9a245f0ce43f0a"
+  },
+  {
+    "key": "extra-0-1",
+    "row": [
+      "en:Save as",
+      "vi:b\u1ea3n nh\u00e1p r\u1ed3i \u0111\u00f3ng",
+      "en:Excel"
+    ],
+    "sha256": "fae8181c79f75bdf2719e540cd1f94f721a2750d255e9c67b3eb4cc1a930cdb4"
+  },
+  {
+    "key": "extra-0-2",
+    "row": [
+      "vi:Chuy\u1ec3n sang nh\u00e1nh",
+      "en:main",
+      "vi:v\u00e0 ki\u1ec3m tra",
+      "en:build logs"
+    ],
+    "sha256": "ca08f440b86ad7a56933e72adca5faa35d9fd3ea12b1e000846a80c09e1dfb8f"
+  },
+  {
+    "key": "extra-0-3",
+    "row": [
+      "en:Download the PDF",
+      "vi:v\u00e0 g\u1eedi qua",
+      "en:Slack",
+      "vi:cho c\u1ea3 nh\u00f3m."
+    ],
+    "sha256": "44563ce2b700b6ae4e510b048d90b28fa64905a397925f977ab4232e4864636c"
+  },
+  {
+    "key": "extra-0-4",
+    "row": [
+      "vi:T\u00ecm",
+      "en:Bluetooth"
+    ],
+    "sha256": "e0e0162ece6e4330657b6ac4b758adb34763f975a5ef59b0983f9e8e084e959d"
+  },
+  {
+    "key": "extra-0-5",
+    "row": [
+      "en:Stop",
+      "vi:ngay."
+    ],
+    "sha256": "464d553c9b2a9b8b9bba994e35e0d336ef7360ab5657c033a8732f6c04daae62"
+  },
+  {
+    "key": "extra-0-6",
+    "row": [
+      "vi:Khi cu\u1ed9c h\u1ecdp k\u1ebft th\u00fac h\u00e3y t\u1ed5ng h\u1ee3p c\u00e1c \u00fd ki\u1ebfn trong",
+      "en:Google Docs",
+      "vi:r\u1ed3i t\u1ea1o",
+      "en:checklist",
+      "vi:cho tu\u1ea7n sau."
+    ],
+    "sha256": "52484300d2160449ede04a897a40ecf74ae3c3d92b5768c55836aa11a34eebd1"
+  },
+  {
+    "key": "extra-0-7",
+    "row": [
+      "en:Run the test suite",
+      "vi:n\u1ebfu c\u00f3 l\u1ed7i th\u00ec m\u1edf",
+      "en:terminal",
+      "vi:v\u00e0 ki\u1ec3m tra l\u1ea1i c\u1ea5u h\u00ecnh."
+    ],
+    "sha256": "6ea200adf38f9d1fef1779526e3c37d870c14b6d09c593393a0008f342c2fa1e"
+  },
+  {
+    "key": "extra-1-0",
+    "row": [
+      "vi:\u0110\u1eb7t l\u1ecbch h\u1ecdp tr\u00ean",
+      "en:Microsoft Teams",
+      "vi:v\u00e0o s\u00e1ng mai."
+    ],
+    "sha256": "398f3c1bca90ec1027705d8ad31d37b087918f575349ee5326516cb9e6bee6b4"
+  },
+  {
+    "key": "extra-1-1",
+    "row": [
+      "en:Save as",
+      "vi:b\u1ea3n nh\u00e1p r\u1ed3i \u0111\u00f3ng",
+      "en:Excel"
+    ],
+    "sha256": "49236db46d3aba8dcb1de1ae026b0d7e17aa89de86b371c2b2a1896a162a1fa1"
+  },
+  {
+    "key": "extra-1-2",
+    "row": [
+      "vi:Chuy\u1ec3n sang nh\u00e1nh",
+      "en:main",
+      "vi:v\u00e0 ki\u1ec3m tra",
+      "en:build logs"
+    ],
+    "sha256": "4dbac858f14ff51e0c0137e6e00abc2150c80aed323ca7b7b40d33d06ad64eb5"
+  },
+  {
+    "key": "extra-1-3",
+    "row": [
+      "en:Download the PDF",
+      "vi:v\u00e0 g\u1eedi qua",
+      "en:Slack",
+      "vi:cho c\u1ea3 nh\u00f3m."
+    ],
+    "sha256": "40087a951e6f2ae2a6d2daacba1a3d9baa0d388f0bcc220512d42662a6f82d8b"
+  },
+  {
+    "key": "extra-1-4",
+    "row": [
+      "vi:T\u00ecm",
+      "en:Bluetooth"
+    ],
+    "sha256": "1f0096de8654e5d238618c79ec46f83d00487376d6d2d43a1bce905caf3717ee"
+  },
+  {
+    "key": "extra-1-5",
+    "row": [
+      "en:Stop",
+      "vi:ngay."
+    ],
+    "sha256": "afdc6280c83cf983520802f672d38754123bf6d54cba79163a5419876046ed30"
+  },
+  {
+    "key": "extra-1-6",
+    "row": [
+      "vi:Khi cu\u1ed9c h\u1ecdp k\u1ebft th\u00fac h\u00e3y t\u1ed5ng h\u1ee3p c\u00e1c \u00fd ki\u1ebfn trong",
+      "en:Google Docs",
+      "vi:r\u1ed3i t\u1ea1o",
+      "en:checklist",
+      "vi:cho tu\u1ea7n sau."
+    ],
+    "sha256": "9a37e6368f69baa0d9a49d86827299d151159d39f6230d2e4d5884c59d097d41"
+  },
+  {
+    "key": "extra-1-7",
+    "row": [
+      "en:Run the test suite",
+      "vi:n\u1ebfu c\u00f3 l\u1ed7i th\u00ec m\u1edf",
+      "en:terminal",
+      "vi:v\u00e0 ki\u1ec3m tra l\u1ea1i c\u1ea5u h\u00ecnh."
+    ],
+    "sha256": "8674744ea768b15ee64fc8721164b4a5f5094b4d6843081732a4b7e1bb6e193e"
+  }
+]

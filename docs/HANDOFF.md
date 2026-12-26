@@ -1,6 +1,6 @@
 # Orbit Companion engineering handoff after 1.4.1
 
-[Orbit Companion 1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) is the released baseline for further work. [Project status](PROJECT_STATUS.md) records the hosted builds, downloaded package checks and remaining desktop coverage. [Offline Voice](ROADMAP.md#15-local-speech-recognition-and-selectable-playback-voices) is still in planning.
+[Orbit Companion 1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) is the released baseline for further work. [Project status](PROJECT_STATUS.md) records the hosted builds, downloaded package checks and remaining desktop coverage. [Offline Voice](ROADMAP.md#15-local-speech-recognition-and-selectable-playback-voices) remains in planning. [OV-01](OV-01.md) is paused with sherpa-onnx Whisper Small INT8-30 and Silero VAD as the preferred candidate. Production selection remains open.
 
 ## 1.4.1 patch handoff
 

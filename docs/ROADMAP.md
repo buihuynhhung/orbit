@@ -429,7 +429,7 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 ### 15. Local speech recognition and selectable playback voices
 
-**Planning only.** OV-01 through OV-07 have not started.
+**OV-01 paused.** The preferred candidate is sherpa-onnx Whisper Small INT8-30 with Silero VAD. No production engine selected. See [results and limitations](OV-01.md) for the outstanding accuracy, packaging and platform checks. OV-02 through OV-07 remain proposals.
 
 **Scope.** Add a local speech-to-text option alongside [Gemini transcription](../src/crates/orbit-providers/src/stt.rs). Evaluate `whisper.cpp` and `sherpa-onnx` with Vietnamese, English and mixed Vietnamese–English sentences before choosing an engine. Support CPU inference first and evaluate optional GPU acceleration. Let users download, select and remove speech models. Expose offline playback through the existing [speech coordinator](../src/crates/orbit-app/src/speech.rs) and [Linux system speech](../src/crates/orbit-app/src/tts.rs). Add optional ElevenLabs, Fish Audio and VieNeu cloud voices in 1.5.0. Show recognition, Chat and playback destinations separately.
 
