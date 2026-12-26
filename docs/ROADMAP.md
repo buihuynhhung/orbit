@@ -303,9 +303,9 @@ Deliver PC-01 through PC-06 in order. Start each task with focused tests and rec
 
 **Acceptance**
 
-- [ ] Switch between two configured mock endpoints without opening Settings. Each receives only the turns addressed to it. New chats use the global default and action overrides remain unchanged.
-- [ ] During streaming, prevent a switch from redirecting the active turn or mixing replies. Stop still cancels that turn. A missing key or unavailable model leaves the draft intact and causes no silent fallback.
-- [ ] Warn before switching from local to remote. On a destination change, start with empty context by default. Transferring earlier messages or attachments requires explicit approval after preview. Cancelling keeps the original destination and conversation.
+- [x] Switch between two configured mock endpoints without opening Settings. Each receives only the turns addressed to it. New chats use the global default and action overrides remain unchanged.
+- [x] During streaming, prevent a switch from redirecting the active turn or mixing replies. Stop still cancels that turn. A missing key or unavailable model leaves the draft intact and causes no silent fallback.
+- [x] Warn before switching from local to remote. On a destination change, start with empty context by default. Transferring earlier messages or attachments requires explicit approval after preview. Cancelling keeps the original destination and conversation.
 
 #### Proposed implementation sequence
 
@@ -336,10 +336,10 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 **Acceptance**
 
-- [ ] Test every transition without a desktop. Compare provider and endpoint identity separately from model ID. Cover scheme, host, port and Custom base path changes, including two paths on one approved host.
-- [ ] Verify that selecting a model writes no settings, history, approvals or credentials. Global defaults, action overrides, Smart Context Profiles, Companion, voice and computer control retain their existing routes.
-- [ ] Test [Continue in chat](../src/crates/orbit-app/src/companion_win.rs) with matching and different origins. Preserve the imported origin and apply the same transfer rules. Never inherit an unrelated Chat override.
-- [ ] Reject malformed selections and unavailable destinations. A change to Settings cannot silently redirect a draft or reassign earlier messages.
+- [x] Test every transition without a desktop. Compare provider and endpoint identity separately from model ID. Cover scheme, host, port and Custom base path changes, including two paths on one approved host.
+- [x] Verify that selecting a model writes no settings, history, approvals or credentials. Global defaults, action overrides, Smart Context Profiles, Companion, voice and computer control retain their existing routes.
+- [x] Test [Continue in chat](../src/crates/orbit-app/src/companion_win.rs) with matching and different origins. Preserve the imported origin and apply the same transfer rules. Never inherit an unrelated Chat override.
+- [x] Reject malformed selections and unavailable destinations. A change to Settings cannot silently redirect a draft or reassign earlier messages.
 
 #### MS-02 — Configured providers and model availability
 
@@ -347,10 +347,10 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 **Acceptance**
 
-- [ ] Cover Gemini, Anthropic and OpenAI with and without keys, Ollama with installed models or an unavailable server, and Custom with a validated base URL and optional key. Never reuse another provider's model name as a default.
-- [ ] Opening the selector uses local configuration only. Offer validated manual model IDs where listing is unavailable. Only an explicit refresh may query a configured model endpoint. Send no messages, files or app context and never start a download.
-- [ ] Simulate empty lists, timeouts, malformed responses and out-of-order refreshes. Discard results for a previous provider or URL. Keep the active selection and draft intact and offer a retry or Settings link.
-- [ ] Reject forged identifiers, arbitrary endpoint URLs and invalid model names in Rust. Expose no secrets, authorization headers or private URL paths in IPC, labels, errors or diagnostics.
+- [x] Cover Gemini, Anthropic and OpenAI with and without keys, Ollama with installed models or an unavailable server, and Custom with a validated base URL and optional key. Never reuse another provider's model name as a default.
+- [x] Opening the selector uses local configuration only. Offer validated manual model IDs where listing is unavailable. Only an explicit refresh may query a configured model endpoint. Send no messages, files or app context and never start a download.
+- [x] Simulate empty lists, timeouts, malformed responses and out-of-order refreshes. Discard results for a previous provider or URL. Keep the active selection and draft intact and offer a retry or Settings link.
+- [x] Reject forged identifiers, arbitrary endpoint URLs and invalid model names in Rust. Expose no secrets, authorization headers or private URL paths in IPC, labels, errors or diagnostics.
 
 #### MS-03 — Chat selector and destination feedback
 
@@ -358,9 +358,9 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 **Acceptance**
 
-- [ ] Select two configured models without opening Settings. Distinguish a conversation override from the global default and provide a way to return to that default. Header, privacy notice and request preview agree.
-- [ ] Opening, browsing, cancelling or pressing Esc in the picker sends no chat request. Restore input focus and preserve draft text, attachments, scroll position and selection. Esc closes the picker before the chat window.
-- [ ] Disable switching during dictation, pending review and streaming. Keep Stop available for the active operation. Explain missing credentials and unavailable models without replacing the user's choice.
+- [x] Select two configured models without opening Settings. Distinguish a conversation override from the global default and provide a way to return to that default. Header, privacy notice and request preview agree.
+- [x] Opening, browsing, cancelling or pressing Esc in the picker sends no chat request. Restore input focus and preserve draft text, attachments, scroll position and selection. Esc closes the picker before the chat window.
+- [x] Disable switching during dictation, pending review and streaming. Keep Stop available for the active operation. Explain missing credentials and unavailable models without replacing the user's choice.
 - [ ] Extend [Chat UI tests](../tests/chat-privacy.cjs) for keyboard navigation, stale responses, New chat and reopen. Check long model names, narrow windows, light and dark themes, [translations](../data/i18n/) and RTL layouts.
 
 #### MS-04 — Turn dispatch, cancellation and recovery
@@ -369,10 +369,10 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 **Acceptance**
 
-- [ ] Use two loopback servers with distinct model IDs. Compare the header and preview with the actual endpoint, model and body for streamed and non-streamed requests. Check a same-destination model switch and a new chat using global defaults.
-- [ ] Delay review, the first token and completion. Attempt to switch through both UI and IPC. Stop cancels only the active turn. Late events after Stop or New cannot append text, change the selector or send another request.
-- [ ] Change the endpoint, remove a key or revoke an approval before dispatch. Invalidate stale confirmation and require a fresh decision. An unavailable explicit selection never falls back to a global model or another provider.
-- [ ] Simulate authentication failure, missing model, unsupported attachment, timeout and interrupted streaming. Preserve recoverable input and avoid duplicate turns. Existing automatic retries stay on the same route with the same approved content. An explicit retry rechecks availability and permissions.
+- [x] Use two loopback servers with distinct model IDs. Compare the header and preview with the actual endpoint, model and body for streamed and non-streamed requests. Check a same-destination model switch and a new chat using global defaults.
+- [x] Delay review, the first token and completion. Attempt to switch through both UI and IPC. Stop cancels only the active turn. Late events after Stop or New cannot append text, change the selector or send another request.
+- [x] Change the endpoint, remove a key or revoke an approval before dispatch. Invalidate stale confirmation and require a fresh decision. An unavailable explicit selection never falls back to a global model or another provider.
+- [x] Simulate authentication failure, missing model, unsupported attachment, timeout and interrupted streaming. Preserve recoverable input and avoid duplicate turns. Existing automatic retries stay on the same route with the same approved content. An explicit retry rechecks availability and permissions.
 
 #### MS-05 — Destination changes and reviewed transfers
 
@@ -380,11 +380,11 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 **Acceptance**
 
-- [ ] Test local-to-remote, remote-to-local, remote-to-remote and same-host path changes in all three preview modes. Switching alone contacts no chat endpoint. Cancel restores the old destination, transcript, draft and attachments.
-- [ ] Default to empty context at the new destination. Keep unsent text editable and hold existing attachments back for explicit inclusion. Verify that old turns, filenames, file bytes, screenshots, accessibility text and cached app or title metadata are absent from the default payload.
-- [ ] Require explicit selection and preview of prior messages and attachments before transfer, even in Standard mode or for an approved host. Apply [chat limits and history reduction](../src/crates/orbit-core/src/chat.rs) before confirmation. Show exactly what will travel, including any filename notes. Block unsupported content until the user removes it or changes the model.
-- [ ] Compare approved and received payloads using unique synthetic markers. Reject injected content, stale or replayed approvals and double Send. Changes to the model, destination, included data or permissions invalidate the pending review. Never grant permanent transfer permission.
-- [ ] Exercise A → B → A with and without an approved transfer. Keep each destination's eligible history separate. Returning to A must not silently include B's replies. Test [Companion handoff](../src/crates/orbit-app/src/companion_win.rs), cancellation and retries against the same rules.
+- [x] Test local-to-remote, remote-to-local, remote-to-remote and same-host path changes in all three preview modes. Switching alone contacts no chat endpoint. Cancel restores the old destination, transcript, draft and attachments.
+- [x] Default to empty context at the new destination. Keep unsent text editable and hold existing attachments back for explicit inclusion. Verify that old turns, filenames, file bytes, screenshots, accessibility text and cached app or title metadata are absent from the default payload.
+- [x] Require explicit selection and preview of prior messages and attachments before transfer, even in Standard mode or for an approved host. Apply [chat limits and history reduction](../src/crates/orbit-core/src/chat.rs) before confirmation. Show exactly what will travel, including any filename notes. Block unsupported content until the user removes it or changes the model.
+- [x] Compare approved and received payloads using unique synthetic markers. Reject injected content, stale or replayed approvals and double Send. Changes to the model, destination, included data or permissions invalidate the pending review. Never grant permanent transfer permission.
+- [x] Exercise A → B → A with and without an approved transfer. Keep each destination's eligible history separate. Returning to A must not silently include B's replies. Test [Companion handoff](../src/crates/orbit-app/src/companion_win.rs), cancellation and retries against the same rules.
 
 #### MS-06 — Privacy audit, regression and release validation
 
@@ -392,10 +392,10 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 **Acceptance**
 
-- [ ] Check fresh installation and upgrade from 1.2.x. Preserve provider settings, keys, per-action routes, profiles, exclusions, approvals and preview preferences. After restart, verify that chat text, transfers and model overrides have not been persisted.
+- [x] Check fresh installation and upgrade from 1.2.x. Preserve provider settings, keys, per-action routes, profiles, exclusions, approvals and preview preferences. After restart, verify that chat text, transfers and model overrides have not been persisted.
 - [ ] On Windows 10/11, Linux X11 and GNOME Wayland, verify selection, streaming, Stop, New, reopen, transfer, cancellation and failure recovery. Recheck dictation, screen sharing, Companion, action routing and clipboard behavior. Record platform gaps and resolve release-blocking P0/P1 defects.
-- [ ] Inspect mock requests, logs, settings, action history and temporary files for unintended synthetic markers or credentials. Include evidence for both the default empty-context path and explicit transfer.
-- [ ] Run [formatting, Clippy, Rust, JavaScript and release checks](DEVELOPMENT.md#verification). Add failing [version tests](../tests/test_release_workflow.py) before changing the [automatic release floor](../scripts/set_version.py). Expect 1.3.0 from 1.2.0 or 1.2.5, then 1.3.1 and 1.3.2 on subsequent patches. Preserve higher tags or manifest versions and explicit manual bumps.
+- [x] Inspect mock requests, logs, settings, action history and temporary files for unintended synthetic markers or credentials. Include evidence for both the default empty-context path and explicit transfer.
+- [x] Run [formatting, Clippy, Rust, JavaScript and release checks](DEVELOPMENT.md#verification). Add failing [version tests](../tests/test_release_workflow.py) before changing the [automatic release floor](../scripts/set_version.py). Expect 1.3.0 from 1.2.0 or 1.2.5, then 1.3.1 and 1.3.2 on subsequent patches. Preserve higher tags or manifest versions and explicit manual bumps.
 - [ ] Rehearse the exact release PR commit with [`dry_run=true` and `bump=auto`](../.github/workflows/release.yml). Require version 1.3.0, successful Windows and Linux x64/ARM64 builds, all 12 downloads verified against checksums and a skipped publish job. Confirm no tag or release was created.
 
 **Deferred beyond this feature.** Keep saved conversations and Temporary Chat in 1.4.0. Leave voice, control-model selection and MCP to their planned milestones. Defer multiple saved Custom endpoints, automatic provider fallback and side-by-side model comparisons.
@@ -408,10 +408,10 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 **Acceptance**
 
-- [ ] Fresh and upgraded profiles keep persistence off. Enabling it does not save earlier conversations retroactively. Temporary chats leave no messages, titles or search entries after restart, even with history enabled.
-- [ ] Save two synthetic conversations, rename and pin one, restart, search and resume it. Opening a saved chat sends nothing. Continuing with a different destination follows the consent rules in #13.
-- [ ] Delete one conversation and then clear all. Verify both the list and search results after restart. Turning storage off stops new writes and explains what happens to existing records.
-- [ ] Inspect stored fixtures for excluded data. Do not persist raw attachments, screenshots, microphone recordings or API credentials. A failed write preserves previously saved conversations and shows a recoverable error.
+- [x] Fresh and upgraded profiles keep persistence off. Enabling it does not save earlier conversations retroactively. Temporary chats leave no messages, titles or search entries after restart, even with history enabled.
+- [x] Save two synthetic conversations, rename and pin one, restart, search and resume it. Opening a saved chat sends nothing. Continuing with a different destination follows the consent rules in #13.
+- [x] Delete one conversation and then clear all. Verify both the list and search results after restart. Turning storage off stops new writes and explains what happens to existing records.
+- [x] Inspect stored fixtures for excluded data. Do not persist raw attachments, screenshots, microphone recordings or API credentials. A failed write preserves previously saved conversations and shows a recoverable error.
 
 ## 1.5.0 · Offline Voice
 
