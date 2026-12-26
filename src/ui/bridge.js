@@ -91,6 +91,7 @@
     clearHistory: () => call("settings-history-clear"),
     listHistory: () => call("settings-history-list"),
     deleteHistory: (at) => call("settings-history-delete", at),
+    clearChatHistory: () => call("settings-chat-history-clear"),
     showTutorial: () => send("tutorial-show"),
     onTutorial: on("tutorial-start"),
     onTutorialNext: on("tutorial-next"),
@@ -102,6 +103,15 @@
     chatSelect: (providerId, model) => call("chat-select", providerId, model),
     chatSelectDefault: () => call("chat-select-default"),
     chatNew: () => send("chat-new"),
+    chatTemp: () => send("chat-temp"),
+    chatHistoryList: (query = "") => call("chat-history-list", query),
+    chatHistoryOpen: (id) => call("chat-history-open", id),
+    chatHistoryRename: (id, title) => call("chat-history-rename", id, title),
+    chatHistoryPin: (id, pinned) => call("chat-history-pin", id, pinned),
+    chatHistoryDelete: (id) => call("chat-history-delete", id),
+    chatHistoryClear: () => call("chat-history-clear"),
+    onChatHistoryUpdated: on("chat-history-updated"),
+    onChatHistoryError: on("chat-history-error"),
     onChatReview: on("chat-review"),
     chatSend: (id, messages, shown, review = false, transferMode = null) =>
       transferMode

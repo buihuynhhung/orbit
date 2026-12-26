@@ -1,6 +1,11 @@
 //! Settings and key files. Orbit-RS writes to `%APPDATA%\orbit-rs`; until sign-off it reads Orbit's `%APPDATA%\orbit` as a fallback.
 //! A portable copy keeps everything in `data` next to the executable and reads neither of those folders.
 use crate::sys::secrets::Secrets;
+use orbit_core::chat_history::{
+    delete_conversation, parse_document, prune_conversations, rename_conversation, set_pinned,
+    upsert_conversation, ChatHistoryDocument, SavedConversation, CHAT_HISTORY_MAX_CONVERSATIONS,
+    CHAT_HISTORY_SCHEMA_VERSION,
+};
 use orbit_core::history::{
     delete_entry, parse_history, prune_old, push_entry, HistoryEntry, HISTORY_DAYS, MAX_ENTRIES,
 };
@@ -69,9 +74,20 @@ impl Store {
     }
 
     fn replace_json(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        self.replace_json_with_mode(name, bytes, false)
+    }
+
+    fn replace_json_with_mode(&self, name: &str, bytes: &[u8], private: bool) -> io::Result<()> {
         std::fs::create_dir_all(&self.dir)?;
         let (stage, mut file) = self.stage_json(name)?;
         let result = (|| {
+            #[cfg(unix)]
+            if private {
+                use std::os::unix::fs::PermissionsExt;
+                file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            }
+            #[cfg(not(unix))]
+            let _ = private;
             file.write_all(bytes)?;
             file.sync_all()?;
             drop(file);
@@ -160,6 +176,143 @@ impl Store {
 
     pub fn history_clear(&self) {
         let _ = std::fs::remove_file(self.history_file());
+    }
+
+    // ---- conversation history: opt-in, atomic JSON, strictly separate from action history ----
+
+    fn chat_history_file(&self) -> PathBuf {
+        self.dir.join("chat-history.json")
+    }
+
+    fn now_ms() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
+
+    pub fn chat_history_load(&self) -> io::Result<ChatHistoryDocument> {
+        let bytes = match std::fs::read(self.chat_history_file()) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Ok(ChatHistoryDocument::default())
+            }
+            other => other?,
+        };
+        let raw = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+        let value: Value = serde_json::from_slice(raw).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Chat history file is unreadable.",
+            )
+        })?;
+        parse_document(&value).map_err(|msg| io::Error::new(io::ErrorKind::InvalidData, msg))
+    }
+
+    pub fn chat_history_save(&self, doc: &ChatHistoryDocument) -> io::Result<()> {
+        if doc.conversations.is_empty() {
+            return self.chat_history_clear();
+        }
+        let bytes = serde_json::to_vec(doc)?;
+        self.replace_json_with_mode("chat-history", &bytes, true)
+    }
+
+    pub fn chat_history_list(&self, retention_days: u16) -> io::Result<Vec<SavedConversation>> {
+        let mut doc = self.chat_history_load()?;
+        if let Some(kept) = prune_conversations(&doc.conversations, Self::now_ms(), retention_days)
+        {
+            doc.conversations = kept;
+            self.chat_history_save(&doc)?;
+        }
+        Ok(doc.conversations)
+    }
+
+    pub fn chat_history_get(
+        &self,
+        id: &str,
+        retention_days: u16,
+    ) -> io::Result<Option<SavedConversation>> {
+        Ok(self
+            .chat_history_list(retention_days)?
+            .into_iter()
+            .find(|c| c.id == id))
+    }
+
+    pub fn chat_history_upsert(
+        &self,
+        conv: SavedConversation,
+        retention_days: u16,
+    ) -> io::Result<SavedConversation> {
+        let mut doc = self.chat_history_load()?;
+        if let Some(kept) = prune_conversations(&doc.conversations, Self::now_ms(), retention_days)
+        {
+            doc.conversations = kept;
+        }
+        let target_id = conv.id.clone();
+        doc.version = CHAT_HISTORY_SCHEMA_VERSION;
+        doc.conversations =
+            upsert_conversation(&doc.conversations, conv, CHAT_HISTORY_MAX_CONVERSATIONS);
+        self.chat_history_save(&doc)?;
+        Ok(doc
+            .conversations
+            .into_iter()
+            .find(|c| c.id == target_id)
+            .expect("upserted conversation present"))
+    }
+
+    pub fn chat_history_rename(
+        &self,
+        id: &str,
+        title: &str,
+        retention_days: u16,
+    ) -> io::Result<Vec<SavedConversation>> {
+        let mut doc = self.chat_history_load()?;
+        if let Some(kept) = prune_conversations(&doc.conversations, Self::now_ms(), retention_days)
+        {
+            doc.conversations = kept;
+        }
+        doc.conversations = rename_conversation(&doc.conversations, id, title)
+            .map_err(|msg| io::Error::new(io::ErrorKind::InvalidInput, msg))?;
+        self.chat_history_save(&doc)?;
+        Ok(doc.conversations)
+    }
+
+    pub fn chat_history_set_pinned(
+        &self,
+        id: &str,
+        pinned: bool,
+        retention_days: u16,
+    ) -> io::Result<Vec<SavedConversation>> {
+        let mut doc = self.chat_history_load()?;
+        if let Some(kept) = prune_conversations(&doc.conversations, Self::now_ms(), retention_days)
+        {
+            doc.conversations = kept;
+        }
+        doc.conversations = set_pinned(&doc.conversations, id, pinned)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Conversation not found."))?;
+        self.chat_history_save(&doc)?;
+        Ok(doc.conversations)
+    }
+
+    pub fn chat_history_delete(&self, id: &str, retention_days: u16) -> io::Result<bool> {
+        let mut doc = self.chat_history_load()?;
+        if let Some(kept) = prune_conversations(&doc.conversations, Self::now_ms(), retention_days)
+        {
+            doc.conversations = kept;
+        }
+        let Some(next) = delete_conversation(&doc.conversations, id) else {
+            return Ok(false);
+        };
+        doc.conversations = next;
+        self.chat_history_save(&doc)?;
+        Ok(true)
+    }
+
+    pub fn chat_history_clear(&self) -> io::Result<()> {
+        match std::fs::remove_file(self.chat_history_file()) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 
     // ---- markers: first-run and tutorial. Orbit's own markers count too, so the tour does not replay after migration ----
@@ -746,5 +899,260 @@ pub(crate) mod recoverable {
                 assert!(!text.contains("CHAT_OVERRIDE_MARKER"));
             }
         }
+    }
+
+    #[test]
+    fn ch02_chat_history_round_trip_isolation_and_fail_closed() {
+        use orbit_core::chat::Role;
+        use orbit_core::chat_history::{
+            search_conversations, SavedConversation, SavedMessage, SavedOrigin,
+        };
+        use orbit_core::chat_route::{ChatRoute, EndpointKey};
+        use orbit_core::settings::ProviderId;
+
+        let tmp = Temp::new();
+        let store = &tmp.0;
+        let cfg = Settings {
+            provider: ProviderId::Ollama,
+            model: "qwen3.5:4b".into(),
+            ..Default::default()
+        };
+        let ep = EndpointKey::from_settings(&cfg, ProviderId::Ollama).unwrap();
+        let origin = SavedOrigin::from_route(&ChatRoute {
+            endpoint: ep,
+            model: "qwen3.5:4b".into(),
+            is_override: false,
+        });
+        let now = Store::now_ms();
+        let mk = |id: &str, title: &str, text: &str| SavedConversation {
+            id: id.into(),
+            title: title.into(),
+            created_at: now,
+            updated_at: now,
+            pinned: false,
+            origin: origin.clone(),
+            messages: vec![
+                SavedMessage {
+                    role: Role::User,
+                    content: text.into(),
+                    attachment_names: vec![],
+                },
+                SavedMessage {
+                    role: Role::Assistant,
+                    content: format!("ans:{text}"),
+                    attachment_names: vec![],
+                },
+            ],
+        };
+
+        // Action history stays strictly separate from chat history.
+        store.history_add(HistoryEntry {
+            at: now,
+            action: "fix".into(),
+            provider: "ollama".into(),
+            input: "action input".into(),
+            output: "action output".into(),
+        });
+
+        store
+            .chat_history_upsert(mk("c1", "", "First synthetic chat"), 30)
+            .unwrap();
+        store
+            .chat_history_upsert(mk("c2", "", "Second synthetic chat"), 30)
+            .unwrap();
+        store.chat_history_rename("c1", "Pinned topic", 30).unwrap();
+        store.chat_history_set_pinned("c1", true, 30).unwrap();
+
+        // Simulate restart.
+        let restarted = Store {
+            dir: store.dir.clone(),
+            orbit_dir: None,
+        };
+        let list = restarted.chat_history_list(30).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, "c1");
+        assert!(list[0].pinned);
+        assert_eq!(list[0].title, "Pinned topic");
+        assert_eq!(
+            restarted.chat_history_get("c1", 30).unwrap().unwrap().title,
+            "Pinned topic"
+        );
+        assert_eq!(search_conversations(&list, "synthetic").len(), 2);
+
+        // Clearing action history does not touch chat history.
+        restarted.history_clear();
+        assert_eq!(restarted.chat_history_list(30).unwrap().len(), 2);
+
+        // Delete one, then clear all removes the file cleanly.
+        assert!(restarted.chat_history_delete("c1", 30).unwrap());
+        assert_eq!(restarted.chat_history_list(30).unwrap().len(), 1);
+        restarted.chat_history_clear().unwrap();
+        assert!(!restarted.dir.join("chat-history.json").exists());
+        assert!(restarted.chat_history_list(30).unwrap().is_empty());
+
+        // Corrupt file fails closed and is never overwritten.
+        let path = restarted.dir.join("chat-history.json");
+        fs::write(&path, "{broken").unwrap();
+        assert!(restarted.chat_history_list(30).is_err());
+        assert!(restarted
+            .chat_history_upsert(mk("c3", "x", "y"), 30)
+            .is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{broken");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ch02_denied_chat_history_write_keeps_previous_records_and_cleans_stage() {
+        use orbit_core::chat::Role;
+        use orbit_core::chat_history::{SavedConversation, SavedMessage, SavedOrigin};
+        use orbit_core::chat_route::{ChatRoute, EndpointKey};
+        use orbit_core::settings::ProviderId;
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let tmp = Temp::new();
+        let cfg = Settings::default();
+        let ep = EndpointKey::from_settings(&cfg, ProviderId::Ollama).unwrap();
+        let origin = SavedOrigin::from_route(&ChatRoute {
+            endpoint: ep,
+            model: "qwen3.5:4b".into(),
+            is_override: false,
+        });
+        let now = Store::now_ms();
+        let mk = |id: &str, body: &str| SavedConversation {
+            id: id.into(),
+            title: body.into(),
+            created_at: now,
+            updated_at: now,
+            pinned: false,
+            origin: origin.clone(),
+            messages: vec![
+                SavedMessage {
+                    role: Role::User,
+                    content: body.into(),
+                    attachment_names: vec![],
+                },
+                SavedMessage {
+                    role: Role::Assistant,
+                    content: "ok".into(),
+                    attachment_names: vec![],
+                },
+            ],
+        };
+        tmp.0.chat_history_upsert(mk("c1", "before"), 30).unwrap();
+        let path = tmp.0.dir.join("chat-history.json");
+        let before = fs::read(&path).unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        assert!(tmp.0.chat_history_upsert(mk("c2", "blocked"), 30).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(fs::read_dir(&tmp.0.dir).unwrap().count(), 1);
+        drop(lock);
+        tmp.0.chat_history_upsert(mk("c2", "after"), 30).unwrap();
+        assert_eq!(tmp.0.chat_history_list(30).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn ch05_upgrade_from_1_3_keeps_history_off_and_strips_sensitive_data_from_disk() {
+        use orbit_core::chat::{Attachment, AttachmentKind, ChatMessage, Role};
+        use orbit_core::chat_history::{
+            derive_title, sanitize_messages, SavedConversation, SavedOrigin,
+        };
+        use orbit_core::chat_route::{ChatRoute, EndpointKey};
+        use orbit_core::settings::ProviderId;
+
+        const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+        let tmp = Temp::new();
+        let store = &tmp.0;
+        let v13_settings = json!({
+            "provider": "custom",
+            "model": "mock/v13",
+            "customUrl": "http://127.0.0.1:18080/secret-path-999/v1",
+            "history": true
+        });
+        fs::write(store.dir.join("settings.json"), v13_settings.to_string()).unwrap();
+
+        // Upgraded profile keeps conversation history off by default.
+        let cfg = store.load_settings();
+        assert!(cfg.history);
+        assert!(!cfg.chat_history);
+        assert_eq!(cfg.chat_history_retention_days, 30);
+
+        // Opt in and save a conversation that had raw image, PDF, and text attachments.
+        let ep_secret = EndpointKey::from_settings(&cfg, ProviderId::Custom).unwrap();
+        let origin = SavedOrigin::from_route(&ChatRoute {
+            endpoint: ep_secret.clone(),
+            model: "mock/v13".into(),
+            is_override: false,
+        });
+        let raw_messages = vec![
+            ChatMessage {
+                role: Role::User,
+                content: "Summarize these files".into(),
+                attachments: Some(vec![
+                    Attachment {
+                        kind: AttachmentKind::Image,
+                        name: "screen.png".into(),
+                        mime: "image/png".into(),
+                        data: PNG.into(),
+                    },
+                    Attachment {
+                        kind: AttachmentKind::Pdf,
+                        name: "report.pdf".into(),
+                        mime: "application/pdf".into(),
+                        data: "JVBERi0xLjQgc2VjcmV0LXBkZg==".into(),
+                    },
+                    Attachment {
+                        kind: AttachmentKind::Text,
+                        name: "notes.txt".into(),
+                        mime: "text/plain".into(),
+                        data: "TOP_SECRET_TEXT_BODY_MARKER".into(),
+                    },
+                ]),
+            },
+            ChatMessage {
+                role: Role::Assistant,
+                content: "Summary ready".into(),
+                attachments: None,
+            },
+        ];
+        let sanitized = sanitize_messages(&raw_messages).unwrap();
+        let now = Store::now_ms();
+        let conv = SavedConversation {
+            id: "c-upgrade-1".into(),
+            title: derive_title(&sanitized),
+            created_at: now,
+            updated_at: now,
+            pinned: false,
+            origin,
+            messages: sanitized,
+        };
+        store.chat_history_upsert(conv, 30).unwrap();
+
+        // Audit on-disk chat-history.json: zero raw blobs, zero private Custom path.
+        let disk = fs::read_to_string(store.dir.join("chat-history.json")).unwrap();
+        assert!(!disk.contains(PNG));
+        assert!(!disk.contains("JVBERi0xLjQgc2VjcmV0LXBkZg=="));
+        assert!(!disk.contains("TOP_SECRET_TEXT_BODY_MARKER"));
+        assert!(!disk.contains("secret-path-999"));
+        assert!(disk.contains("screen.png"));
+
+        // After restart, origin fingerprint still distinguishes two Custom paths on the same host.
+        let restarted = Store {
+            dir: store.dir.clone(),
+            orbit_dir: None,
+        };
+        let loaded = restarted
+            .chat_history_get("c-upgrade-1", 30)
+            .unwrap()
+            .unwrap();
+        assert!(loaded.origin.matches_endpoint(&ep_secret));
+        let mut other_cfg = cfg.clone();
+        other_cfg.custom_url = "http://127.0.0.1:18080/other-path/v1".into();
+        let ep_other = EndpointKey::from_settings(&other_cfg, ProviderId::Custom).unwrap();
+        assert!(!loaded.origin.matches_endpoint(&ep_other));
     }
 }

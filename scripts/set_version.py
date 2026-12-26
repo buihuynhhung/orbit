@@ -2,7 +2,7 @@
 
     python scripts/set_version.py 1.0.13     writes 1.0.13 into orbit-app, orbit-setup, Cargo.lock and CLAUDE.md
     python scripts/set_version.py --next auto [tag ...]
-                                              selects the automatic main release, starting at 1.3.0
+                                              selects the automatic main release, starting at 1.4.0
     python scripts/set_version.py --next patch [tag ...]
                                               prints the version after the highest of Cargo.toml and the given tags
                                               (tags may be 1.0.12, v1.0.12 or fork-v1.0.12; others are ignored)
@@ -29,10 +29,10 @@ def current() -> tuple[int, int, int]:
 def next_version(bump: str, tags: list[str]) -> str:
     seen = [current()] + [tuple(int(p) for p in m.groups()) for t in tags if (m := SEMVER.match(t.strip()))]
     major, minor, patch = max(seen)
-    # Model Freedom starts the 1.3 line. A tag alone retires this floor
+    # Conversation History starts the 1.4 line. A tag alone retires this floor
     # even if the release commit has not reached main yet.
-    if bump == "auto" and (major, minor, patch) < (1, 3, 0):
-        return "1.3.0"
+    if bump == "auto" and (major, minor, patch) < (1, 4, 0):
+        return "1.4.0"
     if bump == "major":
         return f"{major + 1}.0.0"
     if bump == "minor":

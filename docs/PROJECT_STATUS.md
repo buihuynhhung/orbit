@@ -1,5 +1,13 @@
 # Orbit Companion project status
 
+## 1.4.0 Conversation History · working tree, 2026-12-25
+
+**Hold release.** CH-01 through CH-06 are implemented locally on branch `codex/conversation-history-1.4.0` from `origin/main` (`b7046dd`, after `v1.3.0`). The [CH-06 audit](../documentation/02-feature-parity-spec.md#ch-06-release-readiness) covers the working tree; no release commit, tag or publication was made during this check.
+
+- Windows x64 (`x86_64-pc-windows-msvc`). Formatting, locked Clippy (`-D warnings`, with the existing Windows `orbit-linux` manifest warning on `orbit-core`), filtered Rust workspace tests (excluding the two desktop probes; one `#[ignore]` desktop window test), all 55 JavaScript bridge/UI tests (including `tests/chat-history.cjs`) and all 14 Python release workflow/artifact tests pass.
+- [Automatic version selection](../scripts/set_version.py) selects `1.4.0` from `1.3.x` and increments patches (`1.4.1`, `1.4.2`, …) thereafter while preserving explicit manual bumps. Local locked Windows release builds of `orbit-app` and `orbit-setup` succeeded.
+- Remaining release gates: disposable native desktop validation on Windows 10/11, Linux X11 and GNOME Wayland (including light/dark/RTL/narrow Chat windows, Saved chats drawer, search, inline rename, pin, delete, clear, Temporary Chat, zero-request resume and destination-change transfer review), plus a hosted [release rehearsal](../.github/workflows/release.yml) with `dry_run=true` and `bump=auto` on the exact release PR commit.
+
 ## 1.3.0 Model Freedom · working tree, 2026-12-25
 
 **Hold release.** MS-01 through MS-06 are implemented locally on top of the shipped `1.2.0` baseline. The [MS-06 audit](../documentation/02-feature-parity-spec.md#ms-06-release-readiness) covers the working tree; no release commit, tag or publication was made during this check.

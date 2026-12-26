@@ -605,18 +605,22 @@ impl App {
                     if self.chat.as_ref().is_none_or(|c| !c.is_open()) {
                         self.toggle_chat(target);
                     }
-                    if let Some(c) = self.chat.as_mut() {
+                    if self.chat.is_some() {
                         self.chat_state.reset_new_chat();
                         self.chat_turn = None;
                         self.chat_stopped_turn = None;
                         self.chat_busy = false;
+                        self.chat_conv_id = None;
+                        self.chat_temporary = false;
+                        self.chat_pending_save = None;
                         self.chat_origin = Some(origin.clone());
                         let cfg = self.shared.store.load_settings();
-                        c.emit(
-                            "chat-info",
-                            &pipeline::chat_info_for(&cfg, &self.chat_state),
-                        );
-                        c.emit("chat-load", &json!({"messages":list,"route":origin}));
+                        self.chat_persist_session = cfg.chat_history;
+                        let info = self.chat_info_payload(&cfg);
+                        if let Some(c) = self.chat.as_mut() {
+                            c.emit("chat-info", &info);
+                            c.emit("chat-load", &json!({"messages":list,"route":origin}));
+                        }
                     }
                 }
             }

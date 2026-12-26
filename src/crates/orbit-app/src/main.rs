@@ -394,12 +394,23 @@ struct App {
     chat_busy: bool,
     chat_turn: Option<u64>,
     chat_stopped_turn: Option<u64>,
+    chat_conv_id: Option<String>,
+    chat_temporary: bool,
+    chat_persist_session: bool,
+    chat_pending_save: Option<PendingChatSave>,
+    chat_conv_seq: u64,
     rs: RingState,
     cs: CardState,
     esc: Vec<EscOwner>,
     esc_id: Option<u32>,
     ticking: Arc<AtomicBool>,
     proxy: tao::event_loop::EventLoopProxy<Ev>,
+}
+
+struct PendingChatSave {
+    turn_id: u64,
+    messages: Vec<orbit_core::chat::ChatMessage>,
+    origin: orbit_core::chat_history::SavedOrigin,
 }
 
 /// Check the same window on both sides of the title read.
@@ -1822,13 +1833,135 @@ impl App {
         // opened over Orbit itself or the desktop never carries the app from an earlier open.
         let cfg = self.shared.store.load_settings();
         self.chat_ctx = context_now(&cfg, sys::keys::grab_foreground());
+        let info = self.chat_info_payload(&cfg);
         let Some(c) = self.chat.as_mut() else { return };
         c.show();
-        c.emit(
-            "chat-info",
-            &pipeline::chat_info_for(&cfg, &self.chat_state),
-        );
+        c.emit("chat-info", &info);
         c.emit("chat-focus", &Value::Null);
+    }
+
+    pub(crate) fn chat_info_payload(&self, cfg: &orbit_core::settings::Settings) -> Value {
+        let mut v = pipeline::chat_info_for(cfg, &self.chat_state);
+        if let Some(obj) = v.as_object_mut() {
+            obj.insert("historyEnabled".into(), json!(cfg.chat_history));
+            obj.insert("temporary".into(), json!(self.chat_temporary));
+            obj.insert("conversationId".into(), json!(self.chat_conv_id));
+        }
+        v
+    }
+
+    fn strip_chat_meta(v: &Value) -> Value {
+        let mut copy = v.clone();
+        if let Some(obj) = copy.as_object_mut() {
+            obj.remove("historyEnabled");
+            obj.remove("temporary");
+            obj.remove("conversationId");
+        }
+        copy
+    }
+
+    fn chat_is_busy(&self) -> bool {
+        let reviewing = self
+            .cs
+            .review
+            .as_ref()
+            .is_some_and(|r| r.flow == orbit_core::privacy::Flow::Chat);
+        self.chat_busy || reviewing || self.voice.dictation
+    }
+
+    fn reset_chat_session(&mut self, temporary: bool) {
+        self.shared.stop_chat();
+        self.chat_busy = false;
+        self.chat_turn = None;
+        self.chat_stopped_turn = None;
+        self.chat_origin = None;
+        self.chat_origin_meta = None;
+        self.chat_conv_id = None;
+        self.chat_temporary = temporary;
+        self.chat_pending_save = None;
+        self.chat_state.reset_new_chat();
+        let cfg = self.shared.store.load_settings();
+        self.chat_persist_session = cfg.chat_history && !temporary;
+        let info = self.chat_info_payload(&cfg);
+        if let Some(c) = self.chat.as_mut() {
+            c.emit("chat-info", &info);
+        }
+    }
+
+    fn next_chat_conv_id(&mut self) -> String {
+        self.chat_conv_seq = self.chat_conv_seq.wrapping_add(1);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        format!("c-{now}-{}-{}", std::process::id(), self.chat_conv_seq)
+    }
+
+    fn persist_completed_chat_turn(&mut self, ev_id: u64, reply: &str) {
+        let Some(mut pending) = self.chat_pending_save.take() else {
+            return;
+        };
+        if pending.turn_id != ev_id {
+            return;
+        }
+        let cfg = self.shared.store.load_settings();
+        if !cfg.chat_history || self.chat_temporary || !self.chat_persist_session {
+            return;
+        }
+        if reply.trim().is_empty() {
+            return;
+        }
+        pending.messages.push(orbit_core::chat::ChatMessage {
+            role: orbit_core::chat::Role::Assistant,
+            content: reply.to_owned(),
+            attachments: None,
+        });
+        let Some(messages) = orbit_core::chat_history::sanitize_messages(&pending.messages) else {
+            return;
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let id = self
+            .chat_conv_id
+            .clone()
+            .unwrap_or_else(|| self.next_chat_conv_id());
+        let title = orbit_core::chat_history::derive_title(&messages);
+        let conv = orbit_core::chat_history::SavedConversation {
+            id,
+            title,
+            created_at: now,
+            updated_at: now,
+            pinned: false,
+            origin: pending.origin,
+            messages,
+        };
+        match self
+            .shared
+            .store
+            .chat_history_upsert(conv, cfg.chat_history_retention_days)
+        {
+            Ok(saved) => {
+                self.chat_conv_id = Some(saved.id.clone());
+                let info = self.chat_info_payload(&cfg);
+                if let Some(c) = self.chat.as_mut() {
+                    c.emit("chat-info", &info);
+                    c.emit(
+                        "chat-history-updated",
+                        &json!({"id": saved.id, "title": saved.title}),
+                    );
+                }
+            }
+            Err(_) => {
+                if let Some(c) = self.chat.as_mut() {
+                    c.emit(
+                        "chat-history-error",
+                        &json!({"message": "Could not save this conversation. Previously saved conversations were kept."}),
+                    );
+                }
+            }
+        }
     }
 
     fn chat_ipc(&mut self, target: &EventLoopWindowTarget<Ev>, msg: &Value) {
@@ -1843,9 +1976,12 @@ impl App {
                 self.run_task(target, task);
             }
             "chat-info" => {
-                if let (Some(id), Some(c)) = (msg["id"].as_u64(), self.chat.as_ref()) {
+                if let Some(id) = msg["id"].as_u64() {
                     let cfg = self.shared.store.load_settings();
-                    c.resolve(id, &pipeline::chat_info_for(&cfg, &self.chat_state));
+                    let info = self.chat_info_payload(&cfg);
+                    if let Some(c) = self.chat.as_ref() {
+                        c.resolve(id, &info);
+                    }
                 }
             }
             "chat-select" => {
@@ -1899,7 +2035,7 @@ impl App {
                             }
                             return;
                         }
-                        let info = pipeline::chat_info_for(&cfg, &self.chat_state);
+                        let info = self.chat_info_payload(&cfg);
                         if let Some(c) = self.chat.as_mut() {
                             c.emit("chat-info", &info);
                             c.resolve(id, &json!({"ok": true, "info": info}));
@@ -1930,26 +2066,212 @@ impl App {
                 }
                 let cfg = self.shared.store.load_settings();
                 let _ = self.chat_state.follow_settings(&cfg);
-                let info = pipeline::chat_info_for(&cfg, &self.chat_state);
+                let info = self.chat_info_payload(&cfg);
                 if let Some(c) = self.chat.as_mut() {
                     c.emit("chat-info", &info);
                     c.resolve(id, &json!({"ok": true, "info": info}));
                 }
             }
             "chat-new" => {
-                self.shared.stop_chat();
-                self.chat_busy = false;
-                self.chat_turn = None;
-                self.chat_stopped_turn = None;
-                self.chat_origin = None;
-                self.chat_origin_meta = None;
-                self.chat_state.reset_new_chat();
+                self.reset_chat_session(false);
+            }
+            "chat-temp" => {
+                self.reset_chat_session(true);
+            }
+            "chat-history-list" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                let query = a[0].as_str().unwrap_or("");
                 let cfg = self.shared.store.load_settings();
-                if let Some(c) = self.chat.as_mut() {
-                    c.emit(
-                        "chat-info",
-                        &pipeline::chat_info_for(&cfg, &self.chat_state),
-                    );
+                let reply = match self
+                    .shared
+                    .store
+                    .chat_history_list(cfg.chat_history_retention_days)
+                {
+                    Ok(list) => json!({
+                        "ok": true,
+                        "enabled": cfg.chat_history,
+                        "items": orbit_core::chat_history::search_conversations(&list, query),
+                    }),
+                    Err(_) => json!({
+                        "ok": false,
+                        "enabled": cfg.chat_history,
+                        "error": "Saved conversations could not be read.",
+                    }),
+                };
+                if let Some(c) = self.chat.as_ref() {
+                    c.resolve(id, &reply);
+                }
+            }
+            "chat-history-open" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                if self.chat_is_busy() {
+                    if let Some(c) = self.chat.as_ref() {
+                        c.resolve(
+                            id,
+                            &json!({"ok": false, "busy": true, "error": "Finish or stop the current operation before opening a saved chat."}),
+                        );
+                    }
+                    return;
+                }
+                let conv_id = a[0].as_str().unwrap_or("");
+                let cfg = self.shared.store.load_settings();
+                let reply = match self
+                    .shared
+                    .store
+                    .chat_history_get(conv_id, cfg.chat_history_retention_days)
+                {
+                    Ok(Some(saved)) => {
+                        self.shared.stop_chat();
+                        self.chat_busy = false;
+                        self.chat_turn = None;
+                        self.chat_stopped_turn = None;
+                        self.chat_pending_save = None;
+                        self.chat_temporary = false;
+                        self.chat_conv_id = Some(saved.id.clone());
+                        self.chat_persist_session = cfg.chat_history;
+                        self.chat_state.reset_new_chat();
+                        let base_info = pipeline::chat_info_for(&cfg, &self.chat_state);
+                        let current_route = self.chat_state.resolve(&cfg).ok();
+                        let same_dest = current_route
+                            .as_ref()
+                            .is_some_and(|r| saved.origin.matches_endpoint(&r.endpoint));
+                        let local_to_remote = !same_dest
+                            && current_route
+                                .as_ref()
+                                .is_some_and(|r| saved.origin.is_local_to_remote(&r.endpoint));
+                        self.chat_origin = if same_dest {
+                            base_info["route"].as_str().map(str::to_owned)
+                        } else {
+                            Some(saved.origin.fingerprint.clone())
+                        };
+                        self.chat_origin_meta = Some((
+                            saved.origin.provider,
+                            saved.origin.host.clone(),
+                            Some(saved.origin.port),
+                            saved.origin.local,
+                        ));
+                        let info = self.chat_info_payload(&cfg);
+                        if let Some(c) = self.chat.as_mut() {
+                            c.emit("chat-info", &info);
+                        }
+                        let restored = orbit_core::chat_history::to_chat_messages(&saved.messages);
+                        json!({
+                            "ok": true,
+                            "conversation": {
+                                "id": saved.id,
+                                "title": saved.title,
+                                "pinned": saved.pinned,
+                                "origin": saved.origin,
+                                "messages": restored,
+                            },
+                            "info": info,
+                            "destinationChanged": !same_dest,
+                            "localToRemote": local_to_remote,
+                        })
+                    }
+                    Ok(None) => json!({"ok": false, "error": "Conversation not found."}),
+                    Err(_) => {
+                        json!({"ok": false, "error": "Saved conversations could not be read."})
+                    }
+                };
+                if let Some(c) = self.chat.as_ref() {
+                    c.resolve(id, &reply);
+                }
+            }
+            "chat-history-rename" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                let conv_id = a[0].as_str().unwrap_or("");
+                let title = a[1].as_str().unwrap_or("");
+                let cfg = self.shared.store.load_settings();
+                let reply = match self.shared.store.chat_history_rename(
+                    conv_id,
+                    title,
+                    cfg.chat_history_retention_days,
+                ) {
+                    Ok(list) => json!({
+                        "ok": true,
+                        "items": orbit_core::chat_history::search_conversations(&list, ""),
+                    }),
+                    Err(e) => json!({"ok": false, "error": e.to_string()}),
+                };
+                if let Some(c) = self.chat.as_ref() {
+                    c.resolve(id, &reply);
+                }
+            }
+            "chat-history-pin" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                let conv_id = a[0].as_str().unwrap_or("");
+                let pinned = a[1].as_bool().unwrap_or(false);
+                let cfg = self.shared.store.load_settings();
+                let reply = match self.shared.store.chat_history_set_pinned(
+                    conv_id,
+                    pinned,
+                    cfg.chat_history_retention_days,
+                ) {
+                    Ok(list) => json!({
+                        "ok": true,
+                        "items": orbit_core::chat_history::search_conversations(&list, ""),
+                    }),
+                    Err(e) => json!({"ok": false, "error": e.to_string()}),
+                };
+                if let Some(c) = self.chat.as_ref() {
+                    c.resolve(id, &reply);
+                }
+            }
+            "chat-history-delete" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                let conv_id = a[0].as_str().unwrap_or("");
+                let cfg = self.shared.store.load_settings();
+                let reply = match self
+                    .shared
+                    .store
+                    .chat_history_delete(conv_id, cfg.chat_history_retention_days)
+                {
+                    Ok(true) => {
+                        if self.chat_conv_id.as_deref() == Some(conv_id) {
+                            self.chat_conv_id = None;
+                            self.chat_persist_session = false;
+                            let info = self.chat_info_payload(&cfg);
+                            if let Some(c) = self.chat.as_mut() {
+                                c.emit("chat-info", &info);
+                            }
+                        }
+                        let items = self
+                            .shared
+                            .store
+                            .chat_history_list(cfg.chat_history_retention_days)
+                            .map(|l| orbit_core::chat_history::search_conversations(&l, ""))
+                            .unwrap_or_default();
+                        json!({"ok": true, "items": items})
+                    }
+                    Ok(false) => json!({"ok": false, "error": "Conversation not found."}),
+                    Err(_) => {
+                        json!({"ok": false, "error": "Could not update saved conversations. Try again."})
+                    }
+                };
+                if let Some(c) = self.chat.as_ref() {
+                    c.resolve(id, &reply);
+                }
+            }
+            "chat-history-clear" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                let cfg = self.shared.store.load_settings();
+                let reply = match self.shared.store.chat_history_clear() {
+                    Ok(()) => {
+                        self.chat_conv_id = None;
+                        self.chat_persist_session = false;
+                        let info = self.chat_info_payload(&cfg);
+                        if let Some(c) = self.chat.as_mut() {
+                            c.emit("chat-info", &info);
+                        }
+                        json!({"ok": true, "items": []})
+                    }
+                    Err(_) => {
+                        json!({"ok": false, "error": "Could not clear conversation history. Try again."})
+                    }
+                };
+                if let Some(c) = self.chat.as_ref() {
+                    c.resolve(id, &reply);
                 }
             }
             "chat-models" => {
@@ -2009,9 +2331,11 @@ impl App {
                         let shared = self.shared.clone();
                         let cfg = shared.store.load_settings();
                         let info = pipeline::chat_info_for(&cfg, &self.chat_state);
+                        let ui_info = self.chat_info_payload(&cfg);
+                        let shown = Self::strip_chat_meta(&a[2]);
                         if info["available"] == json!(false) {
                             if let Some(c) = self.chat.as_mut() {
-                                c.emit("chat-info", &info);
+                                c.emit("chat-info", &ui_info);
                                 let mut err = json!({
                                     "id": id,
                                     "message": info["reason"].as_str().unwrap_or("That model or provider is not available."),
@@ -2026,9 +2350,9 @@ impl App {
                         let transfer_mode = a[4].as_str();
                         let mut transfer_info = None;
                         if let Some(mode @ ("empty" | "transfer")) = transfer_mode {
-                            if a[2] != info {
+                            if shown != info {
                                 if let Some(c) = self.chat.as_mut() {
-                                    c.emit("chat-info", &info);
+                                    c.emit("chat-info", &ui_info);
                                     c.emit(
                                         "chat-error",
                                         &json!({"id": id, "message": pipeline::CHANGED}),
@@ -2070,11 +2394,11 @@ impl App {
                             if let Err(message) = pipeline::accept_chat(
                                 &mut self.chat_origin,
                                 messages.len(),
-                                &a[2],
+                                &shown,
                                 &info,
                             ) {
                                 if let Some(c) = self.chat.as_mut() {
-                                    c.emit("chat-info", &info);
+                                    c.emit("chat-info", &ui_info);
                                     c.emit("chat-error", &json!({"id":id,"message":message}));
                                 }
                                 return;
@@ -2090,6 +2414,26 @@ impl App {
                                 }
                             }
                         }
+                        if messages.len() == 1 {
+                            self.chat_persist_session = cfg.chat_history && !self.chat_temporary;
+                        }
+                        self.chat_pending_save = if cfg.chat_history
+                            && !self.chat_temporary
+                            && self.chat_persist_session
+                        {
+                            self.chat_state
+                                .resolve(&cfg)
+                                .ok()
+                                .map(|route| PendingChatSave {
+                                    turn_id: id,
+                                    messages: messages.clone(),
+                                    origin: orbit_core::chat_history::SavedOrigin::from_route(
+                                        &route,
+                                    ),
+                                })
+                        } else {
+                            None
+                        };
                         let ctx = self.chat_ctx.clone().filter(|_| cfg.share_context);
                         self.chat_busy = true;
                         self.chat_turn = Some(id);
@@ -2609,6 +2953,11 @@ fn main() {
         chat_busy: false,
         chat_turn: None,
         chat_stopped_turn: None,
+        chat_conv_id: None,
+        chat_temporary: false,
+        chat_persist_session: false,
+        chat_pending_save: None,
+        chat_conv_seq: 0,
         rs: RingState::default(),
         cs: CardState::default(),
         esc: vec![],
@@ -2808,6 +3157,14 @@ fn main() {
                         app.chat_busy = false;
                         app.chat_turn = None;
                         app.chat_stopped_turn = None;
+                        if ch == "chat-done" {
+                            if let Some(id) = ev_id {
+                                let reply = payload["text"].as_str().unwrap_or("");
+                                app.persist_completed_chat_turn(id, reply);
+                            }
+                        } else {
+                            app.chat_pending_save = None;
+                        }
                     }
                 }
                 if let Some(c) = app.chat.as_mut() {
