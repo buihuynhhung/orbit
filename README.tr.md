@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0">1.3.0 · Model Freedom</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#model-switcher">Sohbette yapay zekâ modelini değiştirin (İngilizce)</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0">1.4.0 · Conversation History</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#conversation-history">Kayıtlı sohbetlere devam edin veya Geçici Sohbet kullanın (İngilizce)</a>
 </p>
 
 <p align="center">
@@ -129,6 +129,8 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 
 **Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Ayarlar → Gizlilik bölümünde sunucu ve bağlantı noktası için verdiğiniz izni kaldırabilirsiniz. Standard mevcut onayları korur. Remote requests only yerel ağdaki sunucuları da kapsar. Always preview aynı bilgisayardaki sunucuları da kapsar. Metin işlemleri, takip soruları, Chat ve Companion için Ctrl+Enter ile tek bir isteği inceleyebilirsiniz.
 
+**Conversation History · [1.4.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0) (Sohbet Geçmişi ve Geçici Sohbet).** Tam sohbet metinleri için isteğe bağlı yerel depolama: yeni kurulumlarda ve yükseltmelerde varsayılan olarak kapalıdır ve işlem geçmişinden ayrı tutulur (`chat-history.json`, atomik yazım, Linux’ta `0o600` izinleri). **Ayarlar → Geçmiş** bölümünden **Save chat conversations** seçeneğini açarak Chat başlığındaki **History** çekmecesinden sohbetleri arayabilir, devam ettirebilir, yeniden adlandırabilir, sabitleyebilir ve silebilirsiniz (7, 30, 90 gün veya silinene kadar saklama; sabitlenen sohbetler siz silene kadar kalır). Geçmişi açmak önceki açık sohbetleri geriye dönük kaydetmez; **Temporary** sohbet ise geçmiş açıkken bile hiçbir zaman kaydedilmez. Ham ekler, ekran görüntüleri, ses kayıtları, API anahtarları ve özel sunucu URL yolları diske yazılmaz. Kayıtlı bir sohbeti açmak ağ isteği göndermez; farklı bir hedefte devam ederken 1.3.0’ın yerel-uzak uyarısı, boş bağlam varsayılanı ve tek seferlik aktarım incelemesi uygulanır.
+
 **Model Freedom · [1.3.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0) (AI Model Switcher).** Genel Ayarları veya işlem başına yönlendirmeleri değiştirmeden doğrudan Chat başlığından yapılandırılmış bir sağlayıcı ve model seçin. Seçiciyi açmak yalnızca yerel yapılandırmayı okur; yalnızca açıkça **Refresh models** düğmesine bastığınızda Ollama veya Özel sunucunuz sorgulanır. Hedef değiştirirken yerel modelden uzak hedefe geçişte uyarı gösterilir, varsayılan olarak boş bağlamla başlanır (önceki mesajlar ve ekler tutulur), her hedefin geçmişi ayrı kalır ve önceki mesajları veya ekleri yeni hedefe aktarmadan önce tek seferlik inceleme gerekir. Model seçimi yalnızca geçerli sohbet oturumu boyunca bellekte tutulur.
 
 Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işaretini kaldırın. Send yalnızca bu isteğe izin verir. Esc iptal eder. Hariç tutulan uygulamaların adı, pencere başlığı ve Companion pencere görüntüsü otomatik olarak paylaşılmaz. Seçili metin ve tam ekran görüntüsü yine de özel bilgiler içerebilir. Show my screen öncesinde hassas pencereleri gizleyin. Ses ve bilgisayar denetimi ayrı izinler kullanır. Metin istekleri yönlendirmeleri izlemediği için doğrudan hedef URL’yi girin.
@@ -157,7 +159,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 
 ## Sürümler
 
-GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.3.0’dan sonra otomatik sürümlerde son sayı artar (1.3.1, 1.3.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
+GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.4.0’dan sonra otomatik sürümlerde son sayı artar (1.4.1, 1.4.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
 
 Bu çatal kendini güncellemez. Güncellemek için yeni sürümü eskisinin üzerine kurun veya taşınabilir klasördeki `orbit.exe` dosyasını değiştirin.
 
