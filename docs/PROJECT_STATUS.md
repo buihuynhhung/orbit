@@ -19,7 +19,7 @@ The patch isolates destination changes, preserves Companion origin and keeps int
 - 415 Rust tests passed, including synthetic loopback requests and local store tests. Two desktop probes were filtered and one interactive test was ignored. All 74 JavaScript and 14 Python release tests passed.
 - Both locked Windows release builds passed. The maintainer reported a successful manual Windows test. The Windows version and individual scenarios were not recorded.
 - Linux X11 and GNOME Wayland desktop checks, file permissions and the full focus, clipboard, theme and RTL matrix remain open. Keep parity status unchanged pending that evidence.
-- After tagging, `scripts/set_version.py --next auto` with the current tags selected `1.4.2`. Offline Voice remains a proposal.
+- After tagging, `scripts/set_version.py --next auto` with the current tags selected `1.4.2`. The [OV-01 CPU pilot](OV-01.md) is paused. Offline Voice has no production engine selection.
 
 ## 1.4.0 Conversation History · released `v1.4.0`, 2026-12-26
 

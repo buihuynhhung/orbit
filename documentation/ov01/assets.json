@@ -1,0 +1,46 @@
+{
+  "ggml-base.bin": [
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
+    "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+  ],
+  "base.tar.bz2": [
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2",
+    "911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de"
+  ],
+  "vi_VN-vais1000-medium.onnx": [
+    "https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx",
+    "0567643f67b8329a46b3f0b549befc58e1e7e21ef558677768068d23a41d8471"
+  ],
+  "vi_VN-vais1000-medium.onnx.json": [
+    "https://huggingface.co/rhasspy/piper-voices/resolve/main/vi/vi_VN/vais1000/medium/vi_VN-vais1000-medium.onnx.json",
+    "19240ab1eb13e5eb9c7dd00f9d1de5db08ff88d591c5008cbd24f1a25f51e13a"
+  ],
+  "en_US-lessac-medium.onnx": [
+    "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+    "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f"
+  ],
+  "en_US-lessac-medium.onnx.json": [
+    "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
+    "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0"
+  ],
+  "en_US-ryan-medium.onnx": [
+    "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/medium/en_US-ryan-medium.onnx",
+    "33b53106e049f68a51f014e4fa10bf5a04e0f7d6668692dc05228cc4554c1d71"
+  ],
+  "en_US-ryan-medium.onnx.json": [
+    "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/medium/en_US-ryan-medium.onnx.json",
+    "d29061675e660113d51f81650e922134d94cab750271f9ce2bcb05121f925a60"
+  ],
+  "ggml-small.bin": [
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+    "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
+  ],
+  "small.tar.bz2": [
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-small.tar.bz2",
+    "486a46afbb7ba798507190ffe02fea2dd726049af212e774537efac6afb210a6"
+  ],
+  "silero_vad.onnx": [
+    "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2/src/silero_vad/data/silero_vad.onnx",
+    "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
+  ]
+}

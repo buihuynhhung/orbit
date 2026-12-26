@@ -1,0 +1,178 @@
+[
+  {
+    "key": "vi-0-0",
+    "row": [
+      "vi:M\u1edf th\u01b0 m\u1ee5c t\u1ea3i xu\u1ed1ng."
+    ],
+    "sha256": "ae3bf36de05b9d2e35186d55cc978139b4963c8809a46c9aedbec46f5ceb755f"
+  },
+  {
+    "key": "vi-0-1",
+    "row": [
+      "vi:T\u1eaft \u00e2m thanh v\u00e0 \u0111\u00f3ng c\u1eeda s\u1ed5."
+    ],
+    "sha256": "57b9110dc491f837f99d2fae5adc2bea9a4fac441d7d51d7d572deb1623e16a2"
+  },
+  {
+    "key": "vi-0-2",
+    "row": [
+      "vi:H\u00e3y ki\u1ec3m tra l\u1ea1i t\u00e0i li\u1ec7u tr\u01b0\u1edbc khi g\u1eedi cho nh\u00f3m ph\u00e1t tri\u1ec3n v\u00e0o s\u00e1ng th\u1ee9 hai tu\u1ea7n t\u1edbi."
+    ],
+    "sha256": "1f578989c15c780283367731682713334bedaf5636e7209265e7043878b978e0"
+  },
+  {
+    "key": "en-0-3",
+    "row": [
+      "en:Open the downloads folder."
+    ],
+    "sha256": "dad5a6b7147c0cb974848381e2ea2fe4077494f71c3b5afe49f98926192756a8"
+  },
+  {
+    "key": "en-0-4",
+    "row": [
+      "en:Mute the sound and close the window."
+    ],
+    "sha256": "24e135ffb19a5c6d1174fffb6d106b93cc0ee090e368c19b4e7559a9ae270058"
+  },
+  {
+    "key": "en-0-5",
+    "row": [
+      "en:Please check the document again before sending it to the development team next Monday morning."
+    ],
+    "sha256": "caa2da06648b1a900ab5e3ae8042a040371584fc020069cbeb5b7ebbad4e70ff"
+  },
+  {
+    "key": "mix-0-6",
+    "row": [
+      "vi:M\u1edf",
+      "en:Visual Studio Code",
+      "vi:r\u1ed3i",
+      "en:review pull request",
+      "vi:n\u00e0y."
+    ],
+    "sha256": "304b4728d7908d20e8bc51a64f04765213d7115e4186f014e36f3c47359b32a3"
+  },
+  {
+    "key": "mix-0-7",
+    "row": [
+      "en:Open",
+      "vi:th\u01b0 m\u1ee5c d\u1ef1 \u00e1n v\u00e0 ch\u1ea1y",
+      "en:unit tests"
+    ],
+    "sha256": "eff7b6a3b514396d8ccbf31927fb50f74504ad254679268300b4d2ba9598c2c1"
+  },
+  {
+    "key": "mix-0-8",
+    "row": [
+      "vi:Ki\u1ec3m tra",
+      "en:API",
+      "vi:tr\u01b0\u1edbc khi",
+      "en:deploy",
+      "vi:l\u00ean m\u00e1y ch\u1ee7."
+    ],
+    "sha256": "e4231fd46579d4ceabcd1fd2474e766cad1ccbf945ade23891aefdaca76dea3f"
+  },
+  {
+    "key": "mix-0-9",
+    "row": [
+      "en:Please check",
+      "vi:b\u1ea3n c\u1eadp nh\u1eadt tr\u00ean",
+      "en:GitHub",
+      "vi:r\u1ed3i g\u1eedi cho t\u00f4i."
+    ],
+    "sha256": "c00742077960c377c3a87c3e05c7bdc230ea3e384e64b08e43113a6d6611cd9e"
+  },
+  {
+    "key": "vi-1-0",
+    "row": [
+      "vi:M\u1edf th\u01b0 m\u1ee5c t\u1ea3i xu\u1ed1ng."
+    ],
+    "sha256": "d211a9cf6071bf2003774680f24c3212c1d5670a6a33ccc2a7ad0da816ab0bf6"
+  },
+  {
+    "key": "vi-1-1",
+    "row": [
+      "vi:T\u1eaft \u00e2m thanh v\u00e0 \u0111\u00f3ng c\u1eeda s\u1ed5."
+    ],
+    "sha256": "ec060af6f560b2963079ba8e87eb0bf0f13f69770af4a4053ac11e4bd1d70897"
+  },
+  {
+    "key": "vi-1-2",
+    "row": [
+      "vi:H\u00e3y ki\u1ec3m tra l\u1ea1i t\u00e0i li\u1ec7u tr\u01b0\u1edbc khi g\u1eedi cho nh\u00f3m ph\u00e1t tri\u1ec3n v\u00e0o s\u00e1ng th\u1ee9 hai tu\u1ea7n t\u1edbi."
+    ],
+    "sha256": "320c6fd72823c12b4cd5dbd81789c48bc1daa5e4d0960d8ad373589f7de5b0ba"
+  },
+  {
+    "key": "en-1-3",
+    "row": [
+      "en:Open the downloads folder."
+    ],
+    "sha256": "1d61934bcdf7e26b1e5b0827e90e39dcc3ad69d856b2bbdf9c15c82eab107551"
+  },
+  {
+    "key": "en-1-4",
+    "row": [
+      "en:Mute the sound and close the window."
+    ],
+    "sha256": "6ac0348e904c67b9db44fa63bd730be8e72f847db8ef632717d941f0941075a4"
+  },
+  {
+    "key": "en-1-5",
+    "row": [
+      "en:Please check the document again before sending it to the development team next Monday morning."
+    ],
+    "sha256": "e4dfc2d9252eca2f18426c041c621654b899cdd4e82303f0f24c1d1f8e899aef"
+  },
+  {
+    "key": "mix-1-6",
+    "row": [
+      "vi:M\u1edf",
+      "en:Visual Studio Code",
+      "vi:r\u1ed3i",
+      "en:review pull request",
+      "vi:n\u00e0y."
+    ],
+    "sha256": "2a3dc87e03a3ebb823c45f8ddcb5b87faa802999d57dcb1e2760ce78e827ac8a"
+  },
+  {
+    "key": "mix-1-7",
+    "row": [
+      "en:Open",
+      "vi:th\u01b0 m\u1ee5c d\u1ef1 \u00e1n v\u00e0 ch\u1ea1y",
+      "en:unit tests"
+    ],
+    "sha256": "15bad456e723aa5ce7a45ffb608b88b87126eb755f587111c53092a5a44e0d97"
+  },
+  {
+    "key": "mix-1-8",
+    "row": [
+      "vi:Ki\u1ec3m tra",
+      "en:API",
+      "vi:tr\u01b0\u1edbc khi",
+      "en:deploy",
+      "vi:l\u00ean m\u00e1y ch\u1ee7."
+    ],
+    "sha256": "5a1ceac8409a1df0e2e5908792a99a9bc171e946341cad074cc3f738dc1751d1"
+  },
+  {
+    "key": "mix-1-9",
+    "row": [
+      "en:Please check",
+      "vi:b\u1ea3n c\u1eadp nh\u1eadt tr\u00ean",
+      "en:GitHub",
+      "vi:r\u1ed3i g\u1eedi cho t\u00f4i."
+    ],
+    "sha256": "0a6316dce4c56deb2c0f23ee35f0ea32281d8b51c91074df8dfc0f71b8812acb"
+  },
+  {
+    "key": "silence",
+    "row": [],
+    "sha256": "f751fd7094be088dc785125e4a1a0222a17c2bd20469aa31728ca5e515ed5809"
+  },
+  {
+    "key": "noise",
+    "row": [],
+    "sha256": "48e73e54837a8648d627a4967a9b3b7a6c5806ad8529c3c0db552968d87fc9e9"
+  }
+]
