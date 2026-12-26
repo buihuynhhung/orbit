@@ -1,25 +1,23 @@
-# Orbit Companion — Engineering Handoff (Post-1.3.0 & 1.4.0)
+# Orbit Companion engineering handoff after 1.4.1
 
-This document summarizes the verified state of the Orbit Companion repository after completing **1.3.0 — Model Freedom** and **1.4.0 — Conversation History**, to hand off cleanly into **1.5.0 — Offline Voice**.
-
----
+[Orbit Companion 1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) is the released baseline for further work. [Project status](PROJECT_STATUS.md) records the hosted builds, downloaded package checks and remaining desktop coverage. [Offline Voice](ROADMAP.md#15-local-speech-recognition-and-selectable-playback-voices) is still in planning.
 
 ## 1.4.1 patch handoff
-
-The release history below describes 1.4.0. See [project status](PROJECT_STATUS.md) for the patch checks and remaining desktop coverage.
 
 For Chat fixes, start with [native save eligibility](../src/crates/orbit-app/src/chat_saves.rs), then trace `Ev::ChatCompleted` through [main.rs](../src/crates/orbit-app/src/main.rs). Use [chat privacy tests](../tests/chat-privacy.cjs) for destination changes and [history tests](../tests/chat-history.cjs) for Resume and Temporary Chat. Preserve the panel origin when continuing in Chat. A page reset during import must not issue a second native New command.
 
 ## 1. Current Version & Git State
 
-- **Latest published release on `main`:** `v1.4.0` — commit `5f8066e` (`Released: version 1.4.0 (built from 1ebecba). Tag v1.4.0, installers for Windows and Linux.`)
+- On 2026-12-26, local `main`, `origin/main` and `v1.4.1` all resolved to `d12070826ecbbb65d3d42d5e70f68036736dec56`. Its parent `10029c9` was the release build source.
 - **Recent release lineage on `origin/main`:**
   - `8842a03` (`tag: v1.3.0`) — Released `1.3.0` from PR #32 merge `4e15c0b` (branch `codex/model-freedom-1.3.0`, commit `8856b39`).
   - `b7046dd` — Merged PR #33 (`codex/docs-site-1.3.0`, commit `caa613e`, 3 READMEs + 4 website pages for 1.3.0).
   - `1ebecba` — Merged PR #34 (`codex/conversation-history-1.4.0`, commit `c8dbec3`, CH-01 through CH-06).
   - `5f8066e` (`tag: v1.4.0`) — Released `1.4.0` via GitHub Actions `release` workflow (`51889653778`).
-  - `8bd565e` (`origin/main`) — Merged PR #35 (`codex/docs-site-1.4.0`, commit `faf3267`, 3 READMEs + 4 website pages for 1.4.0).
-- **Note on local `main`:** Local `main` in this checkout may still sit behind `origin/main`. Always branch new work from `origin/main` after `git fetch origin --tags`.
+  - `8bd565e` — Merged PR #35 (`codex/docs-site-1.4.0`, commit `faf3267`, 3 READMEs + 4 website pages for 1.4.0).
+  - `64a9bb6` merged the 1.4.0 engineering handoff in PR #36.
+  - `10029c9` merged [PR #37](https://github.com/buihuynhhung/orbit/pull/37) with the Chat fixes (`4c9047d`) and parity update (`e1bdfaa`).
+  - `d120708` stamped version 1.4.1 and carries the release tag. Start new work from an up-to-date `main`.
 
 ---
 
@@ -45,15 +43,15 @@ For Chat fixes, start with [native save eligibility](../src/crates/orbit-app/src
 
 ## 3. Architectural Decisions & Rationale
 
-1. **Zero new Cargo dependencies:** `orbit-core/src/chat_history.rs` implements a compact pure-Rust SHA-256 (`sha256_hex`, verified against NIST test vectors) rather than adding `sha2` to `orbit-core`, keeping `Cargo.lock` completely unchanged across 1.3.0 and 1.4.0.
-2. **Plain atomic JSON (`chat-history.json`) with strict permissions (`0o600` on Unix) instead of keyring/DPAPI blob encryption:** Avoids Linux Secret Service item-size/daemon limits and keeps Windows portable installs self-contained, while guaranteeing no raw media, audio, credentials, or private Custom URL paths are ever written.
-3. **Metadata stripping in `accept_chat`:** `chat_info_payload` embeds `historyEnabled`, `temporary`, and `conversationId` in `chat-info` for the page, while `main.rs::strip_chat_meta` removes those three keys before destination comparison in `accept_chat` so toggling history in Settings never triggers a false destination-changed error.
-4. **Compact single-line JSON for `data/i18n/*.json`:** Preserves the repository's existing single-line format to avoid multi-thousand-line diffs; exact key counts are enforced by unit tests in `orbit-core/src/i18n.rs` (`554 + linux` for Fr/Es/De/Ar, `573` for Fa/Zh).
+1. **Dependencies.** The release changed package versions in `Cargo.lock` without adding dependencies. The destination fingerprint implementation remains in `orbit-core/src/chat_history.rs`.
+2. **Storage.** Saved Chat text is plain JSON with atomic replacement and Unix mode `0600`. Attachment notes retain sanitized filenames. The store omits raw attachment bodies and uses fingerprints for private Custom URL paths.
+3. **Session metadata.** `chat_info_payload` supplies `historyEnabled`, `saving`, `temporary` and `conversationId`. `strip_chat_meta` removes all four before `accept_chat` compares destinations.
+4. **Translations.** Keep `data/i18n/*.json` compact. The 1.4.1 pinned-capacity notice brings exact table counts to `555 + linux` for Fr/Es/De/Ar and `574` for Fa/Zh in [i18n.rs](../src/crates/orbit-core/src/i18n.rs).
 5. **UI test compatibility (`classList.toggle`):** `tests/chat-dictation.cjs` mocks `classList` with `toggle` only (no `add`/`remove`). New Chat UI code uses `classList.toggle(cls, force)` consistently.
 
 ---
 
-## 4. Key Files & Modules Changed (1.3.0 & 1.4.0)
+## 4. Key files and modules through 1.4.1
 
 - **Core (`src/crates/orbit-core/src/`):**
   - `chat_route.rs` *(new in 1.3.0, extended in 1.4.0)* — `EndpointKey`, `EndpointKey::fingerprint()`, `ChatSelection`, `ConversationState`.
@@ -62,11 +60,12 @@ For Chat fixes, start with [native save eligibility](../src/crates/orbit-app/src
   - `settings.rs` — `chat_history` (`chatHistory`, default `false`) and `chat_history_retention_days` (`chatHistoryRetentionDays`, default `30`, valid `0|7|30|90`).
   - `i18n.rs` & `lib.rs` — exported new modules and updated exact locale table counts.
 - **App (`src/crates/orbit-app/src/`):**
+  - `chat_saves.rs` tracks completed pairs and session eligibility. `screen_share.rs` returns the capture request ID to the page.
   - `chat_models.rs` *(new in 1.3.0)* — `ChatModelCatalog`, local snapshot, explicit refresh, generation counter.
   - `store.rs` — `replace_json_with_mode` (`0o600` on Unix) and `chat_history_*` atomic CRUD + Windows lock-failure and upgrade/leak-audit tests.
   - `pipeline.rs` — `chat_info_for`, `chat_info_for_selection`, `ChatDraft` explicit route & transfer review authorization, loopback tests.
   - `main.rs` — Chat IPC (`chat-models`, `chat-models-refresh`, `chat-select`, `chat-select-default`, `chat-new`, `chat-temp`, `chat-history-*`, `chat-send` transfer modes, `persist_completed_chat_turn`).
-  - `settings_ipc.rs` & `companion_win.rs` — `settings-chat-history-clear`, `chatHistoryCount`/`chatHistoryError`, `chat_info_payload` sync, Companion handoff reset.
+  - `settings_ipc.rs` & `companion_win.rs` — `settings-chat-history-clear`, `chatHistoryCount`/`chatHistoryError`, `chat_info_payload` sync, Companion origin preservation.
 - **UI & Translations:**
   - `src/ui/bridge.js`, `src/ui/chat/chat.html`, `src/ui/result-popup/result.html`, `src/ui/settings/settings.html`.
   - `data/i18n/{ar,de,es,fa,fr,tr,zh}.json`.
@@ -79,7 +78,7 @@ For Chat fixes, start with [native save eligibility](../src/crates/orbit-app/src
 
 ## 5. Dependencies & Configuration Changes
 
-- **Cargo dependencies:** **None added or upgraded.** `git diff v1.2.0..v1.4.0 -- src/Cargo.lock src/Cargo.toml src/crates/*/Cargo.toml` confirms only the `orbit-app` and `orbit-setup` package versions changed (`1.2.0` → `1.4.0`).
+- **Cargo dependencies:** **None added or upgraded.** `git diff v1.2.0..v1.4.1 -- src/Cargo.lock src/Cargo.toml src/crates/*/Cargo.toml` confirms only the `orbit-app` and `orbit-setup` package versions changed (`1.2.0` to `1.4.1`).
 - **New `settings.json` fields (backward-compatible, opt-in):**
   - `chatHistory`: `bool`, default `false`.
   - `chatHistoryRetentionDays`: `u16`, default `30`, allowed values `0 | 7 | 30 | 90`.
@@ -90,13 +89,14 @@ For Chat fixes, start with [native save eligibility](../src/crates/orbit-app/src
 
 ## 6. Build, Test & CI Results
 
-- **Hosted GitHub Actions (1.4.0):**
+- **1.4.1** passed Windows and Linux CI on the PR and merge commit. The [release run](https://github.com/buihuynhhung/orbit/actions/runs/51932198201) built both Linux architectures and Windows, verified the packages and published them. The post-release download check passed for all 12 payloads. Local pre-merge checks passed 415 Rust, 74 JavaScript and 14 Python tests.
+- **Historical GitHub Actions (1.4.0):**
   - PR #34 `windows` (`51888791830`, 7m15s): **success**
   - PR #34 `linux` (`51888791837`, 3m25s): **success**
   - `main` push `windows` (`51889653868`, 7m25s): **success**
   - `main` push `linux` (`51889653851`, 1m55s): **success**
   - `main` push `release` (`51889653778`, 6m31s): **success** (built and published `v1.4.0` at `5f8066e`)
-- **Local Windows x64 (`x86_64-pc-windows-msvc`):**
+- **Historical local Windows x64 checks (1.4.0):**
   - `cargo fmt --all -- --check`: **PASS**
   - `cargo clippy --workspace --all-targets --locked -- -D warnings`: **PASS** (1 pre-existing Windows manifest warning: `orbit-linux` unused `orbit-core`)
   - `cargo test --workspace --locked --no-fail-fast -- --skip the_real_screen_can_be_captured --skip the_foreground_app_can_be_read`: **PASS** (`orbit-app` 78/78, `orbit-core` full suite incl. `chat_history` & `i18n`, `orbit-providers` 55/55, `orbit-agent` 22/22, `orbit-win` 20/20; 1 `#[ignore]`, 2 desktop probes skipped)
@@ -108,9 +108,7 @@ For Chat fixes, start with [native save eligibility](../src/crates/orbit-app/src
 
 ## 7. Known Issues, Technical Debt & Unverified Areas
 
-- **Live disposable desktop verification still open (1.3.0 & 1.4.0):**
-  - Native Windows 10/11, Linux X11, and GNOME Wayland manual runs have **not** been executed for the new UI surfaces: light/dark themes, Arabic/Persian RTL, narrow Chat windows, long model names, live streaming + Stop + New + reopen, Saved chats drawer interactions, Temporary Chat across real process restart, destination-change transfer review in native WebView2/WebKitGTK, and verifying `0o600` file permissions on Linux.
-  - Because of this, parity rows remain `done` (not `verified`), and desktop-specific acceptance boxes in `docs/ROADMAP.md` remain unchecked.
+- **Desktop evidence through 1.4.1.** The maintainer reported a successful manual Windows test of the patch. The OS version and individual scenarios were not recorded. Keep parity rows at `done` until dated evidence covers the native Windows, X11 and GNOME Wayland matrix. Include focus, Esc, clipboard, themes, RTL, narrow windows, Stop, transfer review, history across restart and Linux `0600` permissions.
 - **Pre-existing build/environment quirks:**
   - `orbit-linux/Cargo.toml` triggers a Cargo unused-dependency warning for `orbit-core` when building on Windows (`orbit-linux/src/lib.rs` is Linux-only).
   - On Windows, loopback mock servers in tests must prefer IPv6 `[::1]:0` with IPv4 fallback and drain peer closure after `shutdown().await` to avoid transient error `10054` connection resets.

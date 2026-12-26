@@ -1,6 +1,6 @@
-# Proposed engineering roadmap
+# Engineering roadmap
 
-These are review recommendations for the [audited snapshot](PROJECT_STATUS.md). No item represents an approved feature, scheduled release or completed fix. The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
+The [project status](PROJECT_STATUS.md) records releases and test evidence through 1.4.1. Future milestones remain proposals. The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
 
 ## P0 · Address before the next release
 
@@ -90,7 +90,7 @@ These are review recommendations for the [audited snapshot](PROJECT_STATUS.md). 
 
 ## Proposed release sequence · 1.1.0 to 2.0.0
 
-Each release targets one complete user workflow. The versions below are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
+Each release targets one complete user workflow. Versions through 1.4.1 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
 
 | Version | Milestone | User outcome |
 | --- | --- | --- |
@@ -98,7 +98,8 @@ Each release targets one complete user workflow. The versions below are planning
 | 1.2.0 | Privacy & Control | Inspect and limit what leaves the device. |
 | 1.3.0 | Model Freedom | Choose a model for the current chat. |
 | 1.4.0 | Conversation History | Resume saved chats or keep a session temporary. |
-| 1.5.0 | Offline Voice | Dictate and hear text without a cloud speech service. |
+| 1.4.1 | Chat privacy and history fixes | Keep destination changes and saved turns isolated. |
+| 1.5.0 | Offline Voice | Dictate and listen offline, or select a cloud voice for playback. |
 | 1.6.0 | Voice Companion | Speak with Companion and interrupt its replies. |
 | 1.7.0 | Smarter Computer Use | Review, pause and recover multi-step desktop tasks. |
 | 1.8.0 | Multi-model Agent | Choose a compatible control model independently of chat. |
@@ -413,18 +414,151 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 - [x] Delete one conversation and then clear all. Verify both the list and search results after restart. Turning storage off stops new writes and explains what happens to existing records.
 - [x] Inspect stored fixtures for excluded data. Do not persist raw attachments, screenshots, microphone recordings or API credentials. A failed write preserves previously saved conversations and shows a recoverable error.
 
+## 1.4.1 Chat privacy and history fixes
+
+[PR #37](https://github.com/buihuynhhung/orbit/pull/37) merged at `10029c9`. [v1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) shipped at `d120708` on 2026-12-26. See [project status](PROJECT_STATUS.md) for CI, release checks and the limits of desktop testing.
+
+### Shipped fixes and automated coverage
+
+- [x] **P0 destination consent.** Bind cached context and pending files to their source. Ignore stale screenshots, keep reviewed omissions out of follow-ups and start a separate saved record after switching destinations. See [loopback tests](../src/crates/orbit-app/src/pipeline.rs) and [page tests](../tests/chat-privacy.cjs).
+- [x] **P0 history lifecycle.** Save completed pairs only. Invalidate the active save after clear, deletion of the current chat or opt-out. Isolate Temporary Chat and guard Resume against late or duplicate requests. See [native saves](../src/crates/orbit-app/src/chat_saves.rs) and [history tests](../tests/chat-history.cjs).
+- [x] **P1 Companion handoff.** Preserve the [panel origin](../src/crates/orbit-app/src/companion_win.rs) through import without starting another native chat or sending a request.
+- [x] **P1 storage capacity.** Exercise 99 and 100 pinned chats, preserve existing records on failure and allow a later save after freeing space. See [store tests](../src/crates/orbit-app/src/store.rs).
+
 ## 1.5.0 · Offline Voice
 
-### 15. Local speech recognition and playback
+### 15. Local speech recognition and selectable playback voices
 
-**Scope.** Add a local speech-to-text option alongside [Gemini transcription](../src/crates/orbit-providers/src/stt.rs). Evaluate `whisper.cpp` and `sherpa-onnx` with Vietnamese and English samples before choosing an engine. Support CPU inference first and evaluate optional GPU acceleration. Let users download, select and remove speech models. Expose offline playback through the existing [speech coordinator](../src/crates/orbit-app/src/speech.rs) and [Linux system speech](../src/crates/orbit-app/src/tts.rs). Show speech and chat destinations separately.
+**Planning only.** OV-01 through OV-07 have not started.
+
+**Scope.** Add a local speech-to-text option alongside [Gemini transcription](../src/crates/orbit-providers/src/stt.rs). Evaluate `whisper.cpp` and `sherpa-onnx` with Vietnamese, English and mixed Vietnamese–English sentences before choosing an engine. Support CPU inference first and evaluate optional GPU acceleration. Let users download, select and remove speech models. Expose offline playback through the existing [speech coordinator](../src/crates/orbit-app/src/speech.rs) and [Linux system speech](../src/crates/orbit-app/src/tts.rs). Add optional ElevenLabs, Fish Audio and VieNeu cloud voices in 1.5.0. Show recognition, Chat and playback destinations separately.
 
 **Acceptance**
 
 - [ ] With models installed, disconnect the network and transcribe and play back synthetic Vietnamese and English samples on CPU on Windows and Linux. Record transcript errors, latency, memory and model size against the same fixture set for each candidate.
+- [ ] Benchmark language switches within a single utterance separately from monolingual dictation. Report how often the recognizer preserves both Vietnamese diacritics and English technical terms.
+- [ ] Select, preview and use a voice from each new cloud provider for spoken answers. Switching voices leaves the microphone and Chat routes unchanged. Offline playback works without any cloud key.
 - [ ] Interrupt a download, retry, select a model and restart. Verify the selection persists, incomplete files cannot load and deleting the active model prompts for a replacement.
 - [ ] With a missing or corrupt model, show a recoverable error. Verify no audio or text reaches a cloud fallback. Sending a transcript to a remote chat model still follows the 1.2.0 destination rules.
 - [ ] Cancel recording and playback independently. Verify [dictation](../src/crates/orbit-app/src/voice.rs) ignores late results and releases the microphone.
+
+#### Remaining evidence before 1.5.0
+
+The maintainer reported a successful Windows test of the patch. Detailed desktop coverage remains open. Keep [MS-06](../documentation/02-feature-parity-spec.md#ms-06-release-readiness) and [CH-06](../documentation/02-feature-parity-spec.md#ch-06-release-readiness) evidence separate from release CI. A publishing run does not demonstrate a dry run on the original PR head.
+
+- [ ] On disposable Windows 10/11, X11 and GNOME Wayland sessions, check Companion import, same-destination follow-up, switching, transfer review, Stop, Cancel and retry. Compare the two loopback receivers with the review and resumed context after restart.
+- [ ] Repeat Clear from Settings and Chat, deletion, opt-out during a turn, re-enabling and Temporary Chat across restart. Inspect search results, saved records, the saving notice and Linux file mode `0600`.
+- [ ] Record the revision and platform for focus, Esc, clipboard restoration, narrow windows, themes and RTL. Keep sensitive reproductions [private](../.github/SECURITY.md).
+
+#### Proposed implementation sequence
+
+**Starting point in 1.4.1.** Both held shortcuts and click-to-dictate in [voice.rs](../src/crates/orbit-app/src/voice.rs) require a Gemini key before capture. The [recorder](../src/ui/voice/recorder.html) supplies in-memory WAV audio. [Speech](../src/crates/orbit-app/src/speech.rs) already supports Gemini, OpenAI and system playback. [Voice questions and translation](../src/crates/orbit-app/src/pipeline.rs) can use remote models independently of either speech choice.
+
+Deliver OV-01 through OV-07 in order. Start each change with a failing test. Agree on behavior and UI, then record the differences in [scope §1.5](../documentation/01-vision-and-scope.md) and the affected [parity rows](../documentation/02-feature-parity-spec.md) before implementation. Keep intermediate work off the automatic publication path. Estimate 23–38 engineering days, subject to OV-01, excluding prior fixes and time waiting for desktop verification.
+
+| Task | Deliverable | Priority | Engineering days |
+| --- | --- | --- | --- |
+| OV-01 | CPU and Vietnamese–English code-switching benchmarks | P0 | 4–7 |
+| OV-02 | Speech routing, settings and migration | P0 | 2–3 |
+| OV-03 | Verified model installation and removal | P0 | 3–5 |
+| OV-04 | Local dictation and push-to-talk | P0 | 3–5 |
+| OV-05 | Offline playback, cloud voice selection and cancellation | P0 | 6–10 |
+| OV-06 | Destination notices, consent and history | P0 | 2–3 |
+| OV-07 | Regression, packaging and release evidence | P0 | 3–5 |
+
+#### OV-01 — CPU benchmark and engine decision
+
+**Scope.** Compare `whisper.cpp` and `sherpa-onnx` in an isolated trial before adding production dependencies. Identify the exact runtime, model, quantization, license, distribution source and required native libraries for each candidate.
+
+**Acceptance**
+
+- [ ] Freeze a synthetic Vietnamese and English fixture set with reference text, short commands, longer dictation, silence and noise. Use identical mono 16 kHz PCM inputs, normalization rules and CPU thread limits. Agree on quality, response time, memory and package size budgets before scoring.
+- [ ] Add a separate code-switching set with multiple voices, switch points in both directions and several switches in one recording. Include app names, acronyms, commands and phrases such as “Mở Visual Studio Code rồi review pull request này.” Run each clip in one pass without manual language changes. Require transcription in the original languages without translation.
+- [ ] For each engine and model, report mixed-sentence word error rate, Vietnamese character error rate with diacritics, exact English term match rate and p95 latency. Define accepted spellings and thresholds before testing. Compare with the monolingual controls and report failures separately so a high overall score cannot hide missed switches.
+- [ ] On Windows x64 and Linux x64/ARM64, record hardware, sample count, per-language word and character error rates, false transcripts on silence, cold load, warm median and p95 transcription times, peak memory, binary growth and download/installed sizes. Run inference disconnected.
+- [ ] Demonstrate a reproducible build and load on each target without a GPU or development tools on the end user's machine. Record optional GPU trade-offs separately. Select an engine and model only if the budgets, redistribution terms and packaging checks pass. Otherwise record the blocker and revisit scope.
+
+#### OV-02 — Speech routing, settings and migration
+
+**Scope.** Define recognition choices and readiness in [orbit-core](../src/crates/orbit-core/src/settings.rs). Keep playback independent through the existing `ttsProvider`, `voice` and `rate` fields. Connect [Voice settings](../src/ui/settings/settings.html), the [bridge](../src/ui/bridge.js) and [Rust handlers](../src/crates/orbit-app/src/settings_ipc.rs). Keep model paths and credentials under native control.
+
+**Acceptance**
+
+- [ ] Fresh installs and 1.4.x upgrades retain Gemini recognition, existing playback preferences, shortcuts, provider overrides, approvals and history choices. Voice commands, spoken answers and control stay off on fresh installs. Opening Settings starts no download, capture or inference.
+- [ ] Round-trip local selection and a stable model ID through restart and unrelated partial saves. Reject unknown choices and malformed IPC in Rust. Preserve unknown settings fields and recover from failed writes without changing the active route.
+- [ ] Distinguish missing, installing, ready, damaged and incompatible models. An unavailable local choice remains local and offers repair or explicit reselection. A settings change during an operation cannot redirect its audio or text.
+
+#### OV-03 — Verified model installation and removal
+
+**Scope.** Offer Download, Cancel, Retry, Select and Remove in Voice settings. Use a versioned, trusted catalog with approved sources, file sizes, SHA-256 digests, languages and license information. Keep model files outside credentials and both history stores.
+
+**Acceptance**
+
+- [ ] Show source, size and disk requirements before download. Only explicit Download or Retry contacts the source. Reject arbitrary URLs, paths outside the model directory, unexpected redirects and oversized payloads. Send no provider keys or conversation data.
+- [ ] Stage on the destination volume, verify every required file before atomic activation and check integrity before loading. Simulate interruption, cancellation, disk full, incorrect digest and restart. Reject partial files, keep the previous installation usable and verify that retry succeeds.
+- [ ] Exercise installed and portable layouts. Prevent removal during active use. Prompt for a replacement before removing the selected model. Cancel preserves the current choice. With no replacement, keep local speech visibly unavailable until the user chooses one.
+
+#### OV-04 — Local dictation and push-to-talk
+
+**Scope.** Inject a local recognizer alongside [Gemini STT](../src/crates/orbit-providers/src/stt.rs). Run blocking work on a bounded worker outside the Tao event loop. Return results through `Ev::Transcript` with the original attempt ID. Keep native bindings behind the platform boundary and [audio validation](../src/crates/orbit-core/src/voice.rs) in core.
+
+**Acceptance**
+
+- [ ] With no Gemini key and external traffic blocked, dictate Vietnamese and English into [Chat](../src/ui/chat/chat.html) and exercise held voice commands against a loopback mock. Verify no automatic Chat send. Preserve the 400 ms hold threshold, 250 ms minimum audio and 30 s recording limit. Reject malformed, oversized or silent input without dispatch.
+- [ ] Retain the recorder-only microphone permission and level indicator. Release stops capture before inference. Esc, [hide](../src/crates/orbit-app/src/chat_win.rs), minimize, New chat, screen sharing, permission loss and timeout cancel the relevant attempt. Extend [dictation tests](../tests/chat-dictation.cjs) for delayed audio, duplicate completion and rapid restart.
+- [ ] A failed load or inference releases resources and permits a new attempt. A cancelled or stale result cannot edit a draft, start a command or trigger a retry. Gemini remains usable only when selected. Test its HTTP path with a loopback mock and reject redirects.
+
+#### OV-05 — Offline playback, cloud voice selection and cancellation
+
+**Scope.** Reuse [speech jobs](../src/crates/orbit-app/src/speech.rs), the [speech page](../src/ui/speech/speech.html) and [Linux system voices](../src/crates/orbit-linux/src/voices.rs) through [tts.rs](../src/crates/orbit-app/src/tts.rs). Establish which installed voices can operate locally on each platform before offering them as offline.
+
+Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/src/tts.rs). Let users choose a provider and voice in Settings, listen to a fixed sample and use that voice for Read aloud, Translate and read and spoken answers. Keep existing playback defaults on upgrade.
+
+| Cloud provider | Voice selection for 1.5.0 |
+| --- | --- |
+| [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) | Select an available voice or enter its `voice_id`. |
+| [Fish Audio](https://docs.fish.audio/features/text-to-speech) | Select a saved voice or enter a Voice Library ID as `reference_id`. |
+| [VieNeu](https://www.vieneu.io/giong-doc/api) | Select a Vietnamese preset or enter a supported `voice` identifier. |
+
+**Acceptance**
+
+- [ ] With networking blocked, play Vietnamese and English via Test voice, Read aloud, translated text from a local fixture and opt-in spoken answers. Verify actual output, language matching, rate 0.5–2 and long-text ordering. Missing or unconfirmed local voices give setup guidance without cloud synthesis or warm-up.
+- [ ] Bind engine, voice and rate to the playback job, including delayed translation. Change Settings mid-job and confirm the destination cannot change. Test the existing Gemini and OpenAI paths separately with mocks.
+- [ ] Save and restore each provider's voice ID across provider switches, partial saves and restart. Validate IDs in Rust. Fetch available voices only on explicit refresh where supported. Discard late lists and preview responses after a switch.
+- [ ] For all three adapters, use loopback mocks to verify the selected voice, provider-specific authentication, sample text and reply playback. Test missing keys, invalid voices, quota limits, timeouts and interrupted audio. Show a recoverable error without switching providers or replaying a potentially billable request automatically.
+- [ ] Repeat the shortcut or use Esc to stop. Verify voice-first Esc, chip dismissal, independent recording and playback cancellation, and no late chunks after Stop or a new job. Preserve focus and clipboard contents.
+
+#### OV-06 — Destination notices, consent and history
+
+**Scope.** Show where audio, text and replies go before the relevant action. Keep recognition, downstream processing and playback permissions separate. Reuse [Privacy Center](../src/crates/orbit-core/src/privacy.rs) and [Chat routing](../src/crates/orbit-core/src/chat_route.rs).
+
+| Entry point | Allowed next step after local recognition or selection |
+| --- | --- |
+| Chat microphone | Edit the draft. Only Send submits it to the displayed Chat route, subject to preview and transfer rules. |
+| Voice shortcut | Resolve the configured answer provider. Include selection only when requested. Apply destination consent before dispatch. |
+| Computer control | Keep the control switch, target, password, plan approval and cancellation checks. Recognition alone grants no execution permission. |
+| Translate and read | Disclose and authorize the Translate action's route separately from the selected playback voice. |
+| Cloud playback | Before enabling spoken replies or testing a voice, identify the provider, explain which text leaves the device and disclose potential charges. Preview uses only the fixed sample. |
+
+**Acceptance**
+
+- [ ] Store user-supplied keys separately per provider using DPAPI or Secret Service. Return only key presence to Settings. Reject redirects and verify that only the selected service receives its key and the text to speak. Exclude microphone audio, unrelated chat context and attachments.
+- [ ] Verify fully local, mixed and cloud choices with synthetic markers and two loopback receivers. Compare the notice, preview and actual payload. A route change, revocation or cancellation blocks stale dispatch. Monitor outbound attempts as well as successful requests. Require zero external attempts, including warm-up, during fully local use after installation.
+- [ ] Check logs, temporary files, settings and both history stores after success, failure, cancellation and restart. Exclude audio and unsent transcripts. Only completed, eligible Chat turns may retain sent text under opt-in [conversation history](../src/crates/orbit-core/src/chat_history.rs). Temporary Chat always bypasses storage.
+- [ ] Update English keys, all seven [translation tables](../data/i18n/), Linux wording and [exact counts](../src/crates/orbit-core/src/i18n.rs). Check placeholders, keyboard and screen reader labels, visible focus, narrow windows, themes and Arabic/Persian RTL.
+
+#### OV-07 — Regression, packaging and release evidence
+
+**Scope.** Validate the complete workflow on disposable systems. Update the three READMEs, [site and guides](../src/site/), [architecture](ARCHITECTURE.md), [development notes](DEVELOPMENT.md), [status](PROJECT_STATUS.md) and parity ledger with supported models, setup, offline limits, measurements and recovery steps.
+
+**Acceptance**
+
+- [ ] Run [formatting, locked Clippy, Rust, JS and Python checks](DEVELOPMENT.md#verification). Test fresh install, upgrade from 1.4.x, restart and removal on Windows 10/11, X11 and GNOME Wayland. Recheck F-41/42, F-50–56, F-70–75 and F-87, Companion, exclusions and the pre-1.5 checks above. Record SHA, platform, results and omissions. Resolve blocking P0/P1 findings before release.
+- [ ] Attach the OV-01 mixed-language results and a playback matrix for offline voices and all three new providers. Record preview, spoken reply, Stop and failure recovery for each. Distinguish mock results from authorized live checks with synthetic text.
+- [ ] Add failing [version tests](../tests/test_release_workflow.py) before changing the [automatic floor](../scripts/set_version.py). Expect 1.5.0 from 1.4.0, 1.4.1 or 1.4.5, then 1.5.1 and 1.5.2. Preserve higher tags, higher manifest versions and manual bumps. Keep `UPDATES_ENABLED` off.
+- [ ] Rehearse the exact release PR head with [`dry_run=true` and `bump=auto`](../.github/workflows/release.yml). Require 1.5.0, Windows x64 app before setup, portable ZIP, Linux x64/ARM64 packages, all 12 assets verified against checksums and a skipped publish job. Check native library loading on clean machines. Confirm the rehearsal created no tag or release.
+
+**Deferred beyond this feature.** Continuous listening, turn detection and interrupted Companion dialogue belong to 1.6.0. Keep GPU acceleration optional pending measurements. Global offline enforcement, new translation models and automatic cloud fallback are outside this milestone.
 
 ## 1.6.0 · Voice Companion
 
