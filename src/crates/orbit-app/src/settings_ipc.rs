@@ -217,6 +217,18 @@ impl App {
             "languages": serde_json::from_str::<Value>(LANGUAGES).unwrap_or(json!([])),
             "uiLanguages": orbit_core::i18n::UI_LANGS.iter().map(|(code, native)| json!({"code": code, "native": native})).collect::<Vec<_>>(),
             "historyCount": self.shared.store.history_list().len(),
+            "chatHistoryCount": self
+                .shared
+                .store
+                .chat_history_list(cfg.chat_history_retention_days)
+                .map(|v| v.len())
+                .unwrap_or(0),
+            "chatHistoryError": self
+                .shared
+                .store
+                .chat_history_list(cfg.chat_history_retention_days)
+                .err()
+                .map(|_| "Saved conversations could not be read."),
             "hasKey": has_key,
             "hasCompanionImage": self.companion_has_image(),
         })
@@ -374,6 +386,12 @@ impl App {
                 None => json!({"ok": false, "error": "Invalid entry."}),
                 Some(at) if self.shared.store.history_remove(at) => json!({"ok": true}),
                 Some(_) => json!({"ok": false, "error": "Entry not found."}),
+            },
+            "settings-chat-history-clear" => match self.shared.store.chat_history_clear() {
+                Ok(()) => json!({"ok": true}),
+                Err(_) => {
+                    json!({"ok": false, "error": "Could not clear conversation history. Try again."})
+                }
             },
             // Voice, updates and the tutorial arrive in later phases; the page still gets a well-formed answer.
             "tutorial-show" => {
@@ -555,11 +573,9 @@ impl SaveRuntime for App {
         self.apply_companion_privacy(next);
         self.shared.clear_excluded_context(next);
         self.chat_state.on_settings_saved(next);
+        let info = self.chat_info_payload(next);
         if let Some(c) = self.chat.as_mut() {
-            c.emit(
-                "chat-info",
-                &crate::pipeline::chat_info_for(next, &self.chat_state),
-            );
+            c.emit("chat-info", &info);
         }
         self.apply_theme(next);
         self.sync_mouse_hook(next);

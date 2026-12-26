@@ -492,6 +492,24 @@
 
     <section id="p-history" role="tabpanel" aria-labelledby="tab-history" hidden>
       <h1>History</h1>
+      <h2 class="sect">Conversation history</h2>
+      <div class="group">
+        <div class="row">
+          <label class="name" for="chathistory">Save chat conversations<small id="chathistcount">Off by default. Stored only on this PC. Raw attachments, screenshots, audio and API keys are never saved.</small></label>
+          <div class="ctl"><button id="chathistclear" class="link" type="button" disabled>Clear saved chats</button><input id="chathistory" class="switch" type="checkbox" role="switch" /></div>
+        </div>
+        <div class="row">
+          <label class="name" for="chatretention">Keep conversations for<small>Pinned conversations stay until you delete them.</small></label>
+          <select id="chatretention">
+            <option value="7">7 days</option>
+            <option value="30">30 days</option>
+            <option value="90">90 days</option>
+            <option value="0">Until deleted</option>
+          </select>
+        </div>
+      </div>
+      <p class="note" id="chathistnote">Temporary chats are never saved, even when conversation history is on.</p>
+      <h2 class="sect">Action history</h2>
       <p class="lede">Your recent results, newest first.</p>
       <div class="hist-tools">
         <input id="histsearch" type="text" placeholder="Search history" aria-label="Search history" autocomplete="off" />
@@ -1461,6 +1479,10 @@
     $("autostart").checked = d.settings.autoStart && !d.portable;
     $("autostart").disabled = d.portable;
     $("history").checked = d.settings.history;
+    $("chathistory").checked = !!d.settings.chatHistory;
+    $("chathistory").setAttribute("aria-checked", String(!!d.settings.chatHistory));
+    $("chatretention").value = String(d.settings.chatHistoryRetentionDays ?? 30);
+    showChatHist(d.chatHistoryCount || 0, d.chatHistoryError || "");
     $("theme").value = d.settings.theme;
     $("popupfollow").checked = d.settings.popupFollowPointer;
     $("menustyle").value = d.settings.menuStyle;
@@ -1905,6 +1927,8 @@
       ollamaKeepAlive: $("keepalive").value,
       autoStart: $("autostart").checked,
       history: $("history").checked,
+      chatHistory: $("chathistory").checked,
+      chatHistoryRetentionDays: parseInt($("chatretention").value, 10),
       theme: $("theme").value,
       popupFollowPointer: $("popupfollow").checked,
       menuStyle: $("menustyle").value,
@@ -1969,6 +1993,38 @@
   };
   $("autostart").onchange = save;
   $("history").onchange = save;
+  let chatHistCount = 0;
+  let chatHistErr = "";
+  function showChatHist(n, err = "") {
+    chatHistCount = n;
+    chatHistErr = err;
+    $("chathistclear").disabled = !n && !err;
+    if (err) {
+      $("chathistnote").textContent = err;
+      return;
+    }
+    const on = $("chathistory").checked;
+    if (!on && n > 0) {
+      $("chathistnote").textContent = "Conversation history is off. New chats are not saved; existing conversations stay on this PC until you delete them.";
+    } else if (n > 0) {
+      $("chathistnote").textContent = n + " saved conversations on this PC. Temporary chats are never saved.";
+    } else {
+      $("chathistnote").textContent = "Temporary chats are never saved, even when conversation history is on.";
+    }
+  }
+  $("chathistory").onchange = () => {
+    $("chathistory").setAttribute("aria-checked", String($("chathistory").checked));
+    showChatHist(chatHistCount, chatHistErr);
+    save();
+  };
+  $("chatretention").onchange = save;
+  $("chathistclear").onclick = async () => {
+    if (!confirm("Delete all saved conversations?")) return;
+    const r = await window.orbit.clearChatHistory();
+    if (!r || !r.ok) { say((r && r.error) || "Could not clear conversation history. Try again.", false); return; }
+    showChatHist(0, "");
+    say("Saved conversations cleared", true);
+  };
   $("theme").onchange = save;
   $("popupfollow").onchange = save;
   $("menustyle").onchange = save;

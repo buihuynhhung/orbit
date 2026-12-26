@@ -107,6 +107,24 @@ impl EndpointKey {
     pub fn is_local(&self) -> bool {
         self.destination.local
     }
+
+    /// Stable SHA-256 fingerprint of `(provider, scheme, host, port, base_path)`
+    /// so saved conversations can detect endpoint or Custom path changes across
+    /// restarts without persisting private URL paths in plaintext.
+    pub fn fingerprint(&self) -> String {
+        let provider = serde_json::to_value(self.provider)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let canonical = format!(
+            "{provider}\0{}\0{}\0{}\0{}",
+            self.scheme, self.destination.host, self.port, self.base_path
+        );
+        format!(
+            "ep:{}",
+            crate::chat_history::sha256_hex(canonical.as_bytes())
+        )
+    }
 }
 
 fn parse_port(host: &str, scheme: &str) -> Option<u16> {

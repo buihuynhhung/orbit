@@ -146,6 +146,60 @@
   #transfer-bar .t-warn { color: var(--danger); font-weight: 600; }
   #transfer-bar .t-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   #transfer-bar label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  #history-btn, #temp-btn { height: 30px; padding: 0 10px; font-size: 12px; flex: none; }
+  #temp-btn.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  #temp-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-top: 8px; padding: 8px 12px; border-radius: 12px;
+    background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge); font-size: 12px; color: var(--ink-2);
+  }
+  #temp-banner[hidden] { display: none; }
+  #temp-banner button { height: 26px; padding: 0 10px; font-size: 12px; }
+  #history-drawer {
+    position: absolute; top: calc(100% + 6px); inset-inline-start: 0; z-index: 21;
+    width: min(400px, calc(100vw - 32px)); max-height: min(480px, calc(100vh - 110px));
+    display: flex; flex-direction: column; gap: 10px; padding: 12px;
+    border-radius: 16px; background: var(--panel); color: var(--ink);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2), inset 0 0 0 1px var(--edge);
+    overflow-y: auto;
+  }
+  #history-drawer[hidden] { display: none; }
+  .h-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .h-head b { font-size: 13px; }
+  .h-head .h-actions { display: flex; align-items: center; gap: 6px; }
+  .h-head button { height: 28px; padding: 0 10px; font-size: 12px; }
+  #hist-search {
+    width: 100%; height: 34px; padding: 0 10px; border-radius: 10px; border: 0;
+    background: var(--bg); color: var(--ink); font: 400 13px/1 var(--font);
+    box-shadow: inset 0 0 0 1px var(--edge); unicode-bidi: plaintext;
+  }
+  .h-status { font-size: 12px; color: var(--ink-2); }
+  .h-status.err { color: var(--danger); }
+  .h-status:empty { display: none; }
+  .h-list { display: flex; flex-direction: column; gap: 8px; }
+  .h-item {
+    display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px;
+    background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge); text-align: start;
+  }
+  .h-item.active { box-shadow: inset 0 0 0 2px var(--accent); }
+  .h-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .h-title {
+    font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext;
+  }
+  .h-pin { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); flex: none; }
+  .h-meta { font-size: 11px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .h-preview { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+  .h-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .h-tools button { height: 24px; padding: 0 8px; font-size: 11px; }
+  .h-rename { display: flex; align-items: center; gap: 6px; }
+  .h-rename input {
+    flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 8px; border: 0;
+    background: var(--bg); color: var(--ink); font: 400 12px/1 var(--font);
+    box-shadow: inset 0 0 0 1px var(--edge); unicode-bidi: plaintext;
+  }
+  .h-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; border-top: 1px solid var(--edge); }
+  .h-foot button { height: 28px; padding: 0 10px; font-size: 12px; }
   body.dragging main { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 16px; }
   .hint { padding: 0 2px 12px; font-size: 12px; color: var(--ink-2); }
 
@@ -157,14 +211,32 @@
 <body>
 <main>
   <header>
+    <button id="history-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="Conversation history">History</button>
     <h1>Chat</h1>
     <span id="who"></span>
     <button id="model-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="Choose model">
       <span id="model-label" class="m-label" data-notr></span>
       <span id="model-badge" class="m-badge">Default</span>
     </button>
+    <button id="temp-btn" type="button" aria-pressed="false" title="Start a temporary chat that is never saved">Temporary</button>
     <button id="settings" type="button" hidden>Open settings</button>
     <button id="new" type="button">New chat</button>
+    <div id="history-drawer" role="dialog" aria-label="Conversation history" hidden>
+      <div class="h-head">
+        <b>Saved chats</b>
+        <div class="h-actions">
+          <button id="hist-temp" type="button">New temporary chat</button>
+          <button id="hist-close" type="button">Close</button>
+        </div>
+      </div>
+      <input id="hist-search" type="text" placeholder="Search saved chats" aria-label="Search saved chats" autocomplete="off" />
+      <div id="hist-status" class="h-status" role="status"></div>
+      <div id="hist-list" class="h-list" role="list"></div>
+      <div class="h-foot">
+        <button id="hist-settings" type="button">Open settings</button>
+        <button id="hist-clear" type="button" hidden>Clear saved chats</button>
+      </div>
+    </div>
     <div id="picker" role="dialog" aria-label="Choose model" hidden>
       <div class="p-head">
         <b>Choose model</b>
@@ -185,6 +257,10 @@
       </div>
     </div>
   </header>
+  <div id="temp-banner" hidden>
+    <span>Temporary chat — messages in this session are never saved.</span>
+    <button id="temp-exit" type="button">New chat</button>
+  </div>
   <div id="log" role="log" aria-live="polite">
     <div id="empty"><b>Ask anything</b><span id="privacy"></span></div>
   </div>
@@ -221,6 +297,7 @@
   let history = []; // the conversation as sent to the provider: user, assistant, user, ...
   let busy = false, reviewing = false, turn = 0, live = null; // live: { id, user, wrap, bubble, text }
   let pickerOpen = false, pickerCatalog = null, pickerSelectedId = null, pickerReq = 0, refreshReq = 0;
+  let historyOpen = false, historyItems = [], historyEnabled = false, historyReq = 0, renamingId = null;
   let savedView = null;
   let pendingSwitch = null; // { prevInfo, prevProviderId, prevModel, prevWasOverride, localToRemote }
 
@@ -350,11 +427,12 @@
   }
 
   function syncSwitchState() {
-    const btn = $("model-btn");
-    if (!btn) return;
     const disabled = !canSwitch();
-    btn.disabled = disabled;
+    if ($("model-btn")) $("model-btn").disabled = disabled;
+    if ($("history-btn")) $("history-btn").disabled = disabled;
+    if ($("temp-btn")) $("temp-btn").disabled = disabled;
     if (disabled && pickerOpen) closePicker(false);
+    if (disabled && historyOpen) closeHistory(false);
   }
 
   function setBusy(on) {
@@ -506,10 +584,12 @@
   });
   window.orbit.onChatFocus(() => input.focus());
 
-  function reset() {
+  function reset(temporary = false) {
     window.orbit.chatStop();
-    if (typeof window.orbit.chatNew === "function") window.orbit.chatNew();
+    if (temporary && typeof window.orbit.chatTemp === "function") window.orbit.chatTemp();
+    else if (typeof window.orbit.chatNew === "function") window.orbit.chatNew();
     closePicker(false);
+    closeHistory(false);
     history = [];
     origin = null;
     pendingSwitch = null;
@@ -625,7 +705,9 @@
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); send(); });
   $("stop").onclick = () => window.orbit.chatStop();
-  $("new").onclick = reset;
+  $("new").onclick = () => reset(false);
+  if ($("temp-btn")) $("temp-btn").onclick = () => reset(true);
+  if ($("temp-exit")) $("temp-exit").onclick = () => reset(false);
   $("settings").onclick = () => window.orbit.chatSettings();
   input.addEventListener("input", grow);
   input.addEventListener("keydown", (e) => {
@@ -634,7 +716,8 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !e.isComposing) {
       e.preventDefault();
-      if (pickerOpen) closePicker(true);
+      if (historyOpen) closeHistory(true);
+      else if (pickerOpen) closePicker(true);
       else if (dict !== "idle") stopDict(); // the first Esc only cancels the recording
       else window.orbit.chatClose();
     }
@@ -781,6 +864,7 @@
   async function openPicker() {
     if (!canSwitch()) return;
     if (pickerOpen) { closePicker(true); return; }
+    closeHistory(false);
     savedView = {
       scrollTop: log.scrollTop || 0,
       start: typeof input.selectionStart === "number" ? input.selectionStart : null,
@@ -839,6 +923,12 @@
   };
   if ($("transfer-cancel")) $("transfer-cancel").onclick = async () => {
     if (!pendingSwitch || !canSwitch()) return;
+    if (pendingSwitch.fromSaved) {
+      pendingSwitch = null;
+      syncTransferBar();
+      input.focus();
+      return;
+    }
     const prev = pendingSwitch;
     if (prev.prevWasOverride && prev.prevProviderId && typeof window.orbit.chatSelect === "function") {
       const res = await window.orbit.chatSelect(prev.prevProviderId, prev.prevModel || "");
@@ -900,9 +990,270 @@
     });
   }
 
+  function closeHistory(restoreFocus) {
+    if (!historyOpen) return;
+    historyOpen = false;
+    historyReq++;
+    renamingId = null;
+    const d = $("history-drawer");
+    if (d) d.hidden = true;
+    const btn = $("history-btn");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    if (restoreFocus) input.focus();
+  }
+
+  function historyNote(text, isErr = false) {
+    const el = $("hist-status");
+    if (!el) return;
+    el.textContent = text || "";
+    el.classList.toggle("err", !!isErr);
+  }
+
+  function renderHistory() {
+    const list = $("hist-list");
+    if (!list) return;
+    const q = ($("hist-search") ? $("hist-search").value : "").trim();
+    if ($("hist-clear")) $("hist-clear").hidden = !historyItems.length;
+    list.replaceChildren();
+    if (!historyItems.length) {
+      if (q) historyNote("No saved conversations match your search.", false);
+      else if (!historyEnabled) historyNote("Conversation history is off. Turn it on in Settings, History to save new chats.", false);
+      else historyNote("No saved conversations yet.", false);
+      return;
+    }
+    historyNote(
+      historyEnabled ? "" : "Conversation history is off. New chats are not saved; existing conversations stay on this PC until you delete them.",
+      false
+    );
+    const activeId = shown && shown.conversationId;
+    for (const item of historyItems) {
+      const card = document.createElement("div");
+      card.className = "h-item";
+      card.setAttribute("role", "listitem");
+      card.classList.toggle("active", !!(activeId && activeId === item.id));
+
+      if (renamingId === item.id) {
+        const form = document.createElement("div");
+        form.className = "h-rename";
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.maxLength = 120;
+        inp.value = item.title;
+        inp.setAttribute("aria-label", "Conversation name");
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "primary";
+        saveBtn.textContent = "Save";
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.textContent = "Cancel";
+        const commit = async () => {
+          if (typeof window.orbit.chatHistoryRename !== "function") return;
+          const r = await window.orbit.chatHistoryRename(item.id, inp.value);
+          if (r && r.ok) {
+            renamingId = null;
+            if (Array.isArray(r.items)) historyItems = r.items;
+            renderHistory();
+          } else {
+            historyNote((r && r.error) || "Could not save. Try again.", true);
+          }
+        };
+        saveBtn.onclick = () => { void commit(); };
+        cancelBtn.onclick = () => { renamingId = null; renderHistory(); };
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); void commit(); }
+          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); renamingId = null; renderHistory(); }
+        });
+        form.append(inp, saveBtn, cancelBtn);
+        card.appendChild(form);
+        list.appendChild(card);
+        setTimeout(() => { inp.focus(); inp.select(); }, 0);
+        continue;
+      }
+
+      const row = document.createElement("div");
+      row.className = "h-row";
+      const title = document.createElement("span");
+      title.className = "h-title";
+      title.setAttribute("data-notr", "");
+      title.textContent = item.title;
+      row.appendChild(title);
+      if (item.pinned) {
+        const badge = document.createElement("span");
+        badge.className = "h-pin";
+        badge.textContent = "Pinned";
+        row.appendChild(badge);
+      }
+      card.appendChild(row);
+
+      const meta = document.createElement("div");
+      meta.className = "h-meta";
+      meta.setAttribute("data-notr", "");
+      meta.textContent = [item.provider, item.model, item.host].filter(Boolean).join(" · ");
+      card.appendChild(meta);
+
+      if (item.preview) {
+        const prev = document.createElement("div");
+        prev.className = "h-preview";
+        prev.setAttribute("data-notr", "");
+        prev.textContent = item.preview;
+        card.appendChild(prev);
+      }
+
+      const tools = document.createElement("div");
+      tools.className = "h-tools";
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "primary";
+      openBtn.textContent = "Resume";
+      openBtn.onclick = () => { void openSavedConversation(item.id); };
+
+      const renBtn = document.createElement("button");
+      renBtn.type = "button";
+      renBtn.textContent = "Rename";
+      renBtn.onclick = () => { renamingId = item.id; renderHistory(); };
+
+      const pinBtn = document.createElement("button");
+      pinBtn.type = "button";
+      pinBtn.textContent = item.pinned ? "Unpin" : "Pin";
+      pinBtn.onclick = async () => {
+        if (typeof window.orbit.chatHistoryPin !== "function") return;
+        const r = await window.orbit.chatHistoryPin(item.id, !item.pinned);
+        if (r && r.ok) {
+          if (Array.isArray(r.items)) historyItems = r.items;
+          renderHistory();
+        } else {
+          historyNote((r && r.error) || "Could not save. Try again.", true);
+        }
+      };
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.textContent = "Delete";
+      delBtn.onclick = async () => {
+        if (typeof window.orbit.chatHistoryDelete !== "function") return;
+        const r = await window.orbit.chatHistoryDelete(item.id);
+        if (r && r.ok) {
+          if (Array.isArray(r.items)) historyItems = r.items;
+          renderHistory();
+        } else {
+          historyNote((r && r.error) || "Could not save. Try again.", true);
+        }
+      };
+
+      tools.append(openBtn, renBtn, pinBtn, delBtn);
+      card.appendChild(tools);
+      list.appendChild(card);
+    }
+  }
+
+  async function loadHistory(query = "") {
+    if (typeof window.orbit.chatHistoryList !== "function") return;
+    const req = ++historyReq;
+    const res = await window.orbit.chatHistoryList(query);
+    if (!historyOpen || req !== historyReq || !res) return;
+    historyEnabled = !!res.enabled;
+    if (res.ok && Array.isArray(res.items)) {
+      historyItems = res.items;
+      renderHistory();
+    } else {
+      historyItems = [];
+      renderHistory();
+      historyNote(res.error || "Saved conversations could not be read.", true);
+    }
+  }
+
+  async function openHistory() {
+    if (!canSwitch()) return;
+    if (historyOpen) { closeHistory(true); return; }
+    closePicker(false);
+    historyOpen = true;
+    renamingId = null;
+    const d = $("history-drawer");
+    if (d) d.hidden = false;
+    const btn = $("history-btn");
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    const q = $("hist-search") ? $("hist-search").value : "";
+    await loadHistory(q);
+    if (historyOpen && $("hist-search")) $("hist-search").focus();
+  }
+
+  async function openSavedConversation(id) {
+    if (!canSwitch() || typeof window.orbit.chatHistoryOpen !== "function") return;
+    const res = await window.orbit.chatHistoryOpen(id);
+    if (!res || !res.ok || !res.conversation) {
+      historyNote((res && res.error) || "Could not open that conversation.", true);
+      return;
+    }
+    const conv = res.conversation;
+    const msgRoute = res.destinationChanged
+      ? (conv.origin && conv.origin.fingerprint) || "saved-origin"
+      : (res.info && res.info.route) || null;
+    history = [];
+    live = null;
+    pending = [];
+    renderFiles();
+    log.querySelectorAll(".msg").forEach((m) => m.remove());
+    for (const m of conv.messages || []) {
+      history.push({ role: m.role, content: m.content, route: msgRoute });
+      const added = addMsg(m.role, m.content);
+      if (m.role === "assistant") addTools(added.wrap, m.content);
+    }
+    origin = msgRoute;
+    pendingSwitch = res.destinationChanged
+      ? {
+          prevInfo: null,
+          prevProviderId: null,
+          prevModel: "",
+          prevWasOverride: false,
+          localToRemote: !!res.localToRemote,
+          fromSaved: true,
+        }
+      : null;
+    if (res.info) showDestination(res.info);
+    else syncTransferBar();
+    closeHistory(true);
+    syncEmpty();
+    toBottom();
+  }
+
+  if ($("history-btn")) $("history-btn").onclick = () => { void openHistory(); };
+  if ($("hist-close")) $("hist-close").onclick = () => closeHistory(true);
+  if ($("hist-temp")) $("hist-temp").onclick = () => { reset(true); };
+  if ($("hist-settings")) $("hist-settings").onclick = () => { closeHistory(false); window.orbit.chatSettings(); };
+  if ($("hist-search")) $("hist-search").addEventListener("input", () => { void loadHistory($("hist-search").value); });
+  if ($("hist-clear")) $("hist-clear").onclick = async () => {
+    if (typeof window.orbit.chatHistoryClear !== "function") return;
+    if (typeof confirm === "function" && !confirm("Delete all saved conversations?")) return;
+    const r = await window.orbit.chatHistoryClear();
+    if (r && r.ok) {
+      historyItems = [];
+      renderHistory();
+    } else {
+      historyNote((r && r.error) || "Could not clear conversation history. Try again.", true);
+    }
+  };
+  if (typeof window.orbit.onChatHistoryUpdated === "function") {
+    window.orbit.onChatHistoryUpdated(() => {
+      if (historyOpen) void loadHistory($("hist-search") ? $("hist-search").value : "");
+    });
+  }
+  if (typeof window.orbit.onChatHistoryError === "function") {
+    window.orbit.onChatHistoryError((p) => {
+      if (p && p.message) note(p.message);
+    });
+  }
+
   function showDestination(i) {
     if (!i || !i.route) return;
     shown = i;
+    historyEnabled = !!i.historyEnabled;
+    const isTemp = !!i.temporary;
+    if ($("temp-banner")) $("temp-banner").hidden = !isTemp;
+    if ($("temp-btn")) {
+      $("temp-btn").classList.toggle("on", isTemp);
+      $("temp-btn").setAttribute("aria-pressed", String(isTemp));
+    }
     const name = formatDestination(i);
     $("who").textContent = [name, i.model].filter(Boolean).join(" · ");
     $("who").title = $("who").textContent;
@@ -913,7 +1264,13 @@
       $("model-btn").classList.toggle("warn", i.available === false);
       $("model-btn").title = $("who").textContent;
     }
-    $("privacy").textContent = "Your messages go only to " + name + ", and only when you press Send. Orbit does not save the conversation.";
+    if (isTemp) {
+      $("privacy").textContent = "Temporary chat: your messages go only to " + name + ", and are never saved.";
+    } else if (i.historyEnabled) {
+      $("privacy").textContent = "Your messages go only to " + name + ", and only when you press Send. Saved locally on this PC.";
+    } else {
+      $("privacy").textContent = "Your messages go only to " + name + ", and only when you press Send. Orbit does not save the conversation.";
+    }
     if (i.available === false && i.reason) {
       note(i.reason);
       $("settings").hidden = i.fix !== "settings";

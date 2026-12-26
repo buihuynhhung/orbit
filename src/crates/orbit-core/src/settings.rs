@@ -147,6 +147,10 @@ pub const MAX_POPUP_WIDTH: u16 = 1600;
 pub const MIN_POPUP_HEIGHT: u16 = 120;
 pub const MAX_POPUP_HEIGHT: u16 = 1400;
 
+fn default_chat_history_retention_days() -> u16 {
+    crate::chat_history::CHAT_HISTORY_DEFAULT_RETENTION_DAYS
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -166,6 +170,12 @@ pub struct Settings {
     pub voice: String,
     pub rate: f64,
     pub history: bool,
+    /// Opt-in local conversation history (1.4.0, separate from action `history`). Off by default.
+    #[serde(default)]
+    pub chat_history: bool,
+    /// Retention days for unpinned saved conversations (`7`, `30`, `90`, or `0` = keep until deleted).
+    #[serde(default = "default_chat_history_retention_days")]
+    pub chat_history_retention_days: u16,
     pub custom_actions: Vec<CustomAction>,
     pub builtin_overrides: BuiltinOverrides,
     #[serde(default)]
@@ -236,6 +246,8 @@ impl Default for Settings {
             voice: String::new(),
             rate: 1.0,
             history: false,
+            chat_history: false,
+            chat_history_retention_days: crate::chat_history::CHAT_HISTORY_DEFAULT_RETENTION_DAYS,
             custom_actions: vec![],
             builtin_overrides: BuiltinOverrides::new(),
             context_profiles: ContextProfiles::default(),
@@ -964,6 +976,22 @@ fn validate(input: &Value, previous_actions: Option<&[CustomAction]>) -> Result<
             .unwrap_or(crate::companion::AUTO)
     };
 
+    let chat_history_retention_days = match o.get("chatHistoryRetentionDays") {
+        None => d.chat_history_retention_days,
+        Some(v) => match v
+            .as_u64()
+            .or_else(|| {
+                v.as_f64()
+                    .filter(|f| f.fract() == 0.0 && *f >= 0.0)
+                    .map(|f| f as u64)
+            })
+            .and_then(|n| u16::try_from(n).ok())
+        {
+            Some(days) if crate::chat_history::valid_retention_days(days) => days,
+            _ => return Err("Chat history retention is not valid.".into()),
+        },
+    };
+
     Ok(Settings {
         language,
         ui_language,
@@ -979,6 +1007,8 @@ fn validate(input: &Value, previous_actions: Option<&[CustomAction]>) -> Result<
         voice,
         rate: (rate * 100.0).round() / 100.0,
         history: flag("history", false),
+        chat_history: flag("chatHistory", false),
+        chat_history_retention_days,
         custom_actions: custom,
         builtin_overrides: builtins,
         context_profiles,
@@ -2070,5 +2100,40 @@ mod tests {
         assert!(!migrated.hold_release);
         assert!(!migrated.selection_button);
         assert_eq!(migrated.mouse_trigger, MouseTrigger::Off);
+    }
+
+    #[test]
+    fn ch01_chat_history_settings_default_off_and_validate_retention() {
+        let def = Settings::default();
+        assert!(!def.chat_history);
+        assert_eq!(
+            def.chat_history_retention_days,
+            crate::chat_history::CHAT_HISTORY_DEFAULT_RETENTION_DAYS
+        );
+
+        // Upgrading from 1.3.x keeps chat_history off even when action history is on.
+        let migrated = migrate_settings(&json!({ "history": true, "provider": "ollama" }));
+        assert!(migrated.history);
+        assert!(!migrated.chat_history);
+        assert_eq!(migrated.chat_history_retention_days, 30);
+
+        for days in [0u16, 7, 30, 90] {
+            let next = validate_settings_with_current(
+                &json!({ "chatHistory": true, "chatHistoryRetentionDays": days }),
+                &migrated,
+            )
+            .unwrap();
+            assert!(next.chat_history);
+            assert_eq!(next.chat_history_retention_days, days);
+            assert!(next.history);
+        }
+
+        for invalid in [json!(14), json!(-1), json!("30"), json!(null)] {
+            assert!(validate_settings_with_current(
+                &json!({ "chatHistoryRetentionDays": invalid }),
+                &migrated,
+            )
+            .is_err());
+        }
     }
 }
