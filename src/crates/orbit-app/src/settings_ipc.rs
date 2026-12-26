@@ -387,7 +387,7 @@ impl App {
                 Some(at) if self.shared.store.history_remove(at) => json!({"ok": true}),
                 Some(_) => json!({"ok": false, "error": "Entry not found."}),
             },
-            "settings-chat-history-clear" => match self.shared.store.chat_history_clear() {
+            "settings-chat-history-clear" => match self.clear_saved_chats() {
                 Ok(()) => json!({"ok": true}),
                 Err(_) => {
                     json!({"ok": false, "error": "Could not clear conversation history. Try again."})
@@ -566,12 +566,15 @@ impl SaveRuntime for App {
         if self
             .chat_ctx
             .as_ref()
-            .is_some_and(|c| !next.permits_context(c))
+            .is_some_and(|(_, c)| !next.permits_context(c))
         {
             self.chat_ctx = None;
         }
         self.apply_companion_privacy(next);
         self.shared.clear_excluded_context(next);
+        if self.chat_origin.is_some() || self.chat_saves.pending.is_some() {
+            self.chat_saves.settings_changed(next.chat_history);
+        }
         self.chat_state.on_settings_saved(next);
         let info = self.chat_info_payload(next);
         if let Some(c) = self.chat.as_mut() {

@@ -98,6 +98,7 @@ test("Continue in chat preserves the panel destination even after a switch", () 
   f.window.__emit("chat-info", b);
   const messages = [{role:"user",content:"old"},{role:"assistant",content:"answer"}];
   f.window.__emit("chat-load", {route:a.route,messages});
+  assert.equal(f.sent.some(m => m.ch === "chat-new"), false);
   f.send("follow up");
   assert.equal(f.turns().length, 0);
   f.window.__emit("chat-info", a);
@@ -177,6 +178,138 @@ const catalogFixture = {
     },
   ],
 };
+
+async function changeRoute(f, info, index = 1) {
+  f.get("model-btn").onclick();
+  f.window.__resolve(f.sent.findLast(m => m.ch === "chat-models").id, catalogFixture);
+  await new Promise(setImmediate);
+  f.get("picker-providers").children[index].onclick();
+  f.get("picker-apply").onclick();
+  const request = f.sent.findLast(m => m.ch === "chat-select");
+  f.window.__emit("chat-info", info);
+  f.window.__resolve(request.id, {ok:true, info});
+  await new Promise(setImmediate);
+}
+
+const held = {kind:"image",name:"held.png",mime:"image/png",data:"iVBORw0KGgo="};
+for (const prior of [false, true]) {
+  test(`held files stay with their destination after two sends (prior turns: ${prior})`, async () => {
+    const f = page();
+    f.window.__emit("chat-info", a);
+    if (prior) {
+      f.send("A");
+      f.window.__emit("chat-done", {id:1,text:"from A"});
+    }
+    f.window.__emit("chat-attach", held);
+    await changeRoute(f, b);
+    f.send("B");
+    assert.deepEqual(f.turns().at(-1).a[1], [{role:"user",content:"B"}]);
+    f.window.__emit("chat-done", {id:f.turns().length,text:"from B"});
+    f.send("more");
+    assert.deepEqual(f.turns().at(-1).a[1].map(m => m.attachments), [undefined,undefined,undefined]);
+    f.window.__emit("chat-done", {id:f.turns().length,text:"more B"});
+    await changeRoute(f, a, 0);
+    assert.equal(f.get("files").children.length, 1);
+    f.get("transfer-include").checked = true;
+    f.send("return");
+    assert.deepEqual(f.turns().at(-1).a[1].at(-1).attachments, [held]);
+    assert.equal(f.turns().at(-1).a[3], true);
+  });
+}
+
+test("a file selected before the first turn can cross only after review", async () => {
+  const f = page();
+  f.window.__emit("chat-info", a);
+  f.window.__emit("chat-attach", held);
+  await changeRoute(f, b);
+  assert.equal(f.get("transfer-bar").hidden, false);
+  f.get("transfer-include").checked = true;
+  f.send("transfer");
+  assert.deepEqual(f.turns()[0].a.slice(3), [true, "transfer"]);
+  assert.deepEqual(f.turns()[0].a[1][0].attachments, [held]);
+});
+
+test("a reply stays on the accepted route during a Settings change", () => {
+  const f = page();
+  f.window.__emit("chat-info", a);
+  f.send("first");
+  f.window.__emit("chat-info", b);
+  f.window.__emit("chat-done", {id:1,text:"reply"});
+  f.window.__emit("chat-info", a);
+  f.send("again");
+  assert.deepEqual(f.turns()[1].a[1].map(m=>m.content), ["first","reply","again"]);
+});
+
+test("stopping midway through a transfer restores the original draft and switch", async () => {
+  const f = page();
+  f.window.__emit("chat-info", a);
+  f.send("A");
+  f.window.__emit("chat-done", {id:1,text:"reply"});
+  await changeRoute(f, b);
+  f.send("draft");
+  f.window.__emit("chat-delta", {id:2,text:"partial"});
+  f.window.__emit("chat-stopped", {id:2});
+  assert.equal(f.get("input").value, "draft");
+  assert.equal(f.get("transfer-bar").hidden, false);
+  f.send("retry");
+  assert.deepEqual(f.turns().at(-1).a[1], [{role:"user",content:"retry"}]);
+});
+
+test("a reviewed attachment is never replayed from the unfiltered draft", async () => {
+  const f = page();
+  f.window.__emit("chat-info", a);
+  f.send("A");
+  f.window.__emit("chat-done", {id:1,text:"reply"});
+  f.window.__emit("chat-attach", held);
+  await changeRoute(f, b);
+  f.get("transfer-include").checked = true;
+  f.send("transfer");
+  f.window.__emit("chat-done", {id:2,text:"B"});
+  f.send("again");
+  assert.ok(f.turns()[1].a[1].at(-1).attachments);
+  assert.equal(f.turns()[2].a[1].some(m => m.attachments), false);
+});
+
+for (const stopped of [false, true]) {
+  test(`files omitted at review stay out of follow-ups (stopped: ${stopped})`, () => {
+    const f = page();
+    f.window.__emit("chat-info", a);
+    f.window.__emit("chat-attach", held);
+    f.send("first");
+    f.window.__emit("chat-review", {active:true});
+    f.window.__emit("chat-review", {active:false});
+    if (stopped) {
+      f.window.__emit("chat-delta", {id:1,text:"partial"});
+      f.window.__emit("chat-stopped", {id:1});
+    } else {
+      f.window.__emit("chat-done", {id:1,text:"done",attachmentsOmitted:true});
+    }
+    f.send("more");
+    assert.equal(f.turns()[1].a[1][0].content, "first");
+    assert.equal(f.turns()[1].a[1][0].attachments, undefined);
+  });
+}
+
+test("a stopped partial reply never follows a destination switch", async () => {
+  const f = page();
+  f.window.__emit("chat-info", a);
+  f.send("A");
+  f.window.__emit("chat-delta", {id:1,text:"partial A"});
+  f.window.__emit("chat-stopped", {id:1});
+  await changeRoute(f, b);
+  f.send("B");
+  f.window.__emit("chat-done", {id:2,text:"from B"});
+  f.send("again");
+  assert.deepEqual(f.turns()[2].a[1].map(m=>m.content), ["B","from B","again"]);
+});
+
+test("the save notice reflects this session even when global history is enabled", () => {
+  const f = page();
+  f.window.__emit("chat-info", {...a, historyEnabled:true, saving:false});
+  assert.match(f.get("privacy").textContent, /does not save/);
+  f.window.__emit("chat-info", {...a, historyEnabled:true, saving:true});
+  assert.match(f.get("privacy").textContent, /Saved locally/);
+});
 
 test("MS-03: picker selects two models, distinguishes override from default, and agrees with privacy notice", async () => {
   const f = page();
@@ -392,4 +525,79 @@ test("MS-05: destination switch warns local-to-remote, defaults to empty context
   assert.equal(turnTransfer.a[3], true);
   assert.equal(turnTransfer.a[4], "transfer");
   assert.ok(turnTransfer.a[1].length >= 5);
+});
+
+for (const transfer of [true, false]) {
+  test(`file-only reply survives a follow-up without replaying bytes (transfer: ${transfer})`, async () => {
+    const f = page();
+    f.window.__emit("chat-info", a);
+    f.window.__emit("chat-attach", held);
+    if (transfer) {
+      await changeRoute(f, b);
+      f.get("transfer-include").checked = true;
+    } else {
+      f.window.__emit("chat-attach", {...held,name:"omitted.png"});
+    }
+    f.send("");
+    f.window.__emit("chat-done", {id:1,text:"answer",attachmentsOmitted:!transfer,
+      approvedNote:"[Earlier files not saved: held.png]"});
+    f.send("more");
+    assert.deepEqual(f.turns()[1].a[1], [
+      {role:"user",content:"[Earlier files not saved: held.png]"},
+      {role:"assistant",content:"answer"},
+      {role:"user",content:"more"},
+    ]);
+  });
+}
+
+test("returning with empty context cannot revive the old saved A on the next send", async () => {
+  const f = page();
+  f.window.__emit("chat-info", a);
+  f.send("old A");
+  f.window.__emit("chat-done", {id:1,text:"old reply"});
+  await changeRoute(f, b);
+  f.send("B");
+  f.window.__emit("chat-done", {id:2,text:"B reply"});
+  await changeRoute(f, a, 0);
+  f.send("new A");
+  f.window.__emit("chat-done", {id:3,text:"new reply"});
+  f.send("more");
+  assert.deepEqual(f.turns()[3].a[1].map(m => m.content), ["new A", "new reply", "more"]);
+});
+
+test("Use default offers the same empty-context boundary as selecting a provider", async () => {
+  const f = page();
+  f.window.__emit("chat-info", {...b,isOverride:true});
+  f.send("private");
+  f.window.__emit("chat-done", {id:1,text:"reply"});
+  f.get("model-btn").onclick();
+  f.window.__resolve(f.sent.findLast(m => m.ch === "chat-models").id, catalogFixture);
+  await new Promise(setImmediate);
+  const done = f.get("picker-default").onclick();
+  f.window.__resolve(f.sent.findLast(m => m.ch === "chat-select-default").id, {ok:true,info:a});
+  await done;
+  assert.equal(f.get("transfer-bar").hidden, false);
+  f.send("new");
+  assert.equal(f.turns()[1].a[4], "empty");
+});
+
+test("leaving Temporary Chat removes the unsent transcript", () => {
+  const f = page();
+  f.window.__emit("chat-info", {...a,temporary:true});
+  f.get("input").value = "private draft";
+  f.get("temp-exit").onclick();
+  assert.equal(f.get("input").value, "");
+});
+
+test("an earlier screenshot cannot attach to a newer capture on another route", async () => {
+  const f = page();
+  f.window.__emit("chat-info", a);
+  f.get("screen").onclick();
+  await changeRoute(f, b);
+  f.get("screen").onclick();
+  assert.deepEqual(f.sent.filter(m => m.ch === "chat-screen").map(m => m.a), [[1], [2]]);
+  f.window.__emit("chat-attach", {...held,requestId:1,name:"old.png"});
+  f.window.__emit("chat-attach", {...held,requestId:2,name:"current.png"});
+  f.send("B");
+  assert.deepEqual(f.turns()[0].a[1][0].attachments.map(m => m.name), ["current.png"]);
 });

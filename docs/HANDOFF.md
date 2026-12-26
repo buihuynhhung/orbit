@@ -4,6 +4,12 @@ This document summarizes the verified state of the Orbit Companion repository af
 
 ---
 
+## 1.4.1 patch handoff
+
+The release history below describes 1.4.0. See [project status](PROJECT_STATUS.md) for the patch checks and remaining desktop coverage.
+
+For Chat fixes, start with [native save eligibility](../src/crates/orbit-app/src/chat_saves.rs), then trace `Ev::ChatCompleted` through [main.rs](../src/crates/orbit-app/src/main.rs). Use [chat privacy tests](../tests/chat-privacy.cjs) for destination changes and [history tests](../tests/chat-history.cjs) for Resume and Temporary Chat. Preserve the panel origin when continuing in Chat. A page reset during import must not issue a second native New command.
+
 ## 1. Current Version & Git State
 
 - **Latest published release on `main`:** `v1.4.0` — commit `5f8066e` (`Released: version 1.4.0 (built from 1ebecba). Tag v1.4.0, installers for Windows and Linux.`)

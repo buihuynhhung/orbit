@@ -118,7 +118,7 @@
         ? send("chat-send", id, messages, shown, review, transferMode)
         : send("chat-send", id, messages, shown, review),
     chatStop: () => send("chat-stop"),
-    chatScreen: () => send("chat-screen"),
+    chatScreen: (id) => send("chat-screen", id),
     chatAct: (task) => send("chat-act", task),
     onChatAttach: on("chat-attach"),
     chatDictate: (id) => send("chat-dictate", id),

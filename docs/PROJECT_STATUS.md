@@ -1,5 +1,17 @@
 # Orbit Companion project status
 
+## 1.4.1 Chat privacy and history patch (unreleased)
+
+Based on main at `64a9bb6`. The patch isolates destination changes, fixes Companion handoff and keeps interrupted or ineligible turns out of saved chats. When all 100 slots are pinned, Chat reports the failed save and preserves the existing conversations.
+
+### Windows x64 checks on 2026-12-26
+
+- Formatting and locked workspace Clippy passed. The Windows build still reports the existing unused dependency warning in the Linux manifest.
+- 415 Rust tests passed, including synthetic loopback requests and local store tests. Two desktop probes were filtered and one interactive test was ignored. All 74 JavaScript and 14 Python release tests passed.
+- Both locked Windows release builds passed. The maintainer reported a successful manual Windows test. The Windows version and individual scenarios were not recorded.
+- Linux X11 and GNOME Wayland desktop checks, file permissions and the full focus, clipboard, theme and RTL matrix remain open. Keep parity status unchanged pending that evidence.
+- The automatic release selector chose `1.4.1` from the current tags. The release workflow sets the version on main. Local pre-release binaries still report `1.4.0`.
+
 ## 1.4.0 Conversation History · released `v1.4.0`, 2026-12-26
 
 **Shipped on `main` (`5f8066e`, tag `v1.4.0`, built from PR #34 merge `1ebecba` / commit `c8dbec3`).** CH-01 through CH-06 are merged and published with Windows and Linux installers. Follow-up documentation and website updates merged in PR #35 (`8bd565e`, commit `faf3267`). See [HANDOFF.md](HANDOFF.md) for the complete engineering handoff into 1.5.0.

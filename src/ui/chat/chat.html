@@ -294,9 +294,11 @@
   const log = $("log"), input = $("input");
   const changeWarning = "Start a new chat or switch back to the previous destination.";
   let shown = null, origin = null;
+  let contextStart = 0; // A successful switch starts a new context even on a return trip.
   let history = []; // the conversation as sent to the provider: user, assistant, user, ...
   let busy = false, reviewing = false, turn = 0, live = null; // live: { id, user, wrap, bubble, text }
   let pickerOpen = false, pickerCatalog = null, pickerSelectedId = null, pickerReq = 0, refreshReq = 0;
+  let openingSession = null;
   let historyOpen = false, historyItems = [], historyEnabled = false, historyReq = 0, renamingId = null;
   let savedView = null;
   let pendingSwitch = null; // { prevInfo, prevProviderId, prevModel, prevWasOverride, localToRemote }
@@ -328,7 +330,8 @@
   const LIMIT = { files: 5, image: 5000000, pdf: 10000000, text: 50000, total: 20000000 }; // the same caps chat-core.ts enforces
   const IMAGES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
   const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|py|java|c|h|cpp|hpp|cs|go|rs|rb|php|sh|bat|ps1|sql|ya?ml|toml|ini|cfg|conf|log|tex|srt|vtt|svg)$/i;
-  let pending = []; // files waiting to be sent: { kind, name, mime, data, bytes }
+  let pending = []; // Each pending file stays bound to the destination where it was selected.
+  let screenRequest = null, screenId = 0, session = 0;
   let noteTimer = 0, lastNote = "";
 
   function note(msg) {
@@ -364,14 +367,18 @@
       x.textContent = "×";
       x.title = "Remove";
       x.setAttribute("aria-label", "Remove");
-      x.onclick = () => { pending = pending.filter((p) => p !== f); renderFiles(); input.focus(); };
+      x.onclick = () => { pending = pending.filter((p) => p !== f); renderFiles(); syncTransferBar(); input.focus(); };
       chip.appendChild(x);
     }
     return chip;
   }
 
+  function visibleFiles() {
+    return pending.filter(f => f.route === shown?.route || f.route === pendingSwitch?.prevInfo?.route);
+  }
+
   function renderFiles() {
-    $("files").replaceChildren(...pending.map((f) => chipEl(f, true)));
+    $("files").replaceChildren(...visibleFiles().map((f) => chipEl(f, true)));
   }
 
   function b64(buf) {
@@ -382,6 +389,8 @@
   }
 
   async function addFiles(list) {
+    const started = session, route = shown?.route;
+    if (!route) return;
     note("");
     for (const f of Array.from(list)) {
       if (pending.length >= LIMIT.files) return note("You can attach up to 5 files.");
@@ -392,13 +401,14 @@
       if ((kind === "image" && f.size > LIMIT.image) || (kind === "pdf" && f.size > LIMIT.pdf) || (kind !== "text" && held + f.size > LIMIT.total)) { note("That file is too large."); continue; }
       let buf;
       try { buf = await f.arrayBuffer(); } catch { note("Could not read that file."); continue; }
+      if (started !== session) return;
       let data;
       if (kind === "text") {
         try { data = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { note("Could not read that file."); continue; }
         if (!data.trim()) { note("Could not read that file."); continue; }
         if (data.length > LIMIT.text) { note("That file is too large."); continue; }
       } else data = b64(buf);
-      pending.push({ kind, name: f.name || "file", mime: kind === "pdf" ? "application/pdf" : kind === "text" ? "text/plain" : f.type, data, bytes: kind === "text" ? 0 : f.size });
+      pending.push({ route, kind, name: f.name || "file", mime: kind === "pdf" ? "application/pdf" : kind === "text" ? "text/plain" : f.type, data, bytes: kind === "text" ? 0 : f.size });
       renderFiles();
     }
   }
@@ -451,10 +461,15 @@
     input.focus();
   }
 
+  function crossesBoundary() {
+    return shown && ((history.length && origin && origin !== shown.route)
+      || visibleFiles().some(f => f.route !== shown.route));
+  }
+
   function syncTransferBar() {
     const bar = $("transfer-bar");
     if (!bar) return;
-    const active = !!(pendingSwitch && shown && history.length && origin && origin !== shown.route);
+    const active = !!(pendingSwitch && crossesBoundary());
     bar.hidden = !active;
     if (!active) {
       bar.classList.toggle("warn", false);
@@ -475,9 +490,9 @@
   $("preview").onclick = () => send(true);
   function send(review = false) {
     const text = input.value.trim();
-    if ((!text && !pending.length) || busy || dict !== "idle") return;
+    if (openingSession === session || (!text && !visibleFiles().length) || busy || dict !== "idle") return;
     if (!shown) return;
-    const boundary = !!(history.length && origin && origin !== shown.route);
+    const boundary = crossesBoundary();
     let transferMode = null;
     if (boundary) {
       if (!pendingSwitch) {
@@ -496,11 +511,12 @@
         review = true;
       }
     }
+    const prevOrigin = origin;
     if (!history.length) origin = shown.route;
     $("settings").hidden = true;
     log.querySelectorAll(".msg.error").forEach((m) => m.remove());
-    const useFiles = transferMode === "empty" ? [] : pending;
-    const heldFiles = transferMode === "empty" ? pending : [];
+    const useFiles = transferMode === "empty" ? [] : visibleFiles();
+    const heldFiles = pending.filter(f => !useFiles.includes(f));
     const userTurn = useFiles.length
       ? { role: "user", content: text, attachments: useFiles.map((f) => ({ kind: f.kind, name: f.name, mime: f.mime, data: f.data })), route: shown.route }
       : { role: "user", content: text, route: shown.route };
@@ -508,13 +524,13 @@
       ? []
       : transferMode === "transfer"
         ? history.map(stripRoute)
-        : history.filter((m) => !m.route || m.route === shown.route).map(stripRoute);
+        : history.slice(contextStart).filter((m) => m.route === shown.route).map(stripRoute);
     const outgoing = [...priorForSend, stripRoute(userTurn)];
     history.push(userTurn);
     const user = addMsg("user", text, useFiles);
     const reply = addMsg("assistant", "");
     reply.wrap.classList.add("typing");
-    live = { id: ++turn, user: user.wrap, wrap: reply.wrap, bubble: reply.bubble, text: "", typed: input.value, files: pending, transferMode, prevOrigin: origin, prevSwitch: pendingSwitch };
+    live = { id: ++turn, user: user.wrap, wrap: reply.wrap, bubble: reply.bubble, text: "", typed: input.value, files: pending, transferMode, reviewed: review, route: shown.route, prevOrigin, prevSwitch: pendingSwitch };
     input.value = "";
     pending = heldFiles;
     renderFiles();
@@ -548,16 +564,27 @@
     live.bubble.textContent = p.text;
     if (stick) toBottom();
   });
+  function rememberReply(text, excludeFiles, approvedNote) {
+    // Never replay unconfirmed files. A file-only question cannot form a valid pair without them.
+    const question = history[history.length - 1];
+    if (excludeFiles) {
+      delete question.attachments;
+      if (approvedNote) question.content = [question.content, approvedNote].filter(Boolean).join("\n");
+    }
+    if (!question.content && !question.attachments) history.pop();
+    else history.push({ role: "assistant", content: text, route: live.route });
+  }
   window.orbit.onChatDone((p) => {
     if (!live || p.id !== live.id) return;
     live.wrap.classList.remove("typing");
     live.bubble.textContent = p.text;
-    const turnRoute = shown ? shown.route : origin;
-    history.push({ role: "assistant", content: p.text, route: turnRoute });
-    if (live.transferMode && shown) {
-      origin = shown.route;
+    if (live.transferMode) contextStart = history.length - 1;
+    rememberReply(p.text, live.transferMode === "transfer" || p.attachmentsOmitted, p.approvedNote);
+    if (live.transferMode) {
+      origin = live.route;
       pendingSwitch = null;
       syncTransferBar();
+      renderFiles();
     }
     addTools(live.wrap, p.text);
     finish();
@@ -565,9 +592,9 @@
   });
   window.orbit.onChatStopped((p) => {
     if (!live || p.id !== live.id) return;
-    if (live.text) {
+    if (live.text && !live.transferMode) {
       live.wrap.classList.remove("typing");
-      history.push({ role: "assistant", content: live.text });
+      rememberReply(live.text, live.reviewed);
       addTools(live.wrap, live.text);
     } else undoTurn();
     finish();
@@ -588,8 +615,16 @@
     window.orbit.chatStop();
     if (temporary && typeof window.orbit.chatTemp === "function") window.orbit.chatTemp();
     else if (typeof window.orbit.chatNew === "function") window.orbit.chatNew();
+    resetPage();
+  }
+
+  function resetPage() {
+    session++;
+    input.value = "";
+    grow();
     closePicker(false);
     closeHistory(false);
+    contextStart = 0;
     history = [];
     origin = null;
     pendingSwitch = null;
@@ -609,7 +644,7 @@
   // Fork: a conversation from the companion's panel carries on here.
   window.orbit.onChatLoad(({ messages: list, route }) => {
     if (!Array.isArray(list) || !list.length) return;
-    reset();
+    resetPage(); // Native import already set the panel's origin.
     origin = route;
     for (const m of list) {
       if (!m || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string") continue;
@@ -665,7 +700,12 @@
 
   $("attach").onclick = () => $("pick").click();
   // Fork: a picture of the screen the chat was on, added like an attached image (removable before sending).
-  $("screen").onclick = () => { stopDict(); note(""); window.orbit.chatScreen(); };
+  $("screen").onclick = () => {
+    stopDict();
+    note("");
+    screenRequest = { id: ++screenId, session, route: shown?.route };
+    window.orbit.chatScreen(screenId);
+  };
   // Fork: the typed text is a task for the computer (open an app, or computer control), not a chat message.
   $("act").onclick = () => {
     const task = input.value.trim();
@@ -676,11 +716,17 @@
     window.orbit.chatAct(task);
   };
   window.orbit.onChatAttach((f) => {
+    const request = screenRequest;
+    if (f?.requestId !== request?.id) return;
+    screenRequest = null;
+    if (request && request.session !== session) return;
+    const route = request ? request.route : shown?.route;
+    if (!route) return;
     if (!f || f.error) return note((f && f.error) || "Could not capture the screen.");
     if (pending.length >= LIMIT.files) return note("You can attach up to 5 files.");
     const bytes = Math.floor((f.data.length * 3) / 4);
     if (bytes > LIMIT.image) return note("That file is too large.");
-    pending.push({ kind: "image", name: f.name, mime: f.mime, data: f.data, bytes });
+    pending.push({ route, kind: "image", name: f.name, mime: f.mime, data: f.data, bytes });
     renderFiles();
     input.focus();
   });
@@ -911,11 +957,31 @@
       pickerNote(res.error || "Could not load models.", true);
     }
   };
+  function applyDestination(prevInfo, info) {
+    const prevMatched = prevInfo && pickerCatalog && Array.isArray(pickerCatalog.providers)
+      ? pickerCatalog.providers.find((x) => x.label === prevInfo.provider)
+      : null;
+    if ((history.length && origin && info.route !== origin)
+      || (prevInfo && prevInfo.route !== info.route && pending.some(f => f.route === prevInfo.route))) {
+      pendingSwitch = {
+        prevInfo,
+        prevProviderId: prevMatched ? prevMatched.id : null,
+        prevModel: prevInfo ? prevInfo.model : "",
+        prevWasOverride: !!(prevInfo && prevInfo.isOverride),
+        localToRemote: !!(prevInfo && prevInfo.local === true && info.local === false),
+      };
+    } else {
+      pendingSwitch = null;
+    }
+    showDestination(info);
+  }
   if ($("picker-default")) $("picker-default").onclick = async () => {
     if (!canSwitch() || typeof window.orbit.chatSelectDefault !== "function") return;
+    const prevInfo = shown;
     const res = await window.orbit.chatSelectDefault();
+    if (!pickerOpen) return;
     if (res && res.ok) {
-      if (res.info) showDestination(res.info);
+      if (res.info) applyDestination(prevInfo, res.info);
       closePicker(true);
     } else if (res && res.error) {
       pickerNote(res.error, true);
@@ -951,27 +1017,11 @@
     const p = selectedProviderObj();
     if (!p) return;
     const prevInfo = shown;
-    const prevMatched = prevInfo && pickerCatalog && Array.isArray(pickerCatalog.providers)
-      ? pickerCatalog.providers.find((x) => x.label === prevInfo.provider)
-      : null;
     const model = ($("picker-model") ? $("picker-model").value : "").trim();
     const res = await window.orbit.chatSelect(p.id, model);
     if (!pickerOpen) return;
     if (res && res.ok) {
-      if (res.info) {
-        if (history.length && origin && res.info.route !== origin) {
-          pendingSwitch = {
-            prevInfo,
-            prevProviderId: prevMatched ? prevMatched.id : null,
-            prevModel: prevInfo ? prevInfo.model : "",
-            prevWasOverride: !!(prevInfo && prevInfo.isOverride),
-            localToRemote: !!(prevInfo && prevInfo.local === true && res.info.local === false),
-          };
-        } else {
-          pendingSwitch = null;
-        }
-        showDestination(res.info);
-      }
+      if (res.info) applyDestination(prevInfo, res.info);
       closePicker(true);
     } else {
       if (res && res.fix === "settings" && $("picker-settings")) $("picker-settings").hidden = false;
@@ -986,6 +1036,7 @@
   if (typeof window.orbit.onChatReview === "function") {
     window.orbit.onChatReview((p) => {
       reviewing = !!(p && p.active);
+      if (live && reviewing) live.reviewed = true;
       syncSwitchState();
     });
   }
@@ -1179,16 +1230,28 @@
   }
 
   async function openSavedConversation(id) {
-    if (!canSwitch() || typeof window.orbit.chatHistoryOpen !== "function") return;
-    const res = await window.orbit.chatHistoryOpen(id);
+    if (openingSession === session || !canSwitch() || typeof window.orbit.chatHistoryOpen !== "function") return;
+    const started = session;
+    openingSession = started;
+    let res;
+    try {
+      res = await window.orbit.chatHistoryOpen(id);
+    } finally {
+      if (openingSession === started) openingSession = null;
+    }
+    if (started !== session) return;
     if (!res || !res.ok || !res.conversation) {
       historyNote((res && res.error) || "Could not open that conversation.", true);
       return;
     }
     const conv = res.conversation;
+    session++;
+    input.value = "";
+    grow();
     const msgRoute = res.destinationChanged
       ? (conv.origin && conv.origin.fingerprint) || "saved-origin"
       : (res.info && res.info.route) || null;
+    contextStart = 0;
     history = [];
     live = null;
     pending = [];
@@ -1266,7 +1329,7 @@
     }
     if (isTemp) {
       $("privacy").textContent = "Temporary chat: your messages go only to " + name + ", and are never saved.";
-    } else if (i.historyEnabled) {
+    } else if (i.saving ?? i.historyEnabled) {
       $("privacy").textContent = "Your messages go only to " + name + ", and only when you press Send. Saved locally on this PC.";
     } else {
       $("privacy").textContent = "Your messages go only to " + name + ", and only when you press Send. Orbit does not save the conversation.";
@@ -1278,13 +1341,18 @@
       if (!pendingSwitch) note(changeWarning);
       else if (lastNote === changeWarning) note("");
     } else {
-      if (origin && origin === i.route) pendingSwitch = null;
+      if (origin && origin === i.route && !crossesBoundary()) pendingSwitch = null;
       if (lastNote === changeWarning) note("");
     }
+    renderFiles();
     syncTransferBar();
     syncSwitchState();
   }
-  window.orbit.onChatInfo(showDestination);
+  window.orbit.onChatInfo((info) => {
+    // A worker route refresh has no authority over native session metadata.
+    if (shown && shown.temporary !== undefined && info?.temporary === undefined) return;
+    showDestination(info);
+  });
   window.orbit.chatInfo().then((i) => { if (!shown) showDestination(i); });
   syncEmpty();
   input.focus();

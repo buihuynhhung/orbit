@@ -21,7 +21,7 @@ fn pc03_display_share_needs_explicit_confirmation_with_exclusions() {
 }
 
 impl App {
-    pub(crate) fn chat_screen(&mut self) {
+    pub(crate) fn chat_screen(&mut self, id: u64) {
         let Some(c) = self.chat.as_ref() else { return };
         let cfg = self.shared.store.load_settings();
         if !display_allowed(&cfg.excluded_apps, || {
@@ -54,21 +54,21 @@ impl App {
             let png = pick
                 .and_then(|s| s.shrink(MAX_SIDE).to_png())
                 .map(|b| base64::engine::general_purpose::STANDARD.encode(b));
-            let _ = proxy.send_event(Ev::ChatScreen(png));
+            let _ = proxy.send_event(Ev::ChatScreen(id, png));
         });
     }
 
-    pub(crate) fn chat_screen_done(&mut self, png: Option<String>) {
+    pub(crate) fn chat_screen_done(&mut self, id: u64, png: Option<String>) {
         let Some(c) = self.chat.as_mut() else { return };
         c.show();
         match png {
             Some(data) => c.emit(
                 "chat-attach",
-                &json!({"kind": "image", "name": "screen.png", "mime": "image/png", "data": data}),
+                &json!({"requestId": id, "kind": "image", "name": "screen.png", "mime": "image/png", "data": data}),
             ),
             None => c.emit(
                 "chat-attach",
-                &json!({"error": "Could not capture the screen."}),
+                &json!({"requestId": id, "error": "Could not capture the screen."}),
             ),
         }
     }
