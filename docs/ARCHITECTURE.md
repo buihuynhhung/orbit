@@ -2,7 +2,7 @@
 
 Orbit is a Rust desktop client. A tray process coordinates native input and embedded web views, then calls the configured services directly. The product website is a separate static tree. Start with [main.rs](../src/crates/orbit-app/src/main.rs) for event dispatch and [pipeline.rs](../src/crates/orbit-app/src/pipeline.rs) for request routing.
 
-This is the implementation map for the fork. [Original design](../documentation/03-architecture.md) and [decision records](../documentation/04-technology-decisions.md) explain the port from Electron. Some proposed components changed during implementation. See [status](PROJECT_STATUS.md) for the audited revision and limits.
+This is the implementation map for the fork. [Original design](../documentation/03-architecture.md) and [decision records](../documentation/04-technology-decisions.md) explain the port from Electron. Some proposed components changed during implementation. See [status](PROJECT_STATUS.md) for the audited revision and limits, and [handoff](HANDOFF.md) for the post-1.4.0 summary.
 
 ## Ownership and dependencies
 
