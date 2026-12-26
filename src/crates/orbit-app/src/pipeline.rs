@@ -1237,6 +1237,18 @@ pub fn accept_chat(
     Ok(())
 }
 
+pub fn chat_context_for(
+    cached: Option<&WindowContext>,
+    captured_route: Option<&str>,
+    info: &Value,
+    cfg: &Settings,
+) -> Option<WindowContext> {
+    let route = info["route"].as_str()?;
+    cached
+        .filter(|ctx| captured_route == Some(route) && cfg.permits_context(ctx))
+        .cloned()
+}
+
 /// Where a chat turn's reply goes: the chat window, or the companion's panel (fork).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ChatTo {
@@ -1417,6 +1429,9 @@ pub async fn run_chat(
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
     }
     match complete(provider.as_ref(), req, &ctrl, Some(&mut on_partial)).await {
+        Ok(text) if to == ChatTo::Window => {
+            shared.send(chat_completed(id, text, &draft.messages, ready));
+        }
         Ok(text) => shared.send(Ev::Chat(
             to.channel("done"),
             json!({"id": id, "text": text,"windowIncluded":to==ChatTo::Companion && !ready.preview().optional.files.is_empty()}),
@@ -1426,6 +1441,40 @@ pub async fn run_chat(
         }
         Err(e) => chat_failure(&shared, id, &e, to),
     }
+}
+
+/// Only return the approved question and attachment names to the event loop.
+/// The page can retain a sanitized filename note without replaying file contents.
+fn chat_completed(
+    id: u64,
+    text: String,
+    draft: &[orbit_core::chat::ChatMessage],
+    ready: &Prepared,
+) -> Ev {
+    let Some(question) = ready.request().messages.as_ref().and_then(|m| m.last()) else {
+        return Ev::Chat("chat-stopped", json!({"id":id}));
+    };
+    let original_files = draft
+        .last()
+        .and_then(|m| m.attachments.as_ref())
+        .map_or(0, Vec::len);
+    let omitted = question.attachments.as_ref().map_or(0, Vec::len) < original_files;
+    let approved = orbit_core::chat::ChatMessage {
+        role: question.role,
+        content: question.content.clone(),
+        attachments: question.attachments.as_ref().map(|files| {
+            files
+                .iter()
+                .map(|f| orbit_core::chat::Attachment {
+                    kind: f.kind,
+                    name: f.name.clone(),
+                    mime: f.mime.clone(),
+                    data: String::new(),
+                })
+                .collect()
+        }),
+    };
+    Ev::ChatCompleted(id, text, approved, omitted)
 }
 
 fn chat_failure(shared: &Shared, id: u64, e: &ProviderError, to: ChatTo) {
@@ -2594,6 +2643,17 @@ mod privacy8 {
         }
     }
 
+    #[test]
+    fn cached_window_only_follows_its_original_route() {
+        let cfg = Settings {
+            share_context: true,
+            ..Default::default()
+        };
+        let cached = WindowContext::new("editor", "A_PRIVATE").unwrap();
+        assert!(chat_context_for(Some(&cached), Some("A"), &json!({"route":"A"}), &cfg).is_some());
+        assert!(chat_context_for(Some(&cached), Some("A"), &json!({"route":"B"}), &cfg).is_none());
+    }
+
     #[tokio::test]
     async fn switching_loopback_servers_never_forwards_old_turns_or_disabled_context() {
         let _fixture = LOOPBACK.lock().await;
@@ -2606,7 +2666,13 @@ mod privacy8 {
         ];
         let a = TcpListener::bind(addresses).await.unwrap();
         let b = TcpListener::bind(addresses).await.unwrap();
-        for (listener, text, share) in [(&a, "FIRST_ONLY", true), (&b, "SECOND_ONLY", false)] {
+        let cached = WindowContext::new("SYNTHETIC_APP", "SYNTHETIC_TITLE");
+        let mut captured = None;
+        for (listener, text, share, included) in [
+            (&a, "FIRST_ONLY", true, true),
+            (&b, "SECOND_ONLY", true, false),
+            (&b, "SECOND_ONLY", false, false),
+        ] {
             let address = listener.local_addr().unwrap();
             let cfg = Settings {
                 custom_url: format!("http://{address}/v1"),
@@ -2615,7 +2681,9 @@ mod privacy8 {
             };
             let shown = chat_info(&cfg);
             assert_eq!(shown["host"], address.to_string());
-            if !last.is_null() {
+            let captured =
+                captured.get_or_insert_with(|| shown["route"].as_str().unwrap().to_owned());
+            if !last.is_null() && last["route"] != shown["route"] {
                 assert_eq!(accept_chat(&mut origin, 3, &last, &shown), Err(CHANGED));
                 assert_eq!(accept_chat(&mut origin, 3, &shown, &shown), Err(NEW_CHAT));
             }
@@ -2625,7 +2693,7 @@ mod privacy8 {
             let req = chat_request(
                 &cfg,
                 &messages,
-                WindowContext::new("SYNTHETIC_APP", "SYNTHETIC_TITLE"),
+                chat_context_for(cached.as_ref(), Some(captured), &shown, &cfg),
                 ChatTo::Window,
             );
             let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
@@ -2641,9 +2709,9 @@ mod privacy8 {
             .unwrap();
             assert_eq!(answer.unwrap(), "ok");
             assert!(body.contains(text));
-            assert_eq!(body.contains("FIRST_ONLY"), share);
-            assert_eq!(body.contains("SYNTHETIC_APP"), share);
-            assert_eq!(body.contains("SYNTHETIC_TITLE"), share);
+            assert_eq!(body.contains("FIRST_ONLY"), included);
+            assert_eq!(body.contains("SYNTHETIC_APP"), included);
+            assert_eq!(body.contains("SYNTHETIC_TITLE"), included);
             last = shown;
         }
     }
@@ -3115,5 +3183,107 @@ mod privacy8 {
         assert!(!final_req.contains("OLD_SECRET_A"));
         assert!(final_req.contains("OLD_REPLY_A"));
         assert!(final_req.contains("NEW_QUESTION_B"));
+    }
+    #[tokio::test]
+    async fn reviewed_transfer_and_resumed_followup_keep_omissions_off_the_wire() {
+        use orbit_core::{
+            chat_history::{to_chat_messages, SavedConversation},
+            chat_route::ConversationState,
+            privacy::TransferInfo,
+        };
+        let _fixture = LOOPBACK.lock().await;
+        let tmp = crate::store::recoverable::Temp::new();
+        let a = loopback().await;
+        let b = loopback().await;
+        let mut cfg = fixture_config(&b);
+        cfg.chat_history = true;
+        let turns=orbit_core::chat::parse_chat(&json!([
+            {"role":"user","content":"A_PRIVATE"},
+            {"role":"assistant","content":"A_ANSWER"},
+            {"role":"user","content":"B_CURRENT","attachments":[{"kind":"text","name":"A_FILE.txt","mime":"text/plain","data":"A_BYTES"}]}
+        ])).unwrap();
+        let mut saves = crate::chat_saves::ChatSaves::fresh(false);
+        saves.id = Some("source".into());
+        saves.begin(1, &cfg, &ConversationState::new(), true);
+        let from = Route::resolve(&fixture_config(&a), None);
+        let prepared = Prepared::chat_transfer(
+            &cfg,
+            None,
+            &turns,
+            None,
+            TransferInfo {
+                from_provider: from.provider,
+                from_host: from.destination.host,
+                from_port: from.port,
+                from_local: true,
+                local_to_remote: false,
+                include_prior: true,
+            },
+        )
+        .unwrap();
+        let reviewed = prepared
+            .restricted(
+                &cfg,
+                &["history:0".into(), "history:1".into(), "file:0".into()],
+                None,
+            )
+            .unwrap();
+        let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
+        let token = CancellationToken::new();
+        let mut ready = reviewed;
+        for step in 0..2 {
+            let (result, wire) = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::join!(
+                    provider.complete(ready.request(), &token, None),
+                    receive(&b)
+                )
+            })
+            .await
+            .unwrap();
+            let text = result.unwrap();
+            assert!(
+                wire.contains("B_CURRENT")
+                    && !wire.contains("A_PRIVATE")
+                    && !wire.contains("A_ANSWER")
+                    && !wire.contains("A_FILE")
+                    && !wire.contains("A_BYTES")
+            );
+            if step == 1 {
+                assert!(wire.contains("B_FOLLOWUP"));
+                break;
+            }
+            let Ev::ChatCompleted(id, reply, question, true) =
+                chat_completed(1, text, &turns, &ready)
+            else {
+                panic!("missing reviewed completion")
+            };
+            let (pending, messages) = saves.complete(id, question, &reply).unwrap();
+            assert!(pending.id.is_none());
+            tmp.0
+                .chat_history_upsert(
+                    SavedConversation {
+                        id: "target".into(),
+                        title: "target".into(),
+                        created_at: 1,
+                        updated_at: 1,
+                        pinned: false,
+                        origin: pending.origin,
+                        messages,
+                    },
+                    0,
+                )
+                .unwrap();
+            let saved = tmp.0.chat_history_get("target", 0).unwrap().unwrap();
+            let mut resumed = to_chat_messages(&saved.messages);
+            resumed.push(orbit_core::chat::ChatMessage {
+                role: orbit_core::chat::Role::User,
+                content: "B_FOLLOWUP".into(),
+                attachments: None,
+            });
+            ready = Prepared::chat(&cfg, &resumed, None, false);
+        }
+        assert!(tokio::time::timeout(Duration::from_millis(50), a.accept())
+            .await
+            .is_err());
     }
 }

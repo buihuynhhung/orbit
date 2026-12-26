@@ -14,6 +14,8 @@ use serde_json::Value;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
+pub(crate) const PINNED_LIMIT: &str = "Chat not saved. All 100 saved chats are pinned.";
+
 pub struct Store {
     pub dir: PathBuf,
     /// Orbit's folder (read only); None in a portable copy.
@@ -251,12 +253,20 @@ impl Store {
         doc.version = CHAT_HISTORY_SCHEMA_VERSION;
         doc.conversations =
             upsert_conversation(&doc.conversations, conv, CHAT_HISTORY_MAX_CONVERSATIONS);
-        self.chat_history_save(&doc)?;
-        Ok(doc
+        // At capacity with every existing chat pinned, eviction drops the new chat.
+        let saved = doc
             .conversations
-            .into_iter()
-            .find(|c| c.id == target_id)
-            .expect("upserted conversation present"))
+            .iter()
+            .position(|c| c.id == target_id)
+            .ok_or_else(|| {
+                if doc.conversations.iter().all(|c| c.pinned) {
+                    io::Error::other(PINNED_LIMIT)
+                } else {
+                    io::Error::other("Conversation history is full.")
+                }
+            })?;
+        self.chat_history_save(&doc)?;
+        Ok(doc.conversations.swap_remove(saved))
     }
 
     pub fn chat_history_rename(
@@ -998,6 +1008,54 @@ pub(crate) mod recoverable {
             .chat_history_upsert(mk("c3", "x", "y"), 30)
             .is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "{broken");
+    }
+
+    #[test]
+    fn full_pinned_history_rejects_new_chat_without_writing_and_recovers() {
+        use orbit_core::chat_history::{sanitize_messages, SavedOrigin};
+        use orbit_core::chat_route::ConversationState;
+
+        let tmp = Temp::new();
+        let store = &tmp.0;
+        let route = ConversationState::new()
+            .resolve(&Settings::default())
+            .unwrap();
+        let turns = orbit_core::chat::parse_history(&json!([
+            {"role":"user","content":"question"},
+            {"role":"assistant","content":"answer"}
+        ]))
+        .unwrap();
+        let new_chat = |id: &str, pinned| SavedConversation {
+            id: id.into(),
+            title: id.into(),
+            created_at: 1,
+            updated_at: 1,
+            pinned,
+            origin: SavedOrigin::from_route(&route),
+            messages: sanitize_messages(&turns).unwrap(),
+        };
+        let mut doc = ChatHistoryDocument::default();
+        for i in 1..CHAT_HISTORY_MAX_CONVERSATIONS {
+            doc.conversations.push(new_chat(&format!("pin-{i}"), true));
+        }
+        store.chat_history_save(&doc).unwrap();
+        store
+            .chat_history_upsert(new_chat("last", false), 0)
+            .unwrap();
+        store.chat_history_set_pinned("last", true, 0).unwrap();
+        let before = fs::read(store.chat_history_file()).unwrap();
+        let next = new_chat("next", false);
+        let error = store.chat_history_upsert(next.clone(), 0).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Chat not saved. All 100 saved chats are pinned."
+        );
+        assert_eq!(fs::read(store.chat_history_file()).unwrap(), before);
+        assert!(store.chat_history_delete("last", 0).unwrap());
+        assert_eq!(store.chat_history_upsert(next.clone(), 0).unwrap(), next);
+        let saved = store.chat_history_list(0).unwrap();
+        assert_eq!(saved.len(), CHAT_HISTORY_MAX_CONVERSATIONS);
+        assert!(doc.conversations.iter().all(|c| saved.contains(c)));
     }
 
     #[cfg(windows)]

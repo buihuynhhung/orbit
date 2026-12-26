@@ -41,6 +41,7 @@ pub struct CompanionState {
     /// The app the user was in when the panel opened, for the model (only with Share context on).
     pub ctx: Option<orbit_core::context::WindowContext>,
     origin: Option<String>,
+    origin_meta: Option<(orbit_core::settings::ProviderId, String, Option<u16>, bool)>,
     /// That app's window, for a command or a link from the panel.
     pub target: Option<Target>,
     serial: u64,
@@ -606,16 +607,23 @@ impl App {
                         self.toggle_chat(target);
                     }
                     if self.chat.is_some() {
+                        self.shared.stop_chat();
                         self.chat_state.reset_new_chat();
+                        self.chat_transfer = None;
+                        self.chat_origin_meta = self.companion.origin_meta.clone();
                         self.chat_turn = None;
                         self.chat_stopped_turn = None;
                         self.chat_busy = false;
-                        self.chat_conv_id = None;
-                        self.chat_temporary = false;
-                        self.chat_pending_save = None;
+                        self.chat_ctx = None;
+                        self.chat_saves = crate::chat_saves::ChatSaves::fresh(false);
                         self.chat_origin = Some(origin.clone());
                         let cfg = self.shared.store.load_settings();
-                        self.chat_persist_session = cfg.chat_history;
+                        self.chat_saves.eligible = cfg.chat_history;
+                        if cfg.chat_history {
+                            self.chat_saves.completed =
+                                orbit_core::chat_history::sanitize_messages(&messages)
+                                    .unwrap_or_default();
+                        }
                         let info = self.chat_info_payload(&cfg);
                         if let Some(c) = self.chat.as_mut() {
                             c.emit("chat-info", &info);
@@ -862,6 +870,13 @@ impl App {
                     }
                     return;
                 }
+                let route = orbit_core::privacy::Route::resolve(&cfg, None);
+                self.companion.origin_meta = Some((
+                    route.provider,
+                    route.destination.host,
+                    route.port,
+                    route.destination.local,
+                ));
                 let mut ctx = self
                     .companion
                     .ctx

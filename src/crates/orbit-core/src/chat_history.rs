@@ -199,6 +199,22 @@ fn sanitize_filename(raw: &str) -> String {
     }
 }
 
+/// Use only filenames retained by the final review, never attachment bodies.
+pub fn attachment_note(question: &ChatMessage) -> Option<String> {
+    let names: Vec<_> = question
+        .attachments
+        .as_ref()?
+        .iter()
+        .take(CHAT_MAX_FILES)
+        .map(|a| sanitize_filename(&a.name))
+        .collect();
+    (!names.is_empty()).then(|| file_note(&names))
+}
+
+fn file_note(names: &[String]) -> String {
+    format!("[Earlier files not saved: {}]", names.join(", "))
+}
+
 /// Derive a default single-line title from the first user turn (or attachment note).
 pub fn derive_title(messages: &[SavedMessage]) -> String {
     if let Some(first_user) = messages.iter().find(|m| m.role == Role::User) {
@@ -264,6 +280,17 @@ pub fn sanitize_messages(messages: &[ChatMessage]) -> Option<Vec<SavedMessage>> 
     Some(trim_saved_messages(&out, CHAT_MAX_CHARS))
 }
 
+/// Extend native history only with a completed, reviewed pair.
+pub fn append_completed_pair(
+    previous: &[SavedMessage],
+    pair: [ChatMessage; 2],
+) -> Option<Vec<SavedMessage>> {
+    let mut saved = previous.to_vec();
+    saved.extend(sanitize_messages(&pair)?);
+    let start = saved.len().saturating_sub(CHAT_MAX_MESSAGES);
+    Some(trim_saved_messages(&saved[start..], CHAT_MAX_CHARS))
+}
+
 fn saved_msg_size(m: &SavedMessage) -> usize {
     len16(&m.content) + m.attachment_names.iter().map(|n| len16(n)).sum::<usize>()
 }
@@ -290,10 +317,7 @@ pub fn to_chat_messages(saved: &[SavedMessage]) -> Vec<ChatMessage> {
             let content = if m.attachment_names.is_empty() {
                 m.content.clone()
             } else {
-                let note = format!(
-                    "[Earlier files not saved: {}]",
-                    m.attachment_names.join(", ")
-                );
+                let note = file_note(&m.attachment_names);
                 if m.content.is_empty() {
                     note
                 } else {
@@ -680,6 +704,10 @@ mod tests {
             },
         ];
         let saved = sanitize_messages(&messages).unwrap();
+        assert_eq!(
+            attachment_note(&messages[0]).as_deref(),
+            Some("[Earlier files not saved: screenshot.png, secret.txt]")
+        );
         let serialized = serde_json::to_string(&saved).unwrap();
         assert!(!serialized.contains(PNG));
         assert!(!serialized.contains("RAW_FILE_SECRET_CONTENT"));

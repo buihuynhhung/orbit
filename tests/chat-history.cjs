@@ -296,3 +296,49 @@ test("CH-05: Write failure notification preserves chat and busy state disables h
   f.window.__emit("chat-history-error", { message: "Could not save this conversation. Previously saved conversations were kept." });
   assert.equal(f.get("note").textContent, "Could not save this conversation. Previously saved conversations were kept.");
 });
+
+test("a late Resume cannot replace a new Temporary Chat", async () => {
+  const f = page();
+  f.window.__emit("chat-info", localRoute);
+  const listed = f.get("history-btn").onclick();
+  f.window.__resolve(f.sent.findLast(m => m.ch === "chat-history-list").id,
+    {ok:true,enabled:true,items:[{id:"old",title:"Saved"}]});
+  await listed;
+  f.findButtons(f.get("hist-list"), "Resume")[0].onclick();
+  const open = f.sent.findLast(m => m.ch === "chat-history-open");
+  f.get("temp-btn").onclick();
+  f.window.__emit("chat-info", {...localRoute,temporary:true});
+  f.window.__resolve(open.id, {ok:true,info:localRoute,conversation:{messages:[
+    {role:"user",content:"old"},{role:"assistant",content:"reply"}]}});
+  await new Promise(setImmediate);
+  assert.equal(f.get("temp-banner").hidden, false);
+  f.send("fresh");
+  assert.deepEqual(f.turns()[0].a[1], [{role:"user",content:"fresh"}]);
+});
+
+test("a worker route refresh must not hide the Temporary Chat notice", () => {
+  const f = page();
+  f.window.__emit("chat-info", {...localRoute,temporary:true});
+  const {temporary, historyEnabled, conversationId, ...route} = remoteRoute;
+  f.window.__emit("chat-info", route);
+  assert.equal(f.get("temp-banner").hidden, false);
+});
+
+test("only one Resume can change the native conversation at a time", async () => {
+  const f = page();
+  f.window.__emit("chat-info", localRoute);
+  const listed = f.get("history-btn").onclick();
+  f.window.__resolve(f.sent.findLast(m => m.ch === "chat-history-list").id,
+    {ok:true,enabled:true,items:[{id:"one",title:"One"},{id:"two",title:"Two"}]});
+  await listed;
+  const buttons = f.findButtons(f.get("hist-list"), "Resume");
+  buttons[0].onclick();
+  buttons[1].onclick();
+  f.send("while opening");
+  assert.equal(f.turns().length, 0);
+  assert.equal(f.sent.filter(m => m.ch === "chat-history-open").length, 1);
+  f.window.__resolve(f.sent.findLast(m => m.ch === "chat-history-open").id, {ok:false});
+  await new Promise(setImmediate);
+  buttons[1].onclick();
+  assert.deepEqual(f.sent.findLast(m => m.ch === "chat-history-open").a, ["two"]);
+});
