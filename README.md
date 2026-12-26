@@ -10,7 +10,7 @@
 <p align="center">Developed from <a href="https://github.com/Yasine8710/orbit">Orbit by Yasine8710</a>. Website and user guide: <a href="https://orbitcompanion.vercel.app/en/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0">1.3.0 · Model Freedom</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#model-switcher">Switch AI models right in Chat</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0">1.4.0 · Conversation History</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#conversation-history">Resume saved chats or use Temporary Chat</a>
 </p>
 
 <p align="center">
@@ -160,6 +160,8 @@ You can change them in Settings.
 
 **Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Use the final server URL. Completion requests do not follow redirects. Voice and computer control have separate permissions. Open **Settings → Privacy** to manage the same sharing switches as General. Under **Approved destinations**, revoke one host and port or confirm **Revoke all**. Orbit asks again the next time an action needs that approval. This leaves keys and history intact.
 
+**Conversation History · [1.4.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0) (Conversation History & Temporary Chat).** Opt-in local storage for full Chat text, kept off by default for fresh installs and upgrades and stored separately from action history (`chat-history.json`, written atomically with `0o600` permissions on Linux). Enable **Save chat conversations** in **Settings → History** to search, resume, rename, pin and delete chats right from the Chat **History** drawer, with configurable retention (7, 30, 90 days or until deleted; pinned chats stay until deleted). Enabling history never saves earlier open chats retroactively, and **Temporary** chat always bypasses storage even when history is on. Raw attachments, screenshots, microphone recordings, API credentials and private Custom URL paths are never persisted. Opening a saved chat sends nothing; continuing it on a different destination follows the 1.3.0 local-to-remote warning, empty-context default and one-time transfer review rules.
+
 **Model Freedom · [1.3.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0) (AI Model Switcher).** Choose any configured provider and model directly from the Chat header without changing global Settings or per-action routes. Opening the picker uses local configuration only; an explicit **Refresh models** queries Ollama or your Custom server without sending chat content or starting downloads. Switching destinations warns on local-to-remote changes, defaults to empty context (holding prior turns, attachments and cached app/title metadata back), keeps per-destination history separate, and requires a one-time Privacy Center transfer review before sending prior messages or files across destinations. Model overrides stay in memory for the current chat session only.
 
 **Request preview** covers text actions, follow-ups, Chat and Companion. **Standard** keeps the usual destination prompts. Choose **Remote requests only** to review non-loopback requests, including LAN servers, or **Always preview** to include local requests. For a one-off preview, press **Ctrl+Enter** on a highlighted text action or in a message or follow-up field. You can also Ctrl-click a text action, click **Preview** in a follow-up or use the eye button in Chat or Companion.
@@ -198,7 +200,7 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 
 ## Releases and versions
 
-GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. After 1.3.0, automatic releases increment the patch (1.3.1, 1.3.2, …). Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
+GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. After 1.4.0, automatic releases increment the patch (1.4.1, 1.4.2, …). Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
 
 Orbit Companion does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
 

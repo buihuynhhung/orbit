@@ -130,6 +130,16 @@
         <p>You can change any of them in Settings.</p>
 
         <h2 id="privacy">7. What leaves your PC</h2>
+        <h3 id="conversation-history"><a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0">Conversation History · 1.4.0</a> (Conversation History &amp; Temporary Chat)</h3>
+        <p>Opt-in local storage for full <b>Chat</b> (<kbd>Alt+Q</kbd>) conversations—off by default and stored separately from action history—so you can search and resume chats on your PC.</p>
+        <ol>
+          <li>Open <b>Settings → History → Conversation history</b>, enable <b>Save chat conversations</b> and choose a retention period (<b>7 days</b>, <b>30 days</b>, <b>90 days</b> or <b>Until deleted</b>). Enabling history never saves earlier open chats retroactively; turning it off stops new writes while keeping existing records until you delete them.</li>
+          <li>Click <b>History</b> in the Chat header to open the <b>Saved chats</b> drawer: search by title or message text, click <b>Resume</b> to reopen without sending any network request, <b>Rename</b> inline, <b>Pin</b> to keep at the top and exempt from expiry, <b>Delete</b> one or <b>Clear saved chats</b>.</li>
+          <li>Click <b>Temporary</b> in the Chat header to start a <b>Temporary chat</b>: messages in that session are never saved to disk, even when conversation history is enabled.</li>
+          <li>When continuing a saved conversation on a different provider or server, Orbit enforces the 1.3.0 rules: warning on local-to-remote switches, defaulting to empty context and requiring a one-time transfer preview before sending prior messages to the new destination.</li>
+        </ol>
+        <p>Only chat text is saved locally in <code>chat-history.json</code> (written atomically, with <code>0o600</code> permissions on Linux). Raw attachments, screenshots, microphone audio, API keys and private Custom URL paths are never persisted.</p>
+
         <h3 id="model-switcher"><a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0">Model Freedom · 1.3.0</a> (AI Model Switcher)</h3>
         <p>Pick any configured provider and model directly from the <b>Chat</b> header (<kbd>Alt+Q</kbd>) without changing global Settings or per-action routes.</p>
         <ol>

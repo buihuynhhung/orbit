@@ -130,6 +130,16 @@
         <p>Đổi phím nào cũng được trong Settings.</p>
 
         <h2 id="rieng-tu">7. Dữ liệu nào rời khỏi máy</h2>
+        <h3 id="conversation-history"><a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0">Conversation History · 1.4.0</a> (Lịch sử hội thoại &amp; Chat tạm thời)</h3>
+        <p>Lưu cục bộ các cuộc trò chuyện trong cửa sổ <b>Chat</b> (<kbd>Alt+Q</kbd>) theo cơ chế tự chọn (mặc định tắt, tách biệt hoàn toàn với lịch sử tác vụ) để bạn có thể tìm kiếm và tiếp tục bất cứ lúc nào.</p>
+        <ol>
+          <li>Vào <b>Settings → History → Conversation history</b>, bật <b>Save chat conversations</b> và chọn thời hạn lưu (<b>7 days</b>, <b>30 days</b>, <b>90 days</b> hoặc <b>Until deleted</b>). Bật lịch sử không lưu hồi tố cuộc trò chuyện đang mở trước đó; tắt đi sẽ dừng lưu mới và giữ nguyên bản ghi cũ cho đến khi bạn xóa.</li>
+          <li>Bấm <b>History</b> trên thanh tiêu đề Chat để mở ngăn <b>Saved chats</b>: tìm kiếm theo tiêu đề hoặc nội dung, bấm <b>Resume</b> để mở lại (không gửi yêu cầu mạng nào), <b>Rename</b> để đổi tên, <b>Pin</b> để ghim lên đầu (không bị tự xóa theo hạn), <b>Delete</b> hoặc <b>Clear saved chats</b>.</li>
+          <li>Bấm <b>Temporary</b> trên tiêu đề Chat để mở phiên <b>Temporary chat</b>: mọi tin nhắn trong phiên này không bao giờ được lưu xuống đĩa kể cả khi lịch sử đang bật.</li>
+          <li>Khi mở lại một hội thoại cũ rồi tiếp tục ở nhà cung cấp hoặc máy chủ khác, Orbit giữ nguyên quy tắc của 1.3.0: cảnh báo nếu chuyển từ máy cục bộ sang máy chủ từ xa, mặc định gửi với ngữ cảnh rỗng và yêu cầu xem trước một lần trước khi chuyển tin nhắn cũ sang nơi nhận mới.</li>
+        </ol>
+        <p>Chỉ văn bản hội thoại được lưu cục bộ trong <code>chat-history.json</code> (ghi nguyên tử, quyền <code>0o600</code> trên Linux). Tệp đính kèm thô, ảnh chụp màn hình, bản ghi micro, API key và đường dẫn riêng tư của Custom URL không bao giờ được lưu.</p>
+
         <h3 id="model-switcher"><a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0">Model Freedom · 1.3.0</a> (AI Model Switcher)</h3>
         <p>Chọn nhà cung cấp và model ngay trên thanh tiêu đề cửa sổ <b>Chat</b> (<kbd>Alt+Q</kbd>) mà không cần mở Settings hay làm thay đổi cấu hình toàn cục và tác vụ riêng lẻ.</p>
         <ol>
