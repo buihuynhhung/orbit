@@ -1,8 +1,17 @@
 # Orbit Companion project status
 
-## 1.4.1 Chat privacy and history patch (unreleased)
+## 1.4.1 Chat privacy and history patch (released 2026-12-26)
 
-Based on main at `64a9bb6`. The patch isolates destination changes, fixes Companion handoff and keeps interrupted or ineligible turns out of saved chats. When all 100 slots are pinned, Chat reports the failed save and preserves the existing conversations.
+[PR #37](https://github.com/buihuynhhung/orbit/pull/37) merged into `main` at `10029c9`. The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/51932198201) built that revision and published [v1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) at `d120708` on 2026-12-26 at 10:14:21 UTC. The tag, local `main` and `origin/main` matched at the post-release check. Both application and installer manifests and their lockfile entries report `1.4.1`.
+
+The patch isolates destination changes, preserves Companion origin and keeps interrupted or ineligible turns out of saved chats. When all 100 slots are pinned, Chat reports the failed save and preserves the existing conversations.
+
+### Hosted checks and published downloads
+
+- [Windows PR](https://github.com/buihuynhhung/orbit/actions/runs/51931449120) and [Linux PR](https://github.com/buihuynhhung/orbit/actions/runs/51931449100) passed on `e1bdfaa`. [Windows main](https://github.com/buihuynhhung/orbit/actions/runs/51932198283) and [Linux main](https://github.com/buihuynhhung/orbit/actions/runs/51932198242) passed on `10029c9`.
+- All six release jobs passed, including Windows, Linux x86_64 and ARM64 builds, verification and publication.
+- Downloaded the Windows installer and portable ZIP, plus AppImage, zsync, DEB, RPM and tar.gz for each Linux architecture. All 12 matched [SHA256SUMS](https://github.com/buihuynhhung/orbit/releases/download/v1.4.1/SHA256SUMS). All 13 files including the manifest matched GitHub sizes and SHA-256 digests. `python -B scripts/verify_release.py check 1.4.1 <download-directory>` passed.
+- The installer reports product version `1.4.1`. The portable ZIP contains `Orbit Companion/orbit.exe` and `Orbit Companion/portable.txt`. The audit did not run the downloads or test upgrades.
 
 ### Windows x64 checks on 2026-12-26
 
@@ -10,7 +19,7 @@ Based on main at `64a9bb6`. The patch isolates destination changes, fixes Compan
 - 415 Rust tests passed, including synthetic loopback requests and local store tests. Two desktop probes were filtered and one interactive test was ignored. All 74 JavaScript and 14 Python release tests passed.
 - Both locked Windows release builds passed. The maintainer reported a successful manual Windows test. The Windows version and individual scenarios were not recorded.
 - Linux X11 and GNOME Wayland desktop checks, file permissions and the full focus, clipboard, theme and RTL matrix remain open. Keep parity status unchanged pending that evidence.
-- The automatic release selector chose `1.4.1` from the current tags. The release workflow sets the version on main. Local pre-release binaries still report `1.4.0`.
+- After tagging, `scripts/set_version.py --next auto` with the current tags selected `1.4.2`. Offline Voice remains a proposal.
 
 ## 1.4.0 Conversation History · released `v1.4.0`, 2026-12-26
 
