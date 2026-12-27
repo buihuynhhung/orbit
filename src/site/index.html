@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Orbit Companion: hỏi về bất cứ thứ gì trên màn hình</title>
-<meta name="description" content="Orbit Companion là nhân vật nhỏ ở góc màn hình. Nó nhìn cửa sổ bạn đang mở, chỉ đúng nút cần bấm và viết sẵn câu trả lời Zalo. Miễn phí cho Windows và Linux.">
+<meta name="description" content="Trò chuyện bằng giọng nói với Orbit Companion trên Windows và Linux. Ngắt lời để hỏi tiếp hoặc chia sẻ cửa sổ khi cần hướng dẫn bằng văn bản.">
 <link rel="alternate" hreflang="vi" href="/">
 <link rel="alternate" hreflang="en" href="/en/">
 <link rel="icon" href="img/icon.png">
 <meta property="og:title" content="Orbit Companion">
-<meta property="og:description" content="Hỏi về bất cứ thứ gì trên màn hình. Nhân vật nhỏ ở góc màn hình nhìn cửa sổ bạn đang mở và trả lời ngay tại đó.">
+<meta property="og:description" content="Trò chuyện bằng giọng nói với Orbit Companion trên Windows và Linux. Ngắt lời để hỏi tiếp hoặc chia sẻ cửa sổ khi cần hướng dẫn bằng văn bản.">
 <meta property="og:image" content="img/panel-light.webp">
 <link rel="stylesheet" href="style.css">
 <script src="site.js" defer></script>
@@ -37,7 +37,7 @@
     <div>
       <p class="eyebrow">Miễn phí · Mã nguồn mở · Không cần tài khoản</p>
       <h1>Hỏi về bất cứ thứ gì <em>trên màn hình.</em></h1>
-      <p class="lead">Một người bạn nhỏ ở góc màn hình. Nó nhìn cửa sổ bạn đang mở, chỉ đúng nút cần bấm và viết sẵn câu trả lời. Còn bấm hay gửi, luôn là bạn.</p>
+      <p class="lead">Hỏi Orbit bằng giọng nói ngay trong ứng dụng đang dùng. Ngắt lời để hỏi tiếp, hoặc gõ câu hỏi và chia sẻ cửa sổ để Orbit chỉ đúng nút cần bấm.</p>
       <div class="btn-row">
         <a class="btn primary" data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.1 10.4 4v7.2H3zm0 13.8 7.4 1.1v-7.1H3zm8.3 1.2L21 21.5v-8.6h-9.7zm0-16.2v7.3H21V2.5z"/></svg>
@@ -45,8 +45,8 @@
         </a>
         <a class="btn" href="#demo">Xem cách hoạt động</a>
       </div>
-      <p class="release-note" data-release>Windows 10, 11 và Linux</p>
-      <p class="based-on"><a href="/huong-dan/#offline-voice">Mới trong 1.5.0 · Giọng nói Offline &amp; Giọng đọc đám mây</a></p>
+      <p class="release-note" data-release>Phiên bản 1.6.0 · Windows 10, 11 và Linux</p>
+      <p class="based-on"><a href="/huong-dan/#voice-companion">Mới trong 1.6.0 · Trò chuyện bằng giọng nói</a></p>
       <p class="based-on">Có cả bản <a data-download="linux" href="https://github.com/buihuynhhung/orbit/releases/latest">Linux (AppImage)</a>. Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>.</p>
     </div>
     <div class="mascot" aria-hidden="true">
@@ -60,18 +60,43 @@
   <div class="wrap">
     <div class="center">
       <p class="eyebrow">Thử ngay ở đây</p>
-      <h2>Hỏi ngay trên cửa sổ đang mở</h2>
-      <p class="sub">Bấm vào nhân vật hoặc nhấn <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd>. Khung chat mở ngay trên ứng dụng bạn đang dùng và đã thấy những gì trên đó. Bấm nút xanh trong từng ví dụ để xem nó làm gì.</p>
+      <h2>Thử một cuộc trò chuyện với Orbit</h2>
+      <p class="sub">Bấm vào nhân vật hoặc nhấn <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> để mở bảng Companion. Thử nút xanh trong từng ví dụ dưới đây.</p>
     </div>
 
     <div class="demo-tabs" role="tablist" aria-label="Ví dụ">
-      <button role="tab" id="tab-cp" aria-controls="scene-cp" aria-selected="true">Control Panel</button>
+      <button role="tab" id="tab-voice" aria-controls="scene-voice" aria-selected="true">Giọng nói</button>
+      <button role="tab" id="tab-cp" aria-controls="scene-cp" aria-selected="false" tabindex="-1">Control Panel</button>
       <button role="tab" id="tab-zalo" aria-controls="scene-zalo" aria-selected="false" tabindex="-1">Zalo</button>
       <button role="tab" id="tab-cmd" aria-controls="scene-cmd" aria-selected="false" tabindex="-1">Command Prompt</button>
       <button role="tab" id="tab-web" aria-controls="scene-web" aria-selected="false" tabindex="-1">Trình duyệt</button>
     </div>
 
-    <div class="scene" id="scene-cp" role="tabpanel" aria-labelledby="tab-cp">
+    <div class="scene" id="scene-voice" role="tabpanel" aria-labelledby="tab-voice">
+      <div class="win">
+        <div class="win-bar"><i></i><i></i><i></i><span>Voice Companion · 1.6.0</span></div>
+        <div class="win-body voice-example">
+          <h3>Đổi ý giữa câu trả lời?</h3>
+          <p>Bạn muốn luyện tiếng Anh trước một cuộc họp. Bấm <b>Ngắt lời</b> để dừng phần giải thích, rồi thử hỏi cách nói ngắn hơn.</p>
+          <p>Ví dụ này chỉ dùng văn bản có sẵn. Trang web không bật mic hay phát âm thanh.</p>
+          <a href="/huong-dan/#voice-companion">Cách bật hội thoại bằng giọng nói →</a>
+        </div>
+      </div>
+      <div class="panel-wrap">
+        <div class="panel">
+          <div aria-live="polite" aria-atomic="true">
+            <div class="panel-head">Orbit <small>Đang nói</small></div>
+            <div class="p-user">Xin thêm thời gian bằng tiếng Anh thế nào?</div>
+            <div class="p-bot">Bạn có thể nói “Would it be possible to have a little more time?” Trong cuộc họp…</div>
+          </div>
+          <button class="p-action" data-act="interrupt">Ngắt lời</button>
+        </div>
+        <img src="img/char-robot.webp" width="153" height="196" alt="">
+      </div>
+      <p class="scene-caption">Trong ứng dụng, Orbit chờ loa dừng rồi mới mở lại mic. Bạn có thể tắt mic hoặc kết thúc phiên bất cứ lúc nào.</p>
+    </div>
+
+    <div class="scene" id="scene-cp" role="tabpanel" aria-labelledby="tab-cp" hidden>
       <div class="win" aria-hidden="true">
         <div class="win-bar"><i></i><i></i><i></i><span>Control Panel</span></div>
         <div class="win-body">
@@ -231,9 +256,9 @@
       <h2>Bắt đầu trong 3 bước</h2>
     </div>
     <div class="steps">
-      <div class="step"><h3>Tải và cài</h3><p>Mở bộ cài khoảng 5 MB. Nếu Windows hỏi, bấm <b>More info</b> rồi <b>Run anyway</b>. Nhân vật xuất hiện ở góc màn hình.</p></div>
+      <div class="step"><h3>Tải và cài</h3><p>Mở bộ cài cho Windows. Nếu Windows hỏi, bấm <b>More info</b> rồi <b>Run anyway</b>. Nhân vật xuất hiện ở góc màn hình.</p></div>
       <div class="step"><h3>Kết nối một AI</h3><p>Bấm đúp biểu tượng Orbit cạnh đồng hồ, mở <b>AI provider</b> và dán API key Gemini, OpenAI hay Anthropic, hoặc dùng Ollama miễn phí.</p></div>
-      <div class="step"><h3>Cho nhân vật nhìn cửa sổ</h3><p>Trong <b>Settings &gt; General</b>, bật <b>Let the companion see the window</b>. Rồi mở ứng dụng bất kỳ và hỏi.</p></div>
+      <div class="step"><h3>Đặt câu hỏi đầu tiên</h3><p>Mở bảng Companion rồi gõ câu hỏi, hoặc chọn <b>Voice</b>, kiểm tra nơi nhận dữ liệu và chọn <b>Single turn</b> để nói một câu.</p></div>
     </div>
     <p class="more"><a href="huong-dan/">Xem hướng dẫn sử dụng đầy đủ →</a></p>
   </div>
@@ -243,7 +268,8 @@
   <div class="wrap">
     <h2 class="center">Hỏi đáp</h2>
     <div class="faq">
-      <details><summary>Có mất tiền không?</summary><p>Orbit Companion miễn phí và mã nguồn mở (MIT). Bạn chỉ trả cho nhà cung cấp AI nếu dùng key trả phí; Ollama chạy trên máy thì hoàn toàn miễn phí.</p></details>
+      <details><summary>Có mất tiền không?</summary><p>Orbit miễn phí và mã nguồn mở (MIT). Dịch vụ nhận diện giọng nói, mô hình chat và giọng đọc đám mây có thể tính phí riêng.</p></details>
+      <details><summary>Orbit có luôn bật mic không?</summary><p>Không. Bạn chọn chế độ nghe cho từng phiên. Orbit không lưu cuộc trò chuyện thoại vào lịch sử chat. <a href="/huong-dan/#offline-voice">Thiết lập giọng nói ngoại tuyến</a></p></details>
       <details><summary>Ảnh màn hình của tôi có bị gửi đi không?</summary><p>Chỉ khi bạn bật <i>Let the companion see the window</i>, và chỉ ảnh cửa sổ bạn đang hỏi, gửi tới AI bạn chọn kèm câu hỏi. Không gửi khi ô mật khẩu đang được chọn, không lưu lại. Bấm × trên chip <i>Looking at…</i> để không gửi lần đó.</p></details>
       <details><summary>Nó có tự bấm hay tự gửi tin nhắn không?</summary><p>Không. Nó chỉ khoanh nút, gõ sẵn lệnh hoặc dán sẵn tin nhắn khi bạn bấm nút trong khung chat. Enter và nút Gửi luôn để bạn bấm.</p></details>
       <details><summary>Chạy được trên máy nào?</summary><p>Windows 10, 11 và Linux (Ubuntu 22.04 trở lên, Debian 12, Fedora 40, và các bản khác qua AppImage). Trên Linux nhân vật nhận ảnh cửa sổ nhưng không đọc được tên nút.</p></details>
@@ -260,7 +286,7 @@
       <h2>Có thêm một người bạn trên màn hình</h2>
       <p>Miễn phí, không cần tài khoản, cài trong một phút.</p>
       <a class="btn" data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Tải Orbit Companion</a>
-      <p class="release-note" data-release>Windows 10, 11 và Linux</p>
+      <p class="release-note" data-release>Phiên bản 1.6.0 · Windows 10, 11 và Linux</p>
     </div>
   </div>
 </section>

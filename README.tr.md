@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://orbitcompanion.vercel.app/en/guide/#offline-voice">1.5.0 · Offline Voice</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#offline-voice">whisper.cpp ile çevrimdışı dikte veya çevrimdışı ve bulut sesler (İngilizce)</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0">1.6.0 · Voice Companion</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#voice-companion">Orbit ile konuşun ve sesli yanıtları durdurun (İngilizce)</a>
 </p>
 
 <p align="center">
@@ -131,7 +131,7 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 
 **Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Ayarlar → Gizlilik bölümünde sunucu ve bağlantı noktası için verdiğiniz izni kaldırabilirsiniz. Standard mevcut onayları korur. Remote requests only yerel ağdaki sunucuları da kapsar. Always preview aynı bilgisayardaki sunucuları da kapsar. Metin işlemleri, takip soruları, Chat ve Companion için Ctrl+Enter ile tek bir isteği inceleyebilirsiniz.
 
-**Voice Companion · 1.6.0** — Companion panelinde **Voice** düğmesine basın. Sesin, sohbetin ve yanıtların nereye gideceğini kontrol edip **Single turn** veya **Continuous** seçin. Soruyu bitirmek için yarım saniye duraklayın. **Interrupt** yanıtı durdurduktan sonra mikrofonu açar. **Mute** mikrofonu siz açana kadar kapalı tutar. **End**, Esc veya paneli kapatmak oturumu bitirir. Pencereler paylaşılmaz ve sesli sohbetler geçmişe kaydedilmez. Çevrimdışı kullanım için yerel tanıma, yerel sohbet sunucusu ve çevrimdışı sistem sesi seçin.
+**Voice Companion · [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0)** — Companion panelinde **Voice** düğmesine basın. Sesin, sohbetin ve yanıtların nereye gideceğini kontrol edip **Single turn** veya **Continuous** seçin. Soruyu bitirmek için yarım saniye duraklayın. **Interrupt** yanıtı durdurduktan sonra mikrofonu açar. **Mute** mikrofonu siz açana kadar kapalı tutar. **End**, Esc veya paneli kapatmak oturumu bitirir. Pencereler paylaşılmaz ve sesli sohbetler geçmişe kaydedilmez. Çevrimdışı kullanım için yerel tanıma, yerel sohbet sunucusu ve çevrimdışı sistem sesi seçin.
 
 **Offline Voice · 1.5.0 (Yerel dikte ve okuma sesleri).** **Ayarlar → Ses** bölümünde mikrofon tanıması yanıt işleme ve sesli okumadan ayrıdır. Yerel tanıma, SHA-256 doğrulamalı iki yuvalı depolamada `whisper.cpp` ve `whisper-small-q5-1` (`ggml-small-q5_1.bin`, `181.3 MiB`, MIT) paketini açık **Download**, **Cancel**, **Retry**, **Select** ve **Remove** işlemleriyle kullanır. Ayarları açmak indirme başlatmaz ve Local seçili veya eksik olduğunda otomatik bulut geri dönüşü yapılmaz. Sesli okuma yalnızca yerel olarak işaretlenmiş sistem seslerini (`localService === true`) ve her biri ayrı ses kimliği ile DPAPI/Secret Service anahtarına sahip Gemini, OpenAI, ElevenLabs, Fish Audio ve VieNeu sağlayıcılarını listeler. Bulut ses listeleri yalnızca açık yenilemede yüklenir; **Translate and read** çeviri rotasını ayrı onaylar ve bulut önizleme veya sesli yanıt öncesinde sağlayıcıyı, metin kapsamını ve olası ücretleri belirten onay istemi gösterilir. Linux’ta Orbit, Speech Dispatcher seslerini yerel kabul eder. Hassas metinleri seslendirmeden önce yapılandırdığınız konuşma motorunun çevrimdışı çalıştığını doğrulayın.
 
@@ -157,7 +157,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 <br>
 
 - Orbit seçili metni okumak için kısa süreliğine kopyalar, ardından panonun önceki içeriğini geri yükler. Bir pano yöneticisi bu kopyayı kaydedebilir.
-- Çevrimiçi sesleri kullandığınızda sesli okunacak metin Google’a veya OpenAI’a gönderilir. Windows sesleri çevrimdışı çalışır.
+- Başlamadan önce sesinizi alacak tanıma hizmetini, konuşmayı alacak sohbet modelini ve yanıtları okuyacak hizmeti kontrol edin. Bulut hizmetleri ücret alabilir. Hedef değiştiğinde oturum sona erer.
 - Geçmiş varsayılan olarak kapalıdır. Açarsanız sonuçlar 7 gün boyunca bilgisayarınızda saklanır.
 - Bilgisayar denetimi parola alanlarına yazı yazmaz.
 

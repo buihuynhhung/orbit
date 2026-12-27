@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn sử dụng Orbit Companion</title>
-<meta name="description" content="Cài Orbit Companion trên Windows hoặc Linux, kết nối AI, dùng với chữ bôi đen và hỏi nhân vật về cửa sổ đang mở.">
+<meta name="description" content="Cài Orbit Companion trên Windows hoặc Linux, kết nối AI, thiết lập Voice Companion và kiểm soát dữ liệu chia sẻ.">
 <link rel="alternate" hreflang="vi" href="/huong-dan/">
 <link rel="alternate" hreflang="en" href="/en/guide/">
 <link rel="icon" href="../img/icon.png">
@@ -41,6 +41,7 @@
         <a href="#dung-chu">4. Dùng với chữ bôi đen</a>
         <a href="#profiles">4.1. Menu theo ứng dụng</a>
         <a href="#dung-nhan-vat">5. Dùng nhân vật</a>
+        <a href="#voice-companion">5.1. Trò chuyện bằng giọng nói</a>
         <a href="#phim-tat">6. Phím tắt</a>
         <a href="#rieng-tu">7. Dữ liệu nào rời khỏi máy</a>
         <a href="#cap-nhat">8. Lên bản mới</a>
@@ -50,7 +51,7 @@
         <h2 id="cai-windows">1. Cài trên Windows 10 hoặc 11</h2>
         <p>Nếu Orbit báo thiếu MSVCP140.dll, VCRUNTIME140.dll hoặc VCRUNTIME140_1.dll, hãy cài <a href="https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170">Microsoft Visual C++ Redistributable (x64)</a> mới nhất rồi mở lại Orbit. Cả bản cài đặt và bản portable đều cần thư viện này.</p>
         <ol>
-          <li>Bấm <a data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Tải cho Windows</a> rồi mở file vừa tải. Khoảng 5 MB.</li>
+          <li>Bấm <a data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Tải cho Windows</a> rồi mở file vừa tải.</li>
           <li>Nếu Windows báo <i>"Windows protected your PC"</i>, bấm <b>More info</b>, rồi <b>Run anyway</b>. Bộ cài chưa được ký số nên Windows hỏi lại.</li>
           <li>Biểu tượng Orbit xuất hiện cạnh đồng hồ và nhân vật robot ngồi ở góc màn hình.</li>
         </ol>
@@ -91,7 +92,7 @@
         <p class="note">Nếu không nhận diện được ứng dụng hoặc không có hồ sơ phù hợp, Orbit mở menu chung. Orbit chọn hồ sơ ngay trên máy. Bạn không cần bật chia sẻ ngữ cảnh hay cho phép nhân vật xem cửa sổ.</p>
 
         <h2 id="dung-nhan-vat">5. Dùng nhân vật đồng hành</h2>
-        <p><b>Bật cho nhân vật nhìn cửa sổ</b> (làm một lần):</p>
+        <p><b>Chia sẻ cửa sổ khi gõ câu hỏi</b> (không bắt buộc):</p>
         <ol>
           <li>Mở <b>Settings &gt; General</b>, kéo xuống mục <b>Companion</b>. Ở đây cũng đổi được nhân vật (Robot, Cat, Girl hoặc ảnh của bạn) và kích thước.</li>
           <li>Bật <b>Let the companion see the window</b>. Orbit giải thích những gì sẽ được gửi và hỏi lại trước khi bật.</li>
@@ -114,6 +115,20 @@
         <img class="narrow" src="../img/auto-run.webp" width="450" height="690" loading="lazy" alt="Khung chat đưa lệnh rd /s /q %TEMP% kèm cảnh báo lệnh này có thể xóa nên chờ bạn bấm">
         <p><b>Run commands without asking</b> (trong Settings &gt; General, mục Companion, tắt sẵn): lệnh trong câu trả lời được gõ và chạy luôn, link được mở luôn. Lệnh xóa, đổi hệ thống hay nối nhiều lệnh vẫn luôn chờ bạn bấm.</p>
             <p><b>Thao tác với nhân vật:</b> bấm để mở khung chat, bấm đúp để mở cửa sổ chat đầy đủ, kéo để di chuyển, chuột phải để ẩn (biểu tượng cạnh đồng hồ hiện lại). Trong khung chat có <b>Selected text</b> để làm việc với đoạn chữ đang bôi đen và <b>Continue in chat</b> để hỏi tiếp ở cửa sổ lớn.</p>
+
+        <h3 id="voice-companion">5.1. Trò chuyện bằng giọng nói · <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0">Voice Companion 1.6.0</a></h3>
+        <p>Bấm nhân vật hoặc nhấn <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd>, rồi chọn <b>Voice</b>. Mic vẫn tắt trong lúc bạn xem nơi nhận dữ liệu.</p>
+        <ol>
+          <li>Kiểm tra ba nơi nhận. <b>Speech recognition</b> nhận âm thanh, <b>Chat</b> nhận nội dung cuộc trò chuyện và <b>Playback engine</b> nhận câu trả lời để đọc. Dịch vụ đám mây có thể tính phí.</li>
+          <li>Chọn <b>Single turn</b> để kết thúc sau một câu trả lời, hoặc <b>Continuous</b> để Orbit nghe tiếp sau khi đọc xong. Bạn chọn lại mỗi khi bắt đầu phiên mới.</li>
+          <li>Khi thấy chấm đỏ và <b>Listening</b>, hãy nói. Ngừng khoảng nửa giây để gửi câu hỏi. Mỗi lần thu tối đa 30 giây. <b>Thinking</b> là lúc Orbit xử lý, <b>Speaking</b> là lúc Orbit đọc câu trả lời.</li>
+        </ol>
+        <ul>
+          <li><b>Interrupt</b> ngắt xử lý hoặc dừng câu trả lời. Chờ <b>Listening</b> trước khi hỏi tiếp.</li>
+          <li><b>Mute</b> bỏ phần đang thu. Nếu Orbit đang trả lời, mic vẫn tắt sau đó. Bấm <b>Unmute</b> để nói tiếp.</li>
+          <li>Chọn <b>End</b>, nhấn <kbd>Esc</kbd> hoặc đóng bảng để kết thúc. Mở lại bảng không tự bật mic. Đổi nơi nhận dữ liệu cũng kết thúc phiên.</li>
+        </ul>
+        <p class="note">Phiên thoại không gửi ảnh cửa sổ, chạy lệnh hay lưu vào lịch sử chat. Để dùng ngoại tuyến, chọn <a href="#offline-voice">nhận diện Local và giọng System</a> trong <b>Settings → Voice</b>, rồi chọn mô hình chat trên máy như Ollama. Trên Linux, hãy kiểm tra giọng Speech Dispatcher hoạt động khi ngắt mạng.</p>
 
         <h2 id="phim-tat">6. Phím tắt</h2>
         <table>

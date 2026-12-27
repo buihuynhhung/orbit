@@ -1,6 +1,10 @@
-# Orbit Companion engineering handoff after 1.4.1
+# Orbit Companion engineering handoff after 1.6.0
 
-[Orbit Companion 1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) is the released baseline for further work. [Project status](PROJECT_STATUS.md) records the hosted builds, downloaded package checks and remaining desktop coverage. [Offline Voice](ROADMAP.md#15-local-speech-recognition-and-selectable-playback-voices) has OV-02 and OV-03 merged on `main` behind an empty catalog, and [OV-01](OV-01.md) selected **whisper.cpp** with **GGML multilingual Small Q5_1 (`ggml-small-q5_1.bin`)** (`181.3 MiB`, MIT), with Linux x64/ARM64 and native packaging verification tracked for OV-04 and OV-07.
+[Voice Companion 1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0) is the released baseline. The [release evidence](PROJECT_STATUS.md#160-voice-companion) separates CI and synthetic checks from the [live desktop work](ROADMAP.md#16-two-way-voice-conversations) that remains. The next proposal is [Smarter Computer Use](ROADMAP.md#17-desktop-control-and-multi-step-recovery).
+
+For voice changes, trace the [panel](../src/ui/bridge.js), [Tao adapter](../src/crates/orbit-app/src/companion_voice.rs) and [session core](../src/crates/orbit-core/src/companion/voice_session.rs) together. Preserve per-session consent, capture IDs, turn IDs and the playback stop acknowledgement. Keep voice turns separate from typed chat, saved history and computer control. See [architecture](ARCHITECTURE.md#voice-companion) and [verification](DEVELOPMENT.md#verification).
+
+The sections below preserve earlier handoffs.
 
 ## 1.4.1 patch handoff
 

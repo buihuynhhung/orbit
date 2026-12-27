@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Orbit Companion: ask about anything on your screen</title>
-<meta name="description" content="Orbit Companion is a small character in the corner of your screen. It sees the window you are in, points at the button to click and drafts your chat reply. Free for Windows and Linux.">
+<meta name="description" content="Talk to Orbit Companion on Windows and Linux. Interrupt a spoken reply to ask a follow-up, or share a window with a typed question.">
 <link rel="alternate" hreflang="vi" href="/">
 <link rel="alternate" hreflang="en" href="/en/">
 <link rel="icon" href="../img/icon.png">
 <meta property="og:title" content="Orbit Companion">
-<meta property="og:description" content="Ask about anything on your screen. A small companion in the corner sees the window you are in and answers right there.">
+<meta property="og:description" content="Talk to Orbit Companion on Windows and Linux. Interrupt a spoken reply to ask a follow-up, or share a window with a typed question.">
 <meta property="og:image" content="../img/panel-light.webp">
 <link rel="stylesheet" href="../style.css">
 <script src="../site.js" defer></script>
@@ -37,7 +37,7 @@
     <div>
       <p class="eyebrow">Free · Open source · No account</p>
       <h1>Ask about anything <em>on your screen.</em></h1>
-      <p class="lead">A small friend in the corner of your screen. It sees the window you are in, points at the button to click and drafts the answer. Clicking and sending stay with you.</p>
+      <p class="lead">Ask Orbit a question out loud without leaving your app. Interrupt to ask a follow-up, or type a question and share a window to find the right button.</p>
       <div class="btn-row">
         <a class="btn primary" data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.1 10.4 4v7.2H3zm0 13.8 7.4 1.1v-7.1H3zm8.3 1.2L21 21.5v-8.6h-9.7zm0-16.2v7.3H21V2.5z"/></svg>
@@ -45,8 +45,8 @@
         </a>
         <a class="btn" href="#demo">See how it works</a>
       </div>
-      <p class="release-note" data-release>Windows 10, 11 and Linux</p>
-      <p class="based-on"><a href="/en/guide/#offline-voice">New in 1.5.0 · Offline Voice &amp; Cloud Playback</a></p>
+      <p class="release-note" data-release>Version 1.6.0 · Windows 10, 11 and Linux</p>
+      <p class="based-on"><a href="/en/guide/#voice-companion">New in 1.6.0 · Voice Companion</a></p>
       <p class="based-on">Also for <a data-download="linux" href="https://github.com/buihuynhhung/orbit/releases/latest">Linux (AppImage)</a>. Built on <a href="https://github.com/Yasine8710/orbit">Orbit by Yasine8710</a>.</p>
     </div>
     <div class="mascot" aria-hidden="true">
@@ -60,18 +60,43 @@
   <div class="wrap">
     <div class="center">
       <p class="eyebrow">Try it here</p>
-      <h2>Ask right over the window you are in</h2>
-      <p class="sub">Click the companion or press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd>. The panel opens over the app you are using and already sees what is on it. Press the blue button in each example to see what it does.</p>
+      <h2>Try a conversation with Orbit</h2>
+      <p class="sub">Click the character or press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> to open the Companion panel. Try the blue button in each example below.</p>
     </div>
 
     <div class="demo-tabs" role="tablist" aria-label="Examples">
-      <button role="tab" id="tab-cp" aria-controls="scene-cp" aria-selected="true">Control Panel</button>
+      <button role="tab" id="tab-voice" aria-controls="scene-voice" aria-selected="true">Voice</button>
+      <button role="tab" id="tab-cp" aria-controls="scene-cp" aria-selected="false" tabindex="-1">Control Panel</button>
       <button role="tab" id="tab-zalo" aria-controls="scene-zalo" aria-selected="false" tabindex="-1">Group chat</button>
       <button role="tab" id="tab-cmd" aria-controls="scene-cmd" aria-selected="false" tabindex="-1">Command Prompt</button>
       <button role="tab" id="tab-web" aria-controls="scene-web" aria-selected="false" tabindex="-1">Browser</button>
     </div>
 
-    <div class="scene" id="scene-cp" role="tabpanel" aria-labelledby="tab-cp">
+    <div class="scene" id="scene-voice" role="tabpanel" aria-labelledby="tab-voice">
+      <div class="win">
+        <div class="win-bar"><i></i><i></i><i></i><span>Voice Companion · 1.6.0</span></div>
+        <div class="win-body voice-example">
+          <h3>Changed your mind mid-answer?</h3>
+          <p>You’re practising English for a meeting. Select <b>Interrupt</b> to stop the explanation, then try asking for a shorter phrase.</p>
+          <p>This example uses scripted text. The website never opens your microphone or plays audio.</p>
+          <a href="/en/guide/#voice-companion">Set up a voice conversation →</a>
+        </div>
+      </div>
+      <div class="panel-wrap">
+        <div class="panel">
+          <div aria-live="polite" aria-atomic="true">
+            <div class="panel-head">Orbit <small>Speaking</small></div>
+            <div class="p-user">How can I politely ask for more time?</div>
+            <div class="p-bot">Try “Would it be possible to have a little more time?” In a meeting…</div>
+          </div>
+          <button class="p-action" data-act="interrupt">Interrupt</button>
+        </div>
+        <img src="../img/char-robot.webp" width="153" height="196" alt="">
+      </div>
+      <p class="scene-caption">In the app, Orbit waits for playback to stop before reopening the microphone. You can mute or end the session at any time.</p>
+    </div>
+
+    <div class="scene" id="scene-cp" role="tabpanel" aria-labelledby="tab-cp" hidden>
       <div class="win" aria-hidden="true">
         <div class="win-bar"><i></i><i></i><i></i><span>Control Panel</span></div>
         <div class="win-body">
@@ -231,9 +256,9 @@
       <h2>Get started in 3 steps</h2>
     </div>
     <div class="steps">
-      <div class="step"><h3>Download and install</h3><p>Open the installer, about 5 MB. If Windows asks, click <b>More info</b>, then <b>Run anyway</b>. The companion appears in a corner of the screen.</p></div>
+      <div class="step"><h3>Download and install</h3><p>Open the Windows installer. If Windows asks, click <b>More info</b>, then <b>Run anyway</b>. The companion appears in a corner of the screen.</p></div>
       <div class="step"><h3>Connect an AI</h3><p>Double-click the Orbit icon next to the clock, open <b>AI provider</b> and paste a Gemini, OpenAI or Anthropic key, or use Ollama for free.</p></div>
-      <div class="step"><h3>Let it see the window</h3><p>In <b>Settings &gt; General</b>, turn on <b>Let the companion see the window</b>. Then open any app and ask.</p></div>
+      <div class="step"><h3>Ask your first question</h3><p>Open the Companion panel and type a question, or select <b>Voice</b>, review the destinations and choose <b>Single turn</b> to speak once.</p></div>
     </div>
     <p class="more"><a href="guide/">Read the full user guide →</a></p>
   </div>
@@ -243,7 +268,8 @@
   <div class="wrap">
     <h2 class="center">Questions</h2>
     <div class="faq">
-      <details><summary>Does it cost anything?</summary><p>Orbit Companion is free and open source (MIT). You only pay your AI provider if you use a paid key; Ollama on your own PC is entirely free.</p></details>
+      <details><summary>Does it cost anything?</summary><p>Orbit is free and open source (MIT). Cloud recognition, chat and playback providers may each charge for use.</p></details>
+      <details><summary>Is the microphone always on?</summary><p>No. You choose a listening mode each time. Orbit keeps voice conversations out of saved chat history. <a href="/en/guide/#offline-voice">Configure offline voice</a></p></details>
       <details><summary>Are my screenshots sent anywhere?</summary><p>Only if you turn on <i>Let the companion see the window</i>, and only the window you are asking about, sent with your question to the AI you chose. Never while a password box has focus, never saved. The × on the <i>Looking at…</i> chip keeps it back that time.</p></details>
       <details><summary>Will it click or send messages by itself?</summary><p>No. It frames buttons, types commands or pastes replies only when you press its button in the panel. Enter and Send are always yours.</p></details>
       <details><summary>What does it run on?</summary><p>Windows 10, 11 and Linux (Ubuntu 22.04 or newer, Debian 12, Fedora 40, and other distros through the AppImage). On Linux the companion gets the picture of the window but not the button names.</p></details>
@@ -260,7 +286,7 @@
       <h2>Get a friend on your screen</h2>
       <p>Free, no account, installed in a minute.</p>
       <a class="btn" data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Download Orbit Companion</a>
-      <p class="release-note" data-release>Windows 10, 11 and Linux</p>
+      <p class="release-note" data-release>Version 1.6.0 · Windows 10, 11 and Linux</p>
     </div>
   </div>
 </section>

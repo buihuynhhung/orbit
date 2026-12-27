@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How to use Orbit Companion</title>
-<meta name="description" content="Install Orbit Companion on Windows or Linux, connect an AI, work on selected text and ask the companion about the window you are in.">
+<meta name="description" content="Install Orbit Companion on Windows or Linux, connect an AI, set up Voice Companion and control what you share.">
 <link rel="alternate" hreflang="vi" href="/huong-dan/">
 <link rel="alternate" hreflang="en" href="/en/guide/">
 <link rel="icon" href="../../img/icon.png">
@@ -41,6 +41,7 @@
         <a href="#selected-text">4. Work on selected text</a>
         <a href="#profiles">4.1. Menus by app</a>
         <a href="#companion">5. Use the companion</a>
+        <a href="#voice-companion">5.1. Talk to Orbit</a>
         <a href="#shortcuts">6. Shortcuts</a>
         <a href="#privacy">7. What leaves your PC</a>
         <a href="#updates">8. Get a new version</a>
@@ -50,7 +51,7 @@
         <h2 id="install-windows">1. Install on Windows 10 or 11</h2>
         <p>If Orbit reports a missing MSVCP140.dll, VCRUNTIME140.dll or VCRUNTIME140_1.dll, install the latest <a href="https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170">Microsoft Visual C++ Redistributable (x64)</a> and reopen Orbit. This applies to both the installed and portable versions.</p>
         <ol>
-          <li>Click <a data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Download for Windows</a> and open the file. It is about 5 MB.</li>
+          <li>Click <a data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Download for Windows</a> and open the file.</li>
           <li>If Windows says it <i>"protected your PC"</i>, click <b>More info</b>, then <b>Run anyway</b>. The installer is not signed yet, so Windows asks.</li>
           <li>The Orbit icon appears next to the clock and the robot sits in a corner of the screen.</li>
         </ol>
@@ -91,7 +92,7 @@
         <p class="note">Orbit shows the global menu if it cannot identify the app or find a matching profile. Matching happens on your device. You can leave context sharing and companion window access off.</p>
 
         <h2 id="companion">5. Use the companion</h2>
-        <p><b>Let the companion see the window</b> (once):</p>
+        <p><b>Share a window with typed questions</b> (optional):</p>
         <ol>
           <li>Open <b>Settings &gt; General</b> and scroll to <b>Companion</b>. You can also change the character (Robot, Cat, Girl or your own picture) and its size there.</li>
           <li>Turn on <b>Let the companion see the window</b>. Orbit explains what will be sent and asks before it turns on.</li>
@@ -114,6 +115,20 @@
         <img class="narrow" src="../../img/auto-run.webp" width="450" height="690" loading="lazy" alt="The companion panel giving the command rd /s /q %TEMP% with a warning that it can delete things, so it waits for you">
         <p><b>Run commands without asking</b> (Settings &gt; General, under Companion, off by default): commands in an answer are typed and run at once, and links open at once. Commands that delete, change the system or chain other commands still wait for your click.</p>
             <p><b>Using the companion:</b> click it to open the panel, double-click for the full chat window, drag to move it, right-click to hide it (the tray icon shows it again). In the panel, <b>Selected text</b> works on the text you have selected and <b>Continue in chat</b> carries the conversation to the big window.</p>
+
+        <h3 id="voice-companion">5.1. Talk to Orbit · <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0">Voice Companion 1.6.0</a></h3>
+        <p>Click the character or press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd>, then select <b>Voice</b>. The microphone stays off while you review the destinations.</p>
+        <ol>
+          <li>Check all three destinations. <b>Speech recognition</b> receives audio, <b>Chat</b> receives conversation text and the <b>Playback engine</b> receives replies. Cloud services may charge fees.</li>
+          <li>Choose <b>Single turn</b> to finish after one answer or <b>Continuous</b> to listen again after each reply. Choose afresh for every session.</li>
+          <li>Speak when you see the red dot and <b>Listening</b>. Pause for about half a second to submit your question. Each recording lasts up to 30 seconds. <b>Thinking</b> means Orbit is processing your question. <b>Speaking</b> means it is reading the reply.</li>
+        </ol>
+        <ul>
+          <li><b>Interrupt</b> cancels processing or stops the reply. Wait for <b>Listening</b> before asking again.</li>
+          <li><b>Mute</b> discards a recording in progress. If Orbit is answering, the mic stays off afterwards. Use <b>Unmute</b> to speak again.</li>
+          <li>Select <b>End</b>, press <kbd>Esc</kbd> or close the panel to finish. Reopening it leaves the mic off. Changing a destination also ends the session.</li>
+        </ul>
+        <p class="note">Voice sessions never share windows, run commands or enter saved chat history. For offline use, choose <a href="#offline-voice">Local recognition and System playback</a> in <b>Settings → Voice</b> and a local chat model such as Ollama. On Linux, check that your Speech Dispatcher voice works without a network connection.</p>
 
         <h2 id="shortcuts">6. Shortcuts</h2>
         <table>
