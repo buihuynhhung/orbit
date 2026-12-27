@@ -144,6 +144,7 @@ impl App {
         self.upd.busy = true;
         self.step(UpdateEvent::Check);
         let proxy = self.proxy.clone();
+        let resolve = resolve.map(|id| (self.settings_generation, id));
         self.rt.spawn(async move {
             let r = fetch_newest(&reqwest::Client::new()).await;
             let _ = proxy.send_event(Ev::UpdateResult(resolve, r));
@@ -153,7 +154,7 @@ impl App {
     pub(crate) fn update_result(
         &mut self,
         target: &EventLoopWindowTarget<Ev>,
-        resolve: Option<u64>,
+        resolve: Option<crate::settings_ipc::Reply>,
         r: Result<Option<Release>, ()>,
     ) {
         let _ = target;
@@ -208,7 +209,11 @@ impl App {
             }
         }
         self.refresh_tray_update();
-        self.settings_resolve(resolve, self.update_status());
+        self.settings_resolve(
+            resolve
+                .and_then(|reply| crate::settings_ipc::reply_id(reply, self.settings_generation)),
+            self.update_status(),
+        );
     }
 
     pub(crate) fn update_downloaded(&mut self, r: Result<PathBuf, String>) {

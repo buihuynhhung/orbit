@@ -30,6 +30,7 @@ impl SettingsWin {
     pub fn new(
         target: &EventLoopWindowTarget<Ev>,
         proxy: EventLoopProxy<Ev>,
+        generation: u64,
         ctx: &mut WebContext,
         dark: bool,
         ui_lang: orbit_core::i18n::UiLang,
@@ -79,7 +80,7 @@ impl SettingsWin {
             .with_background_color(ground(dark))
             .with_initialization_script(&init)
             .with_ipc_handler(move |req| {
-                let _ = proxy.send_event(Ev::Ipc(Win::Settings, req.into_body()));
+                let _ = proxy.send_event(Ev::Ipc(Win::Settings(generation), req.into_body()));
             })
             .with_navigation_handler(crate::overlay::allow_navigation) // a window never leaves its own page
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
