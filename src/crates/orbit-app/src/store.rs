@@ -560,26 +560,40 @@ pub(crate) mod recoverable {
         assert!(!chat_history_path.exists());
         assert!(!history_path.exists());
 
-        // Per-provider TTS keys remain isolated from settings.json and from one another.
-        let secrets = store.secrets();
-        secrets.set("elevenlabs", "synthetic-el-secret").unwrap();
-        secrets.set("fishaudio", "synthetic-fa-secret").unwrap();
-        secrets.set("vieneu", "synthetic-vn-secret").unwrap();
-        assert!(secrets.has("elevenlabs") && secrets.has("fishaudio") && secrets.has("vieneu"));
-        let disk_settings = fs::read_to_string(&settings_path).unwrap();
-        for secret in [
-            "synthetic-el-secret",
-            "synthetic-fa-secret",
-            "synthetic-vn-secret",
-        ] {
-            assert!(!disk_settings.contains(secret));
+        // Each cloud playback provider maps to a distinct credential account; system has none.
+        use orbit_core::settings::TtsProvider;
+        assert_eq!(TtsProvider::System.secret_account(), None);
+        assert_eq!(TtsProvider::Openai.secret_account(), Some("openai"));
+        assert_eq!(TtsProvider::Gemini.secret_account(), Some("gemini"));
+        assert_eq!(TtsProvider::Elevenlabs.secret_account(), Some("elevenlabs"));
+        assert_eq!(TtsProvider::Fishaudio.secret_account(), Some("fishaudio"));
+        assert_eq!(TtsProvider::Vieneu.secret_account(), Some("vieneu"));
+
+        // Windows DPAPI storage is isolated inside `tmp.0.dir`. On Linux, Secrets uses the host
+        // D-Bus Secret Service, which is neither isolated to `tmp.0.dir` nor running on headless CI.
+        #[cfg(windows)]
+        {
+            let secrets = store.secrets();
+            secrets.set("elevenlabs", "synthetic-el-secret").unwrap();
+            secrets.set("fishaudio", "synthetic-fa-secret").unwrap();
+            secrets.set("vieneu", "synthetic-vn-secret").unwrap();
+            assert!(secrets.has("elevenlabs") && secrets.has("fishaudio") && secrets.has("vieneu"));
+            let disk_settings = fs::read_to_string(&settings_path).unwrap();
+            for secret in [
+                "synthetic-el-secret",
+                "synthetic-fa-secret",
+                "synthetic-vn-secret",
+            ] {
+                assert!(!disk_settings.contains(secret));
+            }
+            secrets.clear("fishaudio");
+            assert!(secrets.has("elevenlabs"));
+            assert!(!secrets.has("fishaudio"));
+            assert!(secrets.has("vieneu"));
+            secrets.clear("elevenlabs");
+            secrets.clear("vieneu");
         }
-        secrets.clear("fishaudio");
-        assert!(secrets.has("elevenlabs"));
-        assert!(!secrets.has("fishaudio"));
-        assert!(secrets.has("vieneu"));
-        secrets.clear("elevenlabs");
-        secrets.clear("vieneu");
+        let _ = settings_path;
     }
 
     #[test]
