@@ -646,7 +646,17 @@ impl App {
         let pending = self
             .speech
             .watch_selection(SpeechRoute::read(&cfg, translate));
-        self.rt.spawn(speech::warm_voice(cfg.tts_provider));
+        let translate_approved = !translate || {
+            let (pid, _) = orbit_core::settings::action_route(&cfg, "translate");
+            let to = orbit_core::destination::destination(pid, &cfg.custom_url);
+            shared.store.destination_approved(&to.host)
+        };
+        let has_gemini_key = shared.store.key("gemini").is_some();
+        self.rt.spawn(speech::warm_voice(
+            cfg.tts_provider,
+            has_gemini_key,
+            translate_approved,
+        ));
         self.rt
             .spawn(pipeline::run_speak_capture(shared, translate, cfg, pending));
     }

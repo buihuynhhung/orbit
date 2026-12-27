@@ -7,7 +7,7 @@ const vm = require("node:vm");
 const read = (file) => require("node:fs").readFileSync(require.resolve("../src/ui/" + file), "utf8");
 const html = read("settings/settings.html");
 
-function harness(initialVoices = []) {
+function harness(initialVoices = [], confirmFn = () => false) {
   const start = html.indexOf("const VIENEU_VOICES =");
   const end = html.indexOf("speechSynthesis.addEventListener(", start);
   assert.ok(start > 0 && end > start, "fillVoices block must exist");
@@ -22,8 +22,11 @@ function harness(initialVoices = []) {
     appendChild(el) { this.children.push(el); return el; },
   });
   const $ = (id) => (nodes[id] ??= makeEl());
+  $("voicereadquestion").textContent = html.match(/id="voicereadquestion">([^<]+)/)?.[1];
+  $("speaktestquestion").textContent = html.match(/id="speaktestquestion">([^<]+)/)?.[1];
   const ctx = vm.createContext({
     $,
+    confirm: confirmFn,
     document: { createElement: makeEl },
     speechSynthesis: { getVoices: () => initialVoices },
     GEMINI_VOICES: ["Zephyr", "Puck", "Charon", "Kore"],
@@ -90,6 +93,40 @@ test("OV-05 cloud playback providers preserve per-provider voice IDs across swit
   assert.equal($("voiceid").value, "el-id-1");
 });
 
+test("OV-06 cloud playback consent prompts name provider, scope, and charges; system voices stay silent", () => {
+  const prompts = [];
+  let allow = false;
+  const { ctx } = harness([], (msg) => {
+    prompts.push(msg);
+    return allow;
+  });
+
+  // System voices never prompt.
+  assert.equal(ctx.confirmCloudPlayback("system", "voicereadquestion"), true);
+  assert.equal(ctx.confirmCloudPlayback("system", "speaktestquestion"), true);
+  assert.equal(prompts.length, 0);
+
+  for (const [id, label] of [
+    ["gemini", "Google Gemini"],
+    ["openai", "OpenAI"],
+    ["elevenlabs", "ElevenLabs"],
+    ["fishaudio", "Fish Audio"],
+    ["vieneu", "VieNeu"],
+  ]) {
+    allow = false;
+    assert.equal(ctx.confirmCloudPlayback(id, "voicereadquestion"), false);
+    assert.ok(prompts.at(-1).includes(label), prompts.at(-1));
+    assert.match(prompts.at(-1), /answer text/i);
+    assert.match(prompts.at(-1), /charges/i);
+
+    allow = true;
+    assert.equal(ctx.confirmCloudPlayback(id, "speaktestquestion"), true);
+    assert.ok(prompts.at(-1).includes(label), prompts.at(-1));
+    assert.match(prompts.at(-1), /fixed sample/i);
+    assert.match(prompts.at(-1), /charges/i);
+  }
+});
+
 test("OV-05 Settings page includes all three new cloud playback providers and i18n keys", () => {
   for (const opt of ['value="elevenlabs"', 'value="fishaudio"', 'value="vieneu"']) {
     assert.ok(html.includes(opt), opt);
@@ -101,9 +138,17 @@ test("OV-05 Settings page includes all three new cloud playback providers and i1
     "Voices loaded",
     "No offline system voice available. Install a system voice in OS settings or choose a cloud voice.",
     "Privacy: text you read aloud or test is sent to the selected voice provider using its API key and may incur provider charges. System voices keep everything on this PC.",
+    "Read voice answers aloud with {provider}? Orbit will send the answer text to {provider}, which may incur provider charges. You can turn this off at any time.",
+    "Test voice with {provider}? Orbit will send only the fixed sample sentence to {provider}, which may incur provider charges.",
   ];
   for (const language of ["ar", "de", "es", "fa", "fr", "tr", "zh"]) {
     const table = new Map(require("../data/i18n/" + language + ".json").exact);
-    for (const key of keys) assert.ok(table.get(key), language + " " + key);
+    for (const key of keys) {
+      const value = table.get(key);
+      assert.ok(value, language + " " + key);
+      if (key.includes("{provider}")) {
+        assert.ok(value.includes("{provider}"), language + " missing {provider} in " + key);
+      }
+    }
   }
 });
