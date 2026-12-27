@@ -10,7 +10,7 @@
 <p align="center">Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>. Trang giới thiệu và hướng dẫn sử dụng: <a href="https://orbitcompanion.vercel.app/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0">1.4.0 · Conversation History</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#conversation-history">Mở lại hội thoại đã lưu hoặc dùng Chat tạm thời</a>
+  <a href="https://orbitcompanion.vercel.app/huong-dan/#offline-voice">1.5.0 · Offline Voice</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#offline-voice">Đọc chính tả offline bằng whisper.cpp hoặc chọn giọng đọc hệ thống và đám mây</a>
 </p>
 
 <p align="center">
@@ -122,7 +122,7 @@ Danh sách đầy đủ kèm lý do có trong [documentation/01-vision-and-scope
 
 ### Windows 10 hoặc 11
 
-1. **[Tải Orbit Companion](../../releases/latest/download/Orbit-Companion-Setup.exe)** rồi mở file. Dưới 5 MB.
+1. **[Tải Orbit Companion](../../releases/latest/download/Orbit-Companion-Setup.exe)** rồi mở file. Dưới 8 MB.
 2. Nếu Windows báo "Windows protected your PC", bấm **More info**, rồi **Run anyway**. Bộ cài chưa được ký số.
 3. Bấm đúp biểu tượng Orbit cạnh đồng hồ, mở **AI provider** và kết nối một AI:
 
@@ -158,6 +158,8 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 
 **Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Trong Settings → Privacy, bạn có thể thu hồi quyền theo máy chủ và cổng. Standard giữ cách hỏi quyền hiện tại. Remote requests only xem trước cả yêu cầu tới máy trong mạng LAN. Always preview áp dụng cả với máy cục bộ. Nhấn Ctrl+Enter để xem trước một lần khi chọn tác vụ văn bản, hỏi tiếp, dùng Chat hoặc Companion.
 
+**Offline Voice · 1.5.0 (Nhận diện giọng nói offline & giọng đọc).** Trong **Settings → Voice**, nhận diện giọng nói được tách riêng khỏi xử lý câu trả lời và đọc to. Nhận diện cục bộ dùng `whisper.cpp` với gói `whisper-small-q5-1` (`ggml-small-q5_1.bin`, `181.3 MiB`, MIT), kiểm tra SHA-256 trên bộ nhớ hai khe cùng các nút **Download**, **Cancel**, **Retry**, **Select** và **Remove**. Mở Settings không tự tải model và không bao giờ tự chuyển sang đám mây khi đã chọn Local hoặc thiếu model. Phần đọc to chỉ liệt kê giọng hệ thống offline đã xác nhận (`localService !== false`) cùng Gemini, OpenAI, ElevenLabs, Fish Audio và VieNeu, lưu riêng ID giọng và API key mã hóa (DPAPI/Secret Service) cho từng nhà cung cấp. Danh sách giọng đám mây chỉ tải khi bạn bấm làm mới; **Translate and read** xin phép riêng cho bước dịch, và nghe thử hay đọc trả lời bằng giọng đám mây luôn hiện lời nhắc chấp thuận nêu rõ nhà cung cấp, phạm vi văn bản và chi phí có thể phát sinh.
+
 **Conversation History · [1.4.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0) (Lịch sử hội thoại & Chat tạm thời).** Lưu cục bộ nội dung văn bản Chat theo cơ chế tự chọn (mặc định tắt cho cả cài mới và nâng cấp), tách biệt hoàn toàn với lịch sử tác vụ (`chat-history.json`, ghi nguyên tử, quyền `0o600` trên Linux). Bật **Save chat conversations** trong **Settings → History** để tìm kiếm, mở lại, đổi tên, ghim và xóa hội thoại ngay trong ngăn **History** của cửa sổ Chat, với thời hạn lưu tùy chọn (7, 30, 90 ngày hoặc giữ tới khi xóa; hội thoại đã ghim không bị tự xóa). Bật lịch sử không lưu hồi tố cuộc trò chuyện đang mở trước đó, và chế độ **Temporary** luôn bỏ qua lưu trữ kể cả khi lịch sử đang bật. Tệp đính kèm thô, ảnh chụp màn hình, âm thanh micro, API key và đường dẫn riêng tư của Custom URL không bao giờ được lưu xuống đĩa. Mở lại hội thoại đã lưu không gửi yêu cầu mạng; tiếp tục trên nơi nhận khác tuân thủ đầy đủ cảnh báo cục bộ→từ xa, ngữ cảnh rỗng mặc định và xem trước chuyển tiếp một lần của 1.3.0.
 
 **Model Freedom · [1.3.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0) (AI Model Switcher).** Chọn nhanh nhà cung cấp và model đã cấu hình ngay trên thanh tiêu đề cửa sổ Chat mà không làm thay đổi cài đặt toàn cục hay cấu hình riêng của từng tác vụ. Mở danh sách model chỉ đọc cấu hình trên máy; chỉ khi bạn bấm **Refresh models** Orbit mới truy vấn Ollama hoặc máy chủ Custom và không tự tải model. Khi đổi nơi nhận, Orbit cảnh báo nếu chuyển từ máy cục bộ sang máy chủ từ xa, mặc định bắt đầu với ngữ cảnh rỗng (giữ lại tin nhắn cũ, tệp đính kèm và ngữ cảnh ứng dụng), tách biệt lịch sử theo từng nơi nhận và yêu cầu xem trước một lần trước khi chuyển tin nhắn hoặc tệp qua nơi nhận mới. Lựa chọn model chỉ lưu trong bộ nhớ cho phiên Chat hiện tại.
@@ -169,7 +171,7 @@ Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệ
 | **Đoạn chữ của bạn** | Gửi tới AI bạn chọn, và chỉ khi bạn chọn một hành động. Dùng Ollama thì ở lại trên máy. |
 | **API key** | Ở trên máy, được mã hóa. Chỉ gửi tới đúng AI của nó. |
 | **Screen text và ảnh chụp** | Ảnh không bao giờ bị gửi đi. Orbit đọc chữ ngay trên máy. |
-| **Giọng nói** | Tắt sẵn. Khi bạn giữ phím tắt, âm thanh được gửi tới Google Gemini để chuyển thành chữ. |
+| **Giọng nói** | Tắt sẵn. **Settings → Voice** tách riêng nhận diện và đọc to. Gemini vẫn là mặc định; chọn **Local (`whisper.cpp`)** chạy gói `ggml-small-q5_1.bin` (`181.3 MiB`, MIT) trên máy sau khi bạn chủ động tải, không tự fallback lên đám mây. Đọc to hỗ trợ giọng hệ thống offline (`localService !== false`) và Gemini, OpenAI, ElevenLabs, Fish Audio, VieNeu với ID giọng riêng, key mã hóa và lời nhắc chấp thuận trước khi gửi văn bản ra đám mây. |
 | **Điều khiển máy tính** | Thử nghiệm, tắt sẵn. Trong lúc chạy, nó gửi ảnh màn hình tới Google Gemini. |
 | **Bạn đang làm gì** | Tắt sẵn. Nếu bật Share what I am working in, tên ứng dụng và tiêu đề cửa sổ phía trước có thể được gửi tới AI nếu bạn không loại trừ ứng dụng hoặc bỏ chọn khi xem trước. |
 | **Cửa sổ bạn hỏi nhân vật** | Tắt sẵn. Nếu bật Let the companion see the window, ảnh cửa sổ đó, và trên Windows cả tên nút và chữ đọc được trong đó, có thể được gửi tới AI nếu bạn không loại trừ ứng dụng hoặc bỏ chọn khi xem trước. Không gửi khi ô mật khẩu đang được chọn, không lưu lại. |
@@ -189,7 +191,7 @@ Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệ
 
 ## Phát hành và phiên bản
 
-GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Sau 1.4.0, mỗi bản phát hành tự động sẽ tăng số cuối (1.4.1, 1.4.2, …). Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
+GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Sau 1.5.0, mỗi bản phát hành tự động sẽ tăng số cuối (1.5.1, 1.5.2, …). Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
 
 Orbit Companion không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
 

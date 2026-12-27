@@ -46,17 +46,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("auto", bump["options"])
         self.assertEqual(bump["default"], "patch")
 
-    def test_conversation_history_release_once_then_patch_from_highest_version(self):
+    def test_offline_voice_release_once_then_patch_from_highest_version(self):
         cases = [
-            ((1, 0, 24), ["v1.0.25", "unrelated"], "1.4.0"),
-            ((1, 3, 0), ["v1.3.0"], "1.4.0"),
-            ((1, 3, 5), [], "1.4.0"),
-            ((1, 3, 5), ["v1.4.0"], "1.4.1"),
-            ((1, 4, 0), ["v1.3.5"], "1.4.1"),
-            ((1, 4, 1), ["v1.4.0"], "1.4.2"),
-            ((1, 4, 0), ["1.4.1"], "1.4.2"),
-            ((1, 5, 7), ["v1.4.8"], "1.5.8"),
-            ((1, 3, 0), ["fork-v2.0.3"], "2.0.4"),
+            ((1, 0, 24), ["v1.0.25", "unrelated"], "1.5.0"),
+            ((1, 4, 0), ["v1.4.0"], "1.5.0"),
+            ((1, 4, 1), ["v1.4.1"], "1.5.0"),
+            ((1, 4, 5), [], "1.5.0"),
+            ((1, 4, 5), ["v1.5.0"], "1.5.1"),
+            ((1, 5, 0), ["v1.4.5"], "1.5.1"),
+            ((1, 5, 1), ["v1.5.0"], "1.5.2"),
+            ((1, 5, 0), ["1.5.1"], "1.5.2"),
+            ((1, 6, 2), ["v1.5.8"], "1.6.3"),
+            ((1, 4, 0), ["fork-v2.0.3"], "2.0.4"),
         ]
         for current, tags, expected in cases:
             with self.subTest(current=current, tags=tags), patch.object(set_version, "current", return_value=current):

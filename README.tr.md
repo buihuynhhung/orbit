@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0">1.4.0 · Conversation History</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#conversation-history">Kayıtlı sohbetlere devam edin veya Geçici Sohbet kullanın (İngilizce)</a>
+  <a href="https://orbitcompanion.vercel.app/en/guide/#offline-voice">1.5.0 · Offline Voice</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#offline-voice">whisper.cpp ile çevrimdışı dikte veya çevrimdışı ve bulut sesler (İngilizce)</a>
 </p>
 
 <p align="center">
@@ -94,7 +94,7 @@ Gerekçeleriyle tam liste [documentation/01-vision-and-scope.md](documentation/0
 
 ### Windows 10 veya 11
 
-1. **[Orbit Companion’ı indirin](../../releases/latest/download/Orbit-Companion-Setup.exe)** ve dosyayı açın. Dosya boyutu 5 MB’tan küçüktür.
+1. **[Orbit Companion’ı indirin](../../releases/latest/download/Orbit-Companion-Setup.exe)** ve dosyayı açın. Dosya boyutu 8 MB’tan küçüktür.
 2. Yükleyici henüz dijital olarak imzalanmadığı için Windows “Windows bilgisayarınızı korudu” uyarısı gösterebilir. **Ek bilgi** seçeneğine, ardından **Yine de çalıştır** düğmesine tıklayın.
 3. Saatin yanındaki Orbit simgesine çift tıklayın. **Yapay zekâ sağlayıcısı** (AI provider) bölümünü açıp bir sağlayıcı seçin.
 
@@ -129,6 +129,8 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 
 **Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Ayarlar → Gizlilik bölümünde sunucu ve bağlantı noktası için verdiğiniz izni kaldırabilirsiniz. Standard mevcut onayları korur. Remote requests only yerel ağdaki sunucuları da kapsar. Always preview aynı bilgisayardaki sunucuları da kapsar. Metin işlemleri, takip soruları, Chat ve Companion için Ctrl+Enter ile tek bir isteği inceleyebilirsiniz.
 
+**Offline Voice · 1.5.0 (Yerel dikte ve okuma sesleri).** **Ayarlar → Ses** bölümünde mikrofon tanıması yanıt işleme ve sesli okumadan ayrıdır. Yerel tanıma, SHA-256 doğrulamalı iki yuvalı depolamada `whisper.cpp` ve `whisper-small-q5-1` (`ggml-small-q5_1.bin`, `181.3 MiB`, MIT) paketini açık **Download**, **Cancel**, **Retry**, **Select** ve **Remove** işlemleriyle kullanır. Ayarları açmak indirme başlatmaz ve Local seçili veya eksik olduğunda otomatik bulut geri dönüşü yapılmaz. Sesli okuma yalnızca doğrulanmış çevrimdışı sistem seslerini (`localService !== false`) ve her biri ayrı ses kimliği ile DPAPI/Secret Service anahtarına sahip Gemini, OpenAI, ElevenLabs, Fish Audio ve VieNeu sağlayıcılarını listeler. Bulut ses listeleri yalnızca açık yenilemede yüklenir; **Translate and read** çeviri rotasını ayrı onaylar ve bulut önizleme veya sesli yanıt öncesinde sağlayıcıyı, metin kapsamını ve olası ücretleri belirten onay istemi gösterilir.
+
 **Conversation History · [1.4.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0) (Sohbet Geçmişi ve Geçici Sohbet).** Tam sohbet metinleri için isteğe bağlı yerel depolama: yeni kurulumlarda ve yükseltmelerde varsayılan olarak kapalıdır ve işlem geçmişinden ayrı tutulur (`chat-history.json`, atomik yazım, Linux’ta `0o600` izinleri). **Ayarlar → Geçmiş** bölümünden **Save chat conversations** seçeneğini açarak Chat başlığındaki **History** çekmecesinden sohbetleri arayabilir, devam ettirebilir, yeniden adlandırabilir, sabitleyebilir ve silebilirsiniz (7, 30, 90 gün veya silinene kadar saklama; sabitlenen sohbetler siz silene kadar kalır). Geçmişi açmak önceki açık sohbetleri geriye dönük kaydetmez; **Temporary** sohbet ise geçmiş açıkken bile hiçbir zaman kaydedilmez. Ham ekler, ekran görüntüleri, ses kayıtları, API anahtarları ve özel sunucu URL yolları diske yazılmaz. Kayıtlı bir sohbeti açmak ağ isteği göndermez; farklı bir hedefte devam ederken 1.3.0’ın yerel-uzak uyarısı, boş bağlam varsayılanı ve tek seferlik aktarım incelemesi uygulanır.
 
 **Model Freedom · [1.3.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.3.0) (AI Model Switcher).** Genel Ayarları veya işlem başına yönlendirmeleri değiştirmeden doğrudan Chat başlığından yapılandırılmış bir sağlayıcı ve model seçin. Seçiciyi açmak yalnızca yerel yapılandırmayı okur; yalnızca açıkça **Refresh models** düğmesine bastığınızda Ollama veya Özel sunucunuz sorgulanır. Hedef değiştirirken yerel modelden uzak hedefe geçişte uyarı gösterilir, varsayılan olarak boş bağlamla başlanır (önceki mesajlar ve ekler tutulur), her hedefin geçmişi ayrı kalır ve önceki mesajları veya ekleri yeni hedefe aktarmadan önce tek seferlik inceleme gerekir. Model seçimi yalnızca geçerli sohbet oturumu boyunca bellekte tutulur.
@@ -140,7 +142,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 | **Metniniz** | Yalnızca bir işlem seçtiğinizde seçtiğiniz yapay zekâ sağlayıcısına gönderilir. Ollama ile bilgisayarınızda kalır. |
 | **API anahtarınız** | Bilgisayarınızda şifreli olarak saklanır. Yalnızca ait olduğu sağlayıcıya gönderilir. |
 | **Ekran metni ve ekran görüntüsü** | Bu işlemlerde görüntü gönderilmez. Orbit yazıları bilgisayarınızda okur. |
-| **Sesiniz** | Sesli komutlar varsayılan olarak kapalıdır. Kısayolu basılı tuttuğunuz süredeki ses, yazıya dökülmek üzere Google Gemini’ye gönderilir. |
+| **Sesiniz** | Sesli komutlar varsayılan olarak kapalıdır. **Ayarlar → Ses** tanıma ve sesli okumayı ayırır. Varsayılan Gemini kalır; **Local (`whisper.cpp`)** seçeneği, açık indirme sonrasında `ggml-small-q5_1.bin` (`181.3 MiB`, MIT) modelini otomatik bulut geri dönüşü olmadan cihazınızda çalıştırır. Okuma; çevrimdışı sistem seslerini (`localService !== false`) ve ayrı anahtarlı, onay istemli Gemini, OpenAI, ElevenLabs, Fish Audio ve VieNeu seslerini destekler. |
 | **Bilgisayar denetimi** | Deneyseldir ve varsayılan olarak kapalıdır. Çalışırken Google Gemini’ye ekran görüntüleri gönderir. |
 | **Üzerinde çalıştığınız şey** | Varsayılan olarak kapalıdır. Share what I am working in açıksa öndeki uygulamanın adı ve pencere başlığı uygulamayı hariç tutmadığınız veya önizlemede bu bilgileri kaldırmadığınız sürece yapay zekânıza gönderilebilir. |
 | **Sohbette ekranınız** | Yalnızca Show my screen ve ardından Send düğmesine bastığınızda. Görüntü seçtiğiniz yapay zekâya gönderilir. |
@@ -159,7 +161,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 
 ## Sürümler
 
-GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.4.0’dan sonra otomatik sürümlerde son sayı artar (1.4.1, 1.4.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
+GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.5.0’dan sonra otomatik sürümlerde son sayı artar (1.5.1, 1.5.2, …). Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
 
 Bu çatal kendini güncellemez. Güncellemek için yeni sürümü eskisinin üzerine kurun veya taşınabilir klasördeki `orbit.exe` dosyasını değiştirin.
 
