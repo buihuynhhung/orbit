@@ -119,6 +119,20 @@ Send echoes the displayed information. [Native IPC](../src/crates/orbit-app/src/
 | Audio | [voice.rs](../src/crates/orbit-app/src/voice.rs) handles held keys and click-driven chat dictation. [hide_chat](../src/crates/orbit-app/src/chat_win.rs) cancels dictation before hiding the window. The page and recorder use separate attempt IDs to ignore late events. [stt.rs](../src/crates/orbit-providers/src/stt.rs) sends WAV to Gemini. [speech.rs](../src/crates/orbit-app/src/speech.rs) coordinates system speech, Gemini or OpenAI. Linux system speech uses [tts.rs](../src/crates/orbit-app/src/tts.rs). |
 | Do it and computer control | [agent_run.rs](../src/crates/orbit-app/src/agent_run.rs) handles a recognized single-app request locally, even with control off. Longer tasks require control enabled. The agent starts with text, can request controls or screenshots, asks for plan approval and checks steps, cancellation and repetition. [agent.rs](../src/crates/orbit-core/src/agent.rs) defines limits including 25 actions, six steps per batch and 500 typed characters. |
 
+### Control model adapters (1.8.0)
+
+Computer control resolves its route independently of Chat and per-action settings via [control_model.rs](../src/crates/orbit-core/src/control_model.rs) and runs behind the `ControlModel` trait in [control.rs](../src/crates/orbit-agent/src/control.rs). `BoundControl` pins the starting route. [The host](../src/crates/orbit-app/src/agent_run.rs) checks the route and key before each model step and desktop action. Changing the active route or updating its key in Settings cancels pending work. Changes to unrelated providers leave the run intact. Requests never follow redirects.
+
+| Provider | Default model | Screenshots | JSON mode | Destination | Key |
+|---|---|---|---|---|---|
+| Gemini | `gemini-flash-lite-latest` | Yes | `responseMimeType: application/json` | Remote | Required (`gemini`) |
+| OpenAI | `gpt-6-luna` | Yes | `response_format: json_object` (`reasoning_effort: none` for `gpt-6*`) | Remote | Required (`openai`) |
+| Anthropic | `claude-haiku-5-5` | Yes | Prompted JSON | Remote | Required (`anthropic`) |
+| Ollama | `qwen3.5:4b` | Only if `/api/show` reports `vision` | `format: "json"` | Local (`127.0.0.1:11434`) | None |
+| Custom | User-entered (`agentModel`) | No (`vision: false`) | Prompted JSON (`max_tokens`) | Host of `customUrl` | Optional (`custom`) |
+
+The plan approval and focus-revalidation HUD in [agent.html](../src/ui/agent/agent.html) displays the destination label (`<provider> · <model> · <host>`, never credentials or private paths) and local/remote scope.
+
 ## Speech routing (OV-02, development branch)
 
 The microphone shortcut and Chat dictation share a native preflight in [voice.rs](../src/crates/orbit-app/src/voice.rs). [Recognition policy](../src/crates/orbit-core/src/recognition.rs) resolves only the recognition preference. A single-use [Recognizer](../src/crates/orbit-app/src/recognizer.rs) owns one attempt and receives validated WAV bytes and its cancellation token. The engine returns text or an error through the existing attempt-ID guard. Dispatch never retries on another engine.

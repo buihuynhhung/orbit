@@ -660,7 +660,10 @@ impl App {
                 Some(acc) => match validate_key(&a[1]) {
                     Err(error) => json!({"ok": false, "error": error}),
                     Ok(k) => match self.shared.store.secrets().set(&acc, &k) {
-                        Ok(()) => json!({"ok": true}),
+                        Ok(()) => {
+                            self.agent.key_updated(&acc);
+                            json!({"ok": true})
+                        }
                         Err(e) => json!({"ok": false, "error": e}),
                     },
                 },
@@ -669,6 +672,7 @@ impl App {
                 None => json!({"ok": false, "error": "Unknown provider."}),
                 Some(acc) => {
                     self.shared.store.secrets().clear(&acc);
+                    self.agent.key_updated(&acc);
                     json!({"ok": true})
                 }
             },
@@ -977,6 +981,7 @@ impl SaveRuntime for App {
         self.hk.extend(targets);
     }
     fn effects(&mut self, next: &Settings) {
+        self.agent.settings_saved(next);
         self.vc_settings_changed(next);
         self.speech.settings_saved(next);
         if self

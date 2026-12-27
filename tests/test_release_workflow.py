@@ -46,16 +46,29 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("auto", bump["options"])
         self.assertEqual(bump["default"], "patch")
 
-    def test_smarter_computer_use_release_once_then_patch_from_highest_version(self):
+    def test_multi_model_agent_release_once_then_patch_from_highest_version(self):
         cases = [
-            ((1, 0, 24), ["v1.0.25", "unrelated"], "1.7.0"),
-            ((1, 5, 1), ["v1.5.1"], "1.7.0"),
-            ((1, 6, 0), ["v1.6.0"], "1.7.0"),
-            ((1, 6, 1), ["v1.6.1"], "1.7.0"),
-            ((1, 6, 5), [], "1.7.0"),
-            ((1, 6, 0), ["v1.7.0"], "1.7.1"),
-            ((1, 7, 0), ["v1.6.1"], "1.7.1"),
-            ((1, 7, 2), ["v1.6.8"], "1.7.3"),
+            ((1, 7, 0), ["v1.7.0"], "1.8.0"),
+            ((1, 7, 3), [], "1.8.0"),
+            ((1, 6, 0), ["v1.7.1"], "1.8.0"),
+            ((1, 7, 0), ["v1.8.0"], "1.8.1"),
+            ((1, 8, 2), [], "1.8.3"),
+            ((1, 7, 0), ["fork-v2.0.3"], "2.0.4"),
+        ]
+        for current, tags, expected in cases:
+            with self.subTest(current=current, tags=tags), patch.object(set_version, "current", return_value=current):
+                self.assertEqual(set_version.next_version("auto", tags), expected)
+
+    def test_versions_below_1_8_floor_jump_once_to_1_8_0(self):
+        cases = [
+            ((1, 0, 24), ["v1.0.25", "unrelated"], "1.8.0"),
+            ((1, 5, 1), ["v1.5.1"], "1.8.0"),
+            ((1, 6, 0), ["v1.6.0"], "1.8.0"),
+            ((1, 6, 1), ["v1.6.1"], "1.8.0"),
+            ((1, 6, 5), [], "1.8.0"),
+            ((1, 6, 0), ["v1.7.0"], "1.8.0"),
+            ((1, 7, 0), ["v1.6.1"], "1.8.0"),
+            ((1, 7, 2), ["v1.6.8"], "1.8.0"),
             ((1, 6, 0), ["fork-v2.0.3"], "2.0.4"),
         ]
         for current, tags, expected in cases:

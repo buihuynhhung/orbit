@@ -157,7 +157,7 @@ pub(crate) async fn guarded(
 }
 
 /// The error for a failed Anthropic or OpenAI response.
-pub(crate) fn http_error(status: u16) -> ProviderError {
+pub fn http_error(status: u16) -> ProviderError {
     match status {
         401 | 403 => ProviderError::new(ErrorKind::Auth, "API key rejected."),
         429 => ProviderError::new(
@@ -192,7 +192,7 @@ pub(crate) fn check_input(req: &CompletionRequest) -> Result<(), ProviderError> 
     Ok(())
 }
 
-pub(crate) fn net_error() -> ProviderError {
+pub fn net_error() -> ProviderError {
     ProviderError::new(ErrorKind::Network, "Network error. Check your connection.")
 }
 

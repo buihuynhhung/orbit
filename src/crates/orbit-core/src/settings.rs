@@ -217,6 +217,10 @@ fn default_stt_model_id() -> String {
     DEFAULT_MODEL_ID.into()
 }
 
+fn default_agent_provider() -> ProviderId {
+    ProviderId::Gemini
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -266,6 +270,10 @@ pub struct Settings {
     pub voice_read_answer: bool,
     pub agent_shortcut: String,
     pub agent_control: bool,
+    #[serde(default = "default_agent_provider")]
+    pub agent_provider: ProviderId,
+    #[serde(default)]
+    pub agent_model: String,
     pub popup_font_size: u8,
     pub popup_text_align: PopupTextAlign,
     pub popup_text_dir: PopupTextDir,
@@ -340,6 +348,8 @@ impl Default for Settings {
             voice_read_answer: false,
             agent_shortcut: "Control+Alt+A".into(),
             agent_control: false,
+            agent_provider: default_agent_provider(),
+            agent_model: String::new(),
             popup_font_size: DEFAULT_POPUP_FONT_SIZE,
             popup_text_align: PopupTextAlign::Start,
             popup_text_dir: PopupTextDir::Auto,
@@ -1221,6 +1231,27 @@ fn validate(
         voice_read_answer: flag("voiceReadAnswer", false),
         agent_shortcut: agent_sc,
         agent_control: flag("agentControl", false),
+        agent_provider: match o.get("agentProvider") {
+            None => d.agent_provider,
+            Some(v) => {
+                let s = v
+                    .as_str()
+                    .filter(|s| provider_known(s))
+                    .ok_or("Unknown control model provider.")?;
+                serde_json::from_value(Value::String(s.into()))
+                    .map_err(|_| "Unknown control model provider.".to_string())?
+            }
+        },
+        agent_model: {
+            if o.get("agentModel").is_some_and(|v| !v.is_string()) {
+                return Err("Control model name has invalid characters.".into());
+            }
+            let m = str_trim(o.get("agentModel"));
+            if !m.is_empty() && !valid_model(&m) {
+                return Err("Control model name has invalid characters.".into());
+            }
+            m
+        },
         popup_font_size,
         popup_text_align,
         popup_text_dir,
@@ -2582,5 +2613,80 @@ mod tests {
             )
             .is_err());
         }
+    }
+
+    #[test]
+    fn invalid_control_model_types_do_not_reset_the_selected_model() {
+        let current = Settings {
+            agent_model: "chosen-model".into(),
+            ..Settings::default()
+        };
+        for invalid in [json!(null), json!(42), json!({}), json!([])] {
+            assert!(
+                validate_settings_with_current(&json!({"agentModel": invalid}), &current).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn control_model_settings_stay_independent_of_chat_and_actions() {
+        let def = Settings::default();
+        assert_eq!(def.agent_provider, ProviderId::Gemini);
+        assert_eq!(def.agent_model, "");
+
+        // A 1.7.0-shaped settings file without the new fields keeps Gemini default and preserves everything else.
+        let mut legacy = valid();
+        legacy["provider"] = json!("anthropic");
+        legacy["model"] = json!("claude-test");
+        legacy["customUrl"] = json!("http://localhost:1234/v1");
+        legacy["builtinOverrides"] = json!({ "translate": { "hidden": true } });
+        legacy["contextProfiles"] = json!({ "profiles": [] });
+        let migrated = migrate_settings(&legacy);
+        assert_eq!(migrated.agent_provider, ProviderId::Gemini);
+        assert_eq!(migrated.agent_model, "");
+        assert_eq!(migrated.provider, ProviderId::Anthropic);
+        assert_eq!(migrated.model, "claude-test");
+        assert_eq!(migrated.custom_url, "http://localhost:1234/v1");
+
+        // Changing the control model leaves chat, custom URL, overrides and profiles unchanged.
+        let patched = validate_settings_with_current(
+            &json!({ "agentProvider": "openai", "agentModel": " gpt-x " }),
+            &migrated,
+        )
+        .unwrap();
+        assert_eq!(patched.agent_provider, ProviderId::Openai);
+        assert_eq!(patched.agent_model, "gpt-x");
+        assert_eq!(patched.provider, migrated.provider);
+        assert_eq!(patched.model, migrated.model);
+        assert_eq!(patched.custom_url, migrated.custom_url);
+        assert_eq!(patched.builtin_overrides, migrated.builtin_overrides);
+        assert_eq!(patched.context_profiles, migrated.context_profiles);
+
+        // Changing the chat provider/model leaves the control model unchanged.
+        let chat_patched = validate_settings_with_current(
+            &json!({ "provider": "ollama", "model": "qwen3.5:4b" }),
+            &patched,
+        )
+        .unwrap();
+        assert_eq!(chat_patched.agent_provider, ProviderId::Openai);
+        assert_eq!(chat_patched.agent_model, "gpt-x");
+        assert_eq!(chat_patched.provider, ProviderId::Ollama);
+        assert_eq!(chat_patched.model, "qwen3.5:4b");
+
+        for bad in [
+            json!({ "agentProvider": "unknown" }),
+            json!({ "agentProvider": 123 }),
+            json!({ "agentProvider": null }),
+        ] {
+            assert_eq!(
+                validate_settings_with_current(&bad, &patched).unwrap_err(),
+                "Unknown control model provider."
+            );
+        }
+        assert_eq!(
+            validate_settings_with_current(&json!({ "agentModel": "bad model!" }), &patched)
+                .unwrap_err(),
+            "Control model name has invalid characters."
+        );
     }
 }

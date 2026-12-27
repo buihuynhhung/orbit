@@ -125,3 +125,38 @@ test("focus revalidation and risky confirm show continue and cancel with safe te
   get("btn-approve").click();
   assert.deepEqual(sent.map((m) => m.ch), ["agent-approve"]);
 });
+
+test("destination renders safely with local and remote scope labels and hides when absent", () => {
+  const { set, get } = createHud([
+    ["On this computer", "Sur cet ordinateur"],
+    ["Leaves this computer", "Quitte cet ordinateur"],
+  ]);
+  set({ phase: "running", text: "Go" });
+  assert.equal(get("dest").hidden, true);
+  assert.equal(get("dest-text").textContent, "");
+
+  set({
+    phase: "review",
+    text: "Task",
+    destination: "<img src=x onerror=alert(1)>",
+    destinationLocal: false,
+    ask: true,
+  });
+  assert.equal(get("dest").hidden, false);
+  assert.equal(get("dest-text").textContent, "<img src=x onerror=alert(1)>");
+  assert.equal(get("dest-text").title, get("dest-text").textContent);
+  assert.equal(get("dest-scope").textContent, "Quitte cet ordinateur");
+
+  set({
+    phase: "review",
+    text: "Task",
+    destination: "Ollama (local) · qwen3-vl:4b · 127.0.0.1:11434",
+    destinationLocal: true,
+    ask: true,
+  });
+  assert.equal(get("dest").hidden, false);
+  assert.equal(get("dest-scope").textContent, "Sur cet ordinateur");
+  set({ phase: "running", text: "Go" });
+  assert.equal(get("dest-text").title, "");
+  assert.equal(get("dest").hidden, true);
+});

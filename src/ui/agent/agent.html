@@ -68,6 +68,10 @@
   #msg { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 4.4em; overflow-y: auto; }
   #confirmed { display: flex; gap: 6px; align-items: baseline; font-size: 11.5px; color: var(--ok); overflow-wrap: anywhere; }
   #confirmed[hidden] { display: none; }
+  #dest { display: flex; flex-shrink: 0; gap: 6px; align-items: baseline; font-size: 11px; color: var(--ink-2); }
+  #dest[hidden] { display: none; }
+  #dest-text { min-width: 0; overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; max-height: 4.2em; overflow-y: auto; }
+  #dest-scope { flex-shrink: 0; }
   #steps { margin: 0; padding-inline-start: 20px; color: var(--ink-2); font-size: 12px; max-height: 9.8em; overflow-y: auto; }
   #steps:empty { display: none; }
   #steps li { margin: 2px 0; }
@@ -94,7 +98,7 @@
   #card.risky kbd { color: var(--danger); }
   #orb { display: none; }
   #card.work { width: 60px; height: 60px; padding: 0; margin: 12px auto 0; border-radius: 50%; align-items: center; justify-content: center; }
-  #card.work > .top, #card.work > #detail, #card.work > #msg, #card.work > #confirmed, #card.work > #steps, #card.work > .actions, #card.work > .hint { display: none; }
+  #card.work > .top, #card.work > #detail, #card.work > #msg, #card.work > #confirmed, #card.work > #dest, #card.work > #steps, #card.work > .actions, #card.work > .hint { display: none; }
   #card.work > #orb { display: block; width: 34px; height: 34px; }
   #orb svg { width: 100%; height: 100%; overflow: visible; }
   #orb .track { fill: none; stroke: rgba(var(--sh), 0.14); stroke-width: 3; }
@@ -122,6 +126,7 @@
   <div id="detail" data-notr hidden></div>
   <div id="msg" data-notr></div>
   <div id="confirmed" hidden><span id="confirmed-label">Last confirmed</span><span id="confirmed-text" data-notr></span></div>
+  <div id="dest" hidden><span id="dest-label">Sends to</span> <span id="dest-text" data-notr></span> <span id="dest-scope" data-notr></span></div>
   <ol id="steps"></ol>
   <div id="actions" class="actions" hidden>
     <button id="btn-pause" type="button" hidden>Pause</button>
@@ -141,6 +146,9 @@
   const msg = document.getElementById("msg");
   const confirmedRow = document.getElementById("confirmed");
   const confirmedText = document.getElementById("confirmed-text");
+  const destRow = document.getElementById("dest");
+  const destText = document.getElementById("dest-text");
+  const destScope = document.getElementById("dest-scope");
   const steps = document.getElementById("steps");
   const actions = document.getElementById("actions");
   const btnPause = document.getElementById("btn-pause");
@@ -220,6 +228,18 @@
     } else {
       confirmedRow.hidden = true;
       confirmedText.textContent = "";
+    }
+
+    if (typeof o.destination === "string" && o.destination.length) {
+      destRow.hidden = false;
+      destText.textContent = o.destination;
+      destText.title = o.destination;
+      destScope.textContent = translateLabel(o.destinationLocal ? "On this computer" : "Leaves this computer");
+    } else {
+      destRow.hidden = true;
+      destText.textContent = "";
+      destText.title = "";
+      destScope.textContent = "";
     }
 
     steps.textContent = "";

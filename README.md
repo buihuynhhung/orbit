@@ -190,7 +190,7 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 | **Your API key** | Stays on your PC, encrypted. It is sent only to the AI it belongs to. |
 | **Screen text and screenshots** | The picture is never sent. Orbit reads the words on your PC. |
 | **Your voice** | Voice commands are off by default. Recognition and playback are configured separately in **Settings → Voice**. Gemini stays the default recognizer; selecting **Local (`whisper.cpp`)** uses the verified `ggml-small-q5_1.bin` (`181.3 MiB`, MIT) bundle on your PC with explicit Download, Cancel, Retry, Select and Remove controls, zero automatic downloads and no cloud fallback. Playback supports system voices marked as local (`localService === true`) and cloud voices (Gemini, OpenAI, ElevenLabs, Fish Audio, VieNeu) with per-provider voice IDs, encrypted keys, explicit voice refresh and consent prompts before cloud preview or spoken replies. |
-| **Computer control** | Experimental and off by default. It sends pictures of your screen to Google Gemini while it works. |
+| **Computer control** | Experimental and off by default. In 1.8.0, choose the control model independently in **Settings → Voice**. Gemini is the default. The chosen provider receives the task and, when needed, control names or a screenshot. Custom never receives screenshots. Ollama receives them only if the model reports image support. |
 | **What you are working in** | Off by default. If you turn on Share what I am working in, the name of the app and the title of the window in front go to your AI unless excluded or removed in preview. |
 | **The window you ask the companion about** | Off by default. If you turn on Let the companion see the window, a picture of that window, and on Windows the button names and text read in it, go to your AI when included in the question and allowed by the exclusion rules. Never while a password box has focus, never saved. |
 | **Your screen in the chat** | Only when you press Show my screen and then Send. The picture goes to the AI you chose. |
@@ -210,7 +210,7 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 
 ## Releases and versions
 
-GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. Automatic releases start at 1.7.0 for Smarter Computer Use and then increment the patch. Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
+GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. Automatic releases start at 1.8.0 for Multi-model Agent and then increment the patch. Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
 
 Orbit Companion does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
 

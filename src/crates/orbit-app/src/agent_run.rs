@@ -1,17 +1,22 @@
 //! Computer control (experimental). The plan is approved first, then risky steps are confirmed; Pause/Resume and Esc
-//! keep the user in control at any moment. Screenshots go to Gemini only when accessibility controls are insufficient
+//! keep the user in control at any moment. Screenshots go to a vision model only when accessibility controls are insufficient
 //! and capture is permitted. Nothing is logged or stored. Ported from `agent/run.ts` and `agent/ui.ts`.
 use crate::overlay::{Overlay, Win};
 use crate::pipeline::{Popup, Shared};
 use crate::sys::{input, keys, screen, shots};
 use crate::{App, EscOwner, Ev, Target};
 use async_trait::async_trait;
-use orbit_agent::vision::{next_step, StepOpts, DEFAULT_BASE};
+use orbit_agent::control::{build as build_control_model, BoundControl, StepRequest};
 use orbit_agent::{run_agent_with_control, AgentDeps, AgentStatus, PauseControl, View};
 use orbit_core::agent::{
     describe, AgentAction, AgentProgress, Answer, ControlSnapshot, FocusedInfo, Foreground,
     ObservationMode, Rect, RunPhase, Step, UiControl, UiObservation, MAX_STEPS,
 };
+use orbit_core::control_model::{
+    control_route, declared_vision, key_account, key_required, provider_id_str, provider_label,
+    route_destination, route_label, ControlRoute, OLLAMA_MISSING, ROUTE_CHANGED,
+};
+use orbit_core::settings::Settings;
 use orbit_providers::{CancellationToken, ErrorKind, ProviderError};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -19,8 +24,6 @@ use std::time::{Duration, Instant};
 use tao::event_loop::EventLoopWindowTarget;
 use tokio::sync::oneshot;
 
-/// Measured on a test page: about 3 px click error and 1.5 s a step; gemini-2.5-flash missed by 24-176 px.
-const AGENT_MODEL: &str = "gemini-flash-lite-latest";
 const RUN_CAP: Duration = Duration::from_secs(10 * 60);
 /// A plan nobody answers is dropped.
 const PLAN_WAIT: Duration = Duration::from_secs(60);
@@ -38,6 +41,8 @@ const MAX_STEPS_SHOWN: usize = 12;
 pub struct AgentState {
     chip: Option<Overlay>,
     ctrl: Option<CancellationToken>,
+    route: Option<ControlRoute>,
+    route_changed: bool,
     pause: Option<PauseControl>,
     pause_id: Option<u32>,
     ask: Option<oneshot::Sender<bool>>,
@@ -169,6 +174,28 @@ impl Drop for ClickThroughGuard {
 }
 
 impl AgentState {
+    // Cancel in-flight requests, retries and pending approvals even on an A → B → A switch.
+    pub(crate) fn settings_saved(&mut self, next: &Settings) {
+        if let Some(route) = &self.route {
+            if !next.agent_control || control_route(next).as_ref() != Ok(route) {
+                self.invalidate_route();
+            }
+        }
+    }
+
+    pub(crate) fn key_updated(&mut self, account: &str) {
+        if self.route.as_ref().and_then(|r| key_account(r.provider)) == Some(account) {
+            self.invalidate_route();
+        }
+    }
+
+    fn invalidate_route(&mut self) {
+        if let Some(ctrl) = &self.ctrl {
+            self.route_changed = true;
+            ctrl.cancel();
+        }
+    }
+
     pub(crate) fn finish_pending(&self) -> bool {
         self.finish_at.is_some() || self.chip.as_ref().is_some_and(|c| c.visible)
     }
@@ -234,18 +261,34 @@ impl App {
             );
         }
         println!("action=agent chars={}", task.chars().count()); // never the text
-        let Some(key) = self.shared.store.key("gemini") else {
+        let cfg = self.shared.store.load_settings();
+        let route = match control_route(&cfg) {
+            Ok(r) => r,
+            Err(msg) => {
+                return self.show_popup(
+                    target,
+                    Popup::Notice {
+                        action: "Computer control".into(),
+                        message: msg.into(),
+                    },
+                    None,
+                );
+            }
+        };
+        let key = key_account(route.provider).and_then(|acct| self.shared.store.key(acct));
+        if key_required(route.provider) && key.is_none() {
             let e = ProviderError::new(ErrorKind::NoKey, "No API key set. Add one in Settings.");
             return crate::pipeline::show_failure(
                 &self.shared,
                 &e,
                 "Computer control",
-                "Google Gemini",
+                provider_label(route.provider),
             );
-        };
+        }
         let ctrl = CancellationToken::new();
         let (pause_ctrl, mut pause_rx) = PauseControl::new();
         self.agent.ctrl = Some(ctrl.clone());
+        self.agent.route = Some(route.clone());
         self.agent.pause = Some(pause_ctrl.clone());
         self.agent.paused = false;
         self.agent.last_task = task.clone();
@@ -254,6 +297,7 @@ impl App {
             self.agent.pause_id = Some(id);
         }
         self.claim_escape(EscOwner::Agent);
+        let (dest, dest_local) = destination_fields(&route);
         self.agent_render(
             target,
             json!({
@@ -272,6 +316,8 @@ impl App {
                 "ask": false,
                 "risky": false,
                 "hint": "",
+                "destination": dest,
+                "destinationLocal": dest_local,
             }),
         );
         let shared = self.shared.clone();
@@ -281,21 +327,37 @@ impl App {
                 tokio::time::sleep(RUN_CAP).await; // a run that hangs must never leave the next request ignored
                 cap.cancel();
             });
+            let vision = tokio::select! {
+                biased;
+                _ = ctrl.cancelled() => Err("Stopped.".to_string()),
+                result = control_vision(&route) => result,
+            };
+            let vision = match vision {
+                Ok(vision) => vision,
+                Err(message) => {
+                    shared.send(Ev::AgentEnded(message, false));
+                    return;
+                }
+            };
+            let key_at_start = key.clone();
+            let control =
+                BoundControl::new(route.clone(), build_control_model(&route, key, vision));
             let mut deps = RealDeps {
                 shared: shared.clone(),
                 ctrl: ctrl.clone(),
                 pause: pause_ctrl,
-                key,
+                control,
+                key_at_start,
                 task: task.clone(),
-                client: reqwest::Client::new(),
             };
             #[cfg(target_os = "linux")]
             let _awake = crate::sys::uia::Awake::new(); // until the run ends: apps describe their fields
             let t = Instant::now();
             let res = run_agent_with_control(&mut deps, &ctrl, Some(&mut pause_rx), SETTLE).await;
             println!(
-                "agent run_ms={} status={:?}",
+                "agent run_ms={} provider={} status={:?}",
                 t.elapsed().as_millis(),
+                provider_id_str(route.provider),
                 res.status
             );
             let _ = shared
@@ -310,6 +372,12 @@ impl App {
         message: String,
         ok: bool,
     ) {
+        self.agent.route = None;
+        let (message, ok) = if std::mem::take(&mut self.agent.route_changed) {
+            (ROUTE_CHANGED.to_string(), false)
+        } else {
+            (message, ok)
+        };
         self.agent_finish(target, ok);
         if let Some(id) = self.agent.pause_id.take() {
             self.unregister(id);
@@ -499,17 +567,64 @@ impl App {
     }
 }
 
-/// Everything the loop touches, backed by the real screen, keyboard, mouse and model.
+/// Everything the loop touches, backed by the real screen, keyboard, mouse and bound control model.
 struct RealDeps {
     shared: Arc<Shared>,
     ctrl: CancellationToken,
     pause: PauseControl,
-    key: String,
+    control: BoundControl,
+    key_at_start: Option<String>,
     task: String,
-    client: reqwest::Client,
+}
+
+async fn control_vision(route: &ControlRoute) -> Result<bool, String> {
+    use orbit_providers::ollama;
+    if let Some(vision) = declared_vision(route.provider) {
+        return Ok(vision);
+    }
+    let base = ollama::DEFAULT_URL;
+    ollama::ensure_running(base).await.map_err(|e| e.message)?;
+    if !ollama::installed(base)
+        .await
+        .is_some_and(|models| ollama::is_installed(&models, &route.model))
+    {
+        return Err(OLLAMA_MISSING.into());
+    }
+    Ok(ollama::capabilities(base, &route.model)
+        .await
+        .is_some_and(|caps| caps.iter().any(|c| c == "vision")))
+}
+
+fn destination_fields(route: &ControlRoute) -> (String, bool) {
+    (route_label(route), route_destination(route).local)
+}
+
+fn current_route_checked(
+    current: Result<ControlRoute, &str>,
+    key_at_start: Option<&str>,
+    key_now: Option<&str>,
+) -> Result<ControlRoute, String> {
+    if key_now != key_at_start {
+        return Err(ROUTE_CHANGED.into());
+    }
+    current.map_err(|_| ROUTE_CHANGED.to_string())
 }
 
 impl RealDeps {
+    fn current_route(&self) -> Result<ControlRoute, String> {
+        let settings = self.shared.store.load_settings();
+        if !settings.agent_control {
+            return Err("Computer control is off.".into());
+        }
+        let key_now =
+            key_account(self.control.route().provider).and_then(|acct| self.shared.store.key(acct));
+        current_route_checked(
+            control_route(&settings),
+            self.key_at_start.as_deref(),
+            key_now.as_deref(),
+        )
+    }
+
     async fn ask(&self, v: Value, wait: Option<Duration>) -> bool {
         let (tx, rx) = oneshot::channel();
         self.shared.send(Ev::AgentAsk(v, tx));
@@ -616,21 +731,26 @@ impl AgentDeps for RealDeps {
     }
 
     async fn next(&mut self, view: View<'_>, history: &[String]) -> Result<Answer, String> {
-        if !self.shared.store.load_settings().agent_control {
-            return Err("Computer control is off.".into());
-        }
-        next_step(StepOpts {
-            client: &self.client,
-            base: DEFAULT_BASE,
-            api_key: &self.key,
-            model: AGENT_MODEL,
-            task: &self.task,
-            history,
-            view,
-            cancel: &self.ctrl,
-        })
-        .await
-        .map_err(|e| e.message)
+        self.control
+            .next(
+                self.current_route(),
+                &StepRequest {
+                    task: &self.task,
+                    history,
+                    view,
+                },
+                &self.ctrl,
+            )
+            .await
+            .map_err(|e| e.message)
+    }
+
+    fn can_see_screen(&self) -> bool {
+        self.control.capabilities().vision
+    }
+
+    fn route_is_current(&self) -> bool {
+        self.current_route().as_ref() == Ok(self.control.route())
     }
 
     async fn controls_snapshot(&mut self) -> Option<ControlSnapshot> {
@@ -809,8 +929,11 @@ impl AgentDeps for RealDeps {
             .collect();
         shown.push("Then it carries on by itself. Esc stops it at any time.".to_string());
         let mut v = view(&self.task, shown, true, false, None);
+        let (dest, dest_local) = destination_fields(self.control.route());
         v["phase"] = json!("review");
         v["phaseLabel"] = json!("Review plan");
+        v["destination"] = json!(dest);
+        v["destinationLocal"] = json!(dest_local);
         let ok = self.ask(v, Some(PLAN_WAIT)).await;
         if ok {
             self.working();
@@ -835,6 +958,7 @@ impl AgentDeps for RealDeps {
             })
             .take(MAX_STEPS_SHOWN)
             .collect();
+        let (dest, dest_local) = destination_fields(self.control.route());
         let v = json!({
             "phase": "revalidate",
             "phaseLabel": "Focus changed",
@@ -844,6 +968,8 @@ impl AgentDeps for RealDeps {
             "ask": true,
             "risky": false,
             "hint": "",
+            "destination": dest,
+            "destinationLocal": dest_local,
         });
         let ok = self.ask(v, Some(PLAN_WAIT)).await;
         if ok {
@@ -1046,6 +1172,44 @@ fn same_picture(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use orbit_core::settings::ProviderId;
+
+    #[test]
+    fn only_changes_to_active_control_settings_or_key_cancel_pending_work() {
+        let cfg = Settings {
+            agent_control: true,
+            agent_provider: ProviderId::Custom,
+            agent_model: "local".into(),
+            custom_url: "http://localhost:1234/one".into(),
+            ..Settings::default()
+        };
+        let active = || AgentState {
+            route: Some(control_route(&cfg).unwrap()),
+            ctrl: Some(CancellationToken::new()),
+            ..Default::default()
+        };
+        let mut agent = active();
+        let mut next = cfg.clone();
+        next.provider = ProviderId::Openai;
+        agent.settings_saved(&next);
+        agent.key_updated("openai");
+        assert!(!agent.ctrl.as_ref().unwrap().is_cancelled());
+        next.custom_url = "http://localhost:1234/two".into();
+        agent.settings_saved(&next);
+        agent.settings_saved(&cfg);
+        assert!(agent.ctrl.as_ref().unwrap().is_cancelled());
+        assert!(agent.route_changed);
+
+        let mut agent = active();
+        agent.key_updated("custom");
+        assert!(agent.ctrl.as_ref().unwrap().is_cancelled());
+        let mut agent = active();
+        agent.settings_saved(&Settings {
+            agent_control: false,
+            ..cfg.clone()
+        });
+        assert!(agent.ctrl.as_ref().unwrap().is_cancelled());
+    }
 
     #[test]
     fn a_caret_blink_counts_as_settled_and_a_new_window_does_not() {
@@ -1110,5 +1274,56 @@ mod tests {
         assert_eq!(v["maxSteps"], MAX_STEPS);
         assert_eq!(v["lastConfirmed"]["step"], 1);
         assert_eq!(v["stepItems"][0]["state"], "confirmed");
+    }
+
+    #[test]
+    fn destination_fields_and_key_change_check_cover_every_route_kind() {
+        let gemini = ControlRoute {
+            provider: ProviderId::Gemini,
+            model: "gemini-flash-lite-latest".into(),
+            endpoint: String::new(),
+        };
+        let (label, local) = destination_fields(&gemini);
+        assert_eq!(
+            label,
+            "Google Gemini · gemini-flash-lite-latest · generativelanguage.googleapis.com"
+        );
+        assert!(!local);
+
+        let ollama = ControlRoute {
+            provider: ProviderId::Ollama,
+            model: "qwen3-vl:4b".into(),
+            endpoint: String::new(),
+        };
+        let (label, local) = destination_fields(&ollama);
+        assert_eq!(label, "Ollama (local) · qwen3-vl:4b · 127.0.0.1:11434");
+        assert!(local);
+
+        let custom = ControlRoute {
+            provider: ProviderId::Custom,
+            model: "local-m".into(),
+            endpoint: "http://192.168.1.5:1234/secret/v1".into(),
+        };
+        let (label, local) = destination_fields(&custom);
+        assert_eq!(label, "Custom · local-m · 192.168.1.5:1234");
+        assert!(!label.contains("/secret"));
+        assert!(!local);
+
+        assert_eq!(
+            current_route_checked(Ok(gemini.clone()), Some("k1"), Some("k1")),
+            Ok(gemini.clone())
+        );
+        assert_eq!(
+            current_route_checked(Ok(gemini.clone()), Some("k1"), Some("k2")).unwrap_err(),
+            ROUTE_CHANGED
+        );
+        assert_eq!(
+            current_route_checked(Ok(gemini), Some("k1"), None).unwrap_err(),
+            ROUTE_CHANGED
+        );
+        assert_eq!(
+            current_route_checked(Err("bad"), None, None).unwrap_err(),
+            ROUTE_CHANGED
+        );
     }
 }

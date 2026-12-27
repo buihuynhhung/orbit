@@ -1,8 +1,8 @@
 # Orbit Companion engineering handoff after 1.7.0
 
-[Smarter Computer Use 1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) is the released baseline. See the [release evidence](PROJECT_STATUS.md#170-smarter-computer-use) and [remaining desktop checks](ROADMAP.md#17-desktop-control-and-multi-step-recovery). The next proposal is [Multi-model Agent 1.8.0](ROADMAP.md#18-independent-control-model-selection).
+[Smarter Computer Use 1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) is the released baseline. See the [release evidence](PROJECT_STATUS.md#170-smarter-computer-use) and [remaining desktop checks](ROADMAP.md#17-desktop-control-and-multi-step-recovery). The current development milestone is [Multi-model Agent 1.8.0](ROADMAP.md#18-independent-control-model-selection).
 
-For control model changes, start with the [Gemini adapter](../src/crates/orbit-agent/src/vision.rs). Keep approval, cancellation, target checks and recovery in the [shared control loop](../src/crates/orbit-agent/src/run.rs).
+For control model changes, start with the common adapter contract in [control.rs](../src/crates/orbit-agent/src/control.rs) and the loopback [conformance suite](../src/crates/orbit-agent/src/conformance.rs), alongside the [Gemini](../src/crates/orbit-agent/src/vision.rs), [OpenAI/Custom](../src/crates/orbit-agent/src/openai.rs), [Anthropic](../src/crates/orbit-agent/src/anthropic.rs) and [Ollama](../src/crates/orbit-agent/src/ollama.rs) adapters. Keep approval, cancellation, target checks and recovery in the [shared control loop](../src/crates/orbit-agent/src/run.rs).
 
 For voice changes, trace the [panel](../src/ui/bridge.js), [Tao adapter](../src/crates/orbit-app/src/companion_voice.rs) and [session core](../src/crates/orbit-core/src/companion/voice_session.rs) together. Preserve per-session consent, capture IDs, turn IDs and the playback stop acknowledgement. Keep voice turns separate from typed chat, saved history and computer control. See [architecture](ARCHITECTURE.md#voice-companion) and [verification](DEVELOPMENT.md#verification).
 

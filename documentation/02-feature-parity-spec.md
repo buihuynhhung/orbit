@@ -81,7 +81,8 @@ Baseline: Orbit 0.0.18. Status values: `todo`, `wip`, `done`, `verified` (done a
 | F-71 | Plan and approval | Plan shown, approved once with Enter. Max 12 plan steps | done |
 | F-72 | Execution loop | Real mouse and keyboard through SendInput. Max 25 steps, stops on 3 identical repeats, type text max 500 chars, model coordinates on a 0-1000 grid | done |
 | F-73 | Safety | Risky steps ask again. Esc stops at any time. Password fields refused. Only Win and Win+D allowed as Windows-key combos | done |
-| F-74 | Gemini vision | When the model needs to look, the front app's control names go to Gemini, or a screenshot when they are not enough (not for opening an app or a website, #77); disclosed in Settings | done |
+| F-74 | Control model vision | When the model needs to look, the front app's control names go to the selected control model, or a screenshot when they are not enough and the model supports images (not for opening an app or a website, #77); disclosed in Settings | done |
+| F-76 | Control model | Provider and model chosen independently under Settings → Voice (Gemini default, OpenAI, Anthropic, Ollama, Custom). Custom is accessibility-only; Ollama checks `/api/show` for `vision`; mid-task route/key changes stop without sending to the new endpoint; plan card displays destination and scope | done |
 | F-75 | Visuals | Brackets glide to each target, working chip | done |
 
 ### Setup and upkeep
@@ -133,7 +134,7 @@ Other defaults: target language English, UI language system, provider gemini, mo
 
 ## 2.4 Settings fields
 
-The Rust `Settings` struct serializes to the same JSON field names as Orbit: `language`, `uiLanguage`, `shortcut`, `provider`, `model`, `autoStart`, `speakShortcut`, `translateShortcut`, `ttsProvider`, `voice`, `rate`, `history`, `customActions`, `builtinOverrides`, `theme`, `popupFollowPointer`, `popupAutoCloseSeconds`, `menuStyle`, `checkUpdates`, `rewriteTone`, `highlightPointer`, `saveScreenshots`, `voiceCommands`, `voiceShortcut`, `chatShortcut`, `voiceReadAnswer`, `agentShortcut`, `agentControl`. Unknown fields are preserved on write. A BOM at the start of the file is tolerated on read.
+The Rust `Settings` struct serializes to the same JSON field names as Orbit: `language`, `uiLanguage`, `shortcut`, `provider`, `model`, `autoStart`, `speakShortcut`, `translateShortcut`, `ttsProvider`, `voice`, `rate`, `history`, `customActions`, `builtinOverrides`, `theme`, `popupFollowPointer`, `popupAutoCloseSeconds`, `menuStyle`, `checkUpdates`, `rewriteTone`, `highlightPointer`, `saveScreenshots`, `voiceCommands`, `voiceShortcut`, `chatShortcut`, `voiceReadAnswer`, `agentShortcut`, `agentControl`, `agentProvider`, `agentModel`. Older files default to Gemini with an empty model ID, which selects the provider default. Unknown fields are preserved on write. A BOM at the start of the file is tolerated on read.
 
 SCP-01 adds `contextProfiles` with `enabled` (default `false`) and `profiles` (default `[]`). Each profile stores `id`, `name`, `applications` and ordered `actionIds`. The [core resolver](../src/crates/orbit-core/src/profiles.rs) compares trimmed identifiers using ASCII case-insensitive equality. It returns no override for an unmatched app or when none of the referenced actions are visible.
 

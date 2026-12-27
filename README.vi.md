@@ -178,7 +178,7 @@ Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệ
 | **API key** | Ở trên máy, được mã hóa. Chỉ gửi tới đúng AI của nó. |
 | **Screen text và ảnh chụp** | Ảnh không bao giờ bị gửi đi. Orbit đọc chữ ngay trên máy. |
 | **Giọng nói** | Tắt sẵn. **Settings → Voice** tách riêng nhận diện và đọc to. Gemini vẫn là mặc định; chọn **Local (`whisper.cpp`)** chạy gói `ggml-small-q5_1.bin` (`181.3 MiB`, MIT) trên máy sau khi bạn chủ động tải, không tự fallback lên đám mây. Đọc to hỗ trợ giọng hệ thống offline (`localService === true`) và Gemini, OpenAI, ElevenLabs, Fish Audio, VieNeu với ID giọng riêng, key mã hóa và lời nhắc chấp thuận trước khi gửi văn bản ra đám mây. |
-| **Điều khiển máy tính** | Thử nghiệm, tắt sẵn. Trong lúc chạy, nó gửi ảnh màn hình tới Google Gemini. |
+| **Điều khiển máy tính** | Thử nghiệm, tắt sẵn. Từ bản 1.8.0, bạn có thể chọn riêng mô hình điều khiển ở **Settings → Voice**. Mặc định là Gemini. Nhà cung cấp đã chọn nhận yêu cầu và khi cần sẽ nhận tên các thành phần giao diện hoặc ảnh màn hình. Custom không nhận ảnh. Ollama chỉ nhận ảnh khi mô hình báo hỗ trợ. |
 | **Bạn đang làm gì** | Tắt sẵn. Nếu bật Share what I am working in, tên ứng dụng và tiêu đề cửa sổ phía trước có thể được gửi tới AI nếu bạn không loại trừ ứng dụng hoặc bỏ chọn khi xem trước. |
 | **Cửa sổ bạn hỏi nhân vật** | Tắt sẵn. Nếu bật Let the companion see the window, ảnh cửa sổ đó, và trên Windows cả tên nút và chữ đọc được trong đó, có thể được gửi tới AI nếu bạn không loại trừ ứng dụng hoặc bỏ chọn khi xem trước. Không gửi khi ô mật khẩu đang được chọn, không lưu lại. |
 | **Màn hình trong chat** | Chỉ khi bạn bấm Show my screen rồi Send. Ảnh gửi tới AI bạn chọn. |
@@ -197,7 +197,7 @@ Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệ
 
 ## Phát hành và phiên bản
 
-GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Bản phát hành tự động cho Smarter Computer Use bắt đầu từ 1.7.0, sau đó tăng số cuối. Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
+GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Bản phát hành tự động cho Multi-model Agent bắt đầu từ 1.8.0, sau đó tăng số cuối. Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
 
 Orbit Companion không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
 
