@@ -1,6 +1,6 @@
 # Engineering roadmap
 
-The [project status](PROJECT_STATUS.md) records releases and test evidence through [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0). The next proposed milestone is [Smarter Computer Use](#170--smarter-computer-use). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
+The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0). The next proposed milestone is 1.8.0 · [Multi-model Agent](#18-independent-control-model-selection). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
 
 ## P0 · Address before the next release
 
@@ -90,7 +90,7 @@ The [project status](PROJECT_STATUS.md) records releases and test evidence throu
 
 ## Release sequence · 1.1.0 to 2.0.0
 
-Each release targets one complete user workflow. Versions through 1.6.0 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
+Each release targets one complete user workflow. Versions through 1.7.0 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
 
 | Version | Milestone | User outcome |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Each release targets one complete user workflow. Versions through 1.6.0 have shi
 | 1.5.0 | Offline Voice | Dictate and listen offline, or select a cloud voice for playback. |
 | 1.5.1 | Offline voice fixes | Use only system voices identified as local. |
 | [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0) | Voice Companion | Speak once or continue a conversation. Mute the microphone or interrupt a reply. |
-| 1.7.0 | Smarter Computer Use | Review, pause and recover multi-step desktop tasks. |
+| [1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) | Smarter Computer Use | Review, pause and recover multi-step desktop tasks. |
 | 1.8.0 | Multi-model Agent | Choose a compatible control model independently of chat. |
 | 1.9.0 | MCP Integration | Connect tools and control their permissions. |
 | 2.0.0 | Intelligent Companion | Coordinate voice, context and approved tools in one task. |
@@ -608,9 +608,12 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 
 ### 17. Desktop control and multi-step recovery
 
-**Scope.** Improve the existing [control loop](../src/crates/orbit-agent/src/run.rs) and [desktop adapter](../src/crates/orbit-app/src/agent_run.rs). Prefer Windows UI Automation and Linux AT-SPI controls when available. Check the result of each action before continuing. Allow users to inspect progress, pause, resume or cancel. Preserve [action limits and safety checks](../src/crates/orbit-core/src/agent.rs).
+**Released on 2026-12-27** in [v1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) via [PR #49](https://github.com/buihuynhhung/orbit/pull/49). See [release and test evidence](PROJECT_STATUS.md#170-smarter-computer-use).
 
-**Implementation status (automated coverage ready, live desktop checks open).** Pure core targeting/verification rules live in `orbit-core/src/agent.rs`, pause/resume and recovery in `orbit-agent/src/run.rs`, Windows UIA and Linux AT-SPI helpers in `orbit-win/src/uia.rs` and `orbit-linux/src/uia.rs`, and the interactive non-activating HUD in `src/ui/agent/agent.html` (tested by `tests/agent-hud.cjs`).
+- [x] Prefer Windows UI Automation and Linux AT-SPI controls before taking a screenshot. Enforce app exclusions and capture permissions in the [desktop adapter](../src/crates/orbit-app/src/agent_run.rs).
+- [x] Recheck click targets, distinguish attempts from confirmed steps and bound retries in the [control loop](../src/crates/orbit-agent/src/run.rs). Cover moved targets, stalled windows and repeat actions with synthetic tests.
+- [x] Add Pause, Resume and Cancel to the [progress card](../src/ui/agent/agent.html). Test [card controls](../tests/agent-hud.cjs) and require fresh plan approval when the active app changes during a pause.
+- [x] Pass Windows and Linux CI and publish Windows x64 and Linux x64/ARM64 packages.
 
 **Live acceptance checks still open**
 

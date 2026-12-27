@@ -2,7 +2,9 @@
 
 ## 1.7.0 Smarter Computer Use
 
-Development branch `antigravity/smarter-computer-use-1.7.0` is based on `e3c38b0`. The [release script](../scripts/set_version.py) selects `1.7.0` for the next eligible automatic release. The source manifests stay at the last published version until the release workflow stamps the candidate. Dependencies are unchanged and `UPDATES_ENABLED` remains `false`.
+[v1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) shipped on 2026-12-27 at `03933ce` from [PR #49](https://github.com/buihuynhhung/orbit/pull/49), merged at `e4996a6`. The [Windows](https://github.com/buihuynhhung/orbit/actions/runs/52118485313) and [Linux](https://github.com/buihuynhhung/orbit/actions/runs/52118485329) checks passed on the merge commit.
+
+The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/52118485255) built, verified and published Windows x64 and Linux x64/ARM64 packages. All 12 entries in the published `SHA256SUMS` matched the digests in GitHub’s release metadata. This comparison did not require downloading the binaries.
 
 The [control loop](../src/crates/orbit-agent/src/run.rs) checks the active app, exclusions, password status and target position before input. A pause and resume between two checks still triggers plan review if the foreground app changed. The [desktop adapter](../src/crates/orbit-app/src/agent_run.rs) checks for cancellation during pointer movement, clicks and typing. The [progress card](../src/ui/agent/agent.html) distinguishes confirmed steps from attempts. Seven translation tables gained 13 interface strings each.
 
@@ -14,7 +16,7 @@ The [control loop](../src/crates/orbit-agent/src/run.rs) checks the active app, 
 - Sequential locked release builds produced `orbit.exe` (7,254,528 bytes) and `Orbit-Companion-Setup.exe` (7,545,344 bytes). The installer contains one byte-identical copy of the application. Neither executable was launched.
 - Two isolated AT-SPI helper tests passed on Windows using the numeric [roles](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/enum.Role.html) and [states](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/enum.StateType.html) specified by GNOME.
 
-The Linux build and [live desktop checks](ROADMAP.md#170--smarter-computer-use) on Windows, X11 and GNOME Wayland remain open. Only Windows currently reports a hung foreground window directly. Linux recovery relies on observations and bounded retries.
+The [live desktop checks](ROADMAP.md#17-desktop-control-and-multi-step-recovery) on Windows, X11 and GNOME Wayland remain open. Only Windows currently reports a hung foreground window directly. Linux recovery relies on observations and bounded retries.
 
 ## 1.6.0 Voice Companion
 
