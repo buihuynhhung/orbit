@@ -42,6 +42,7 @@
         <a href="#profiles">4.1. Menus by app</a>
         <a href="#companion">5. Use the companion</a>
         <a href="#voice-companion">5.1. Talk to Orbit</a>
+        <a href="#multi-model-agent">5.2. Choose a computer control model</a>
         <a href="#shortcuts">6. Shortcuts</a>
         <a href="#privacy">7. What leaves your PC</a>
         <a href="#updates">8. Get a new version</a>
@@ -130,6 +131,14 @@
         </ul>
         <p class="note">Voice sessions never share windows, run commands or enter saved chat history. For offline use, choose <a href="#offline-voice">Local recognition and System playback</a> in <b>Settings → Voice</b> and a local chat model such as Ollama. On Linux, check that your Speech Dispatcher voice works without a network connection.</p>
 
+        <h3 id="multi-model-agent">5.2. Choose a computer control model · <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0">Multi-model Agent 1.8.0</a></h3>
+        <ol>
+          <li>Open <b>Settings → Voice → Control model</b>. Choose Gemini (the default), OpenAI, Anthropic, Ollama or Custom. Chat and text actions keep their own models. Leave the model name blank for the provider default. Custom requires a model name and the server address configured under <b>AI provider</b>.</li>
+          <li>Check the destination before enabling <b>Computer control</b>. This experimental feature is off by default. In Chat, try “Open Notepad and type Hello” and choose <b>Do it</b>. You can open a single app with computer control off.</li>
+          <li>Check the model, host and steps on the plan card. Press <kbd>Enter</kbd> to approve or <kbd>Esc</kbd> to cancel. Changing the active model, endpoint or API key stops the task. Start it again to use the new settings.</li>
+        </ol>
+        <p class="note">Orbit sends your task to the selected model to prepare a plan. Before you approve it, the model may also receive button and field names or, when needed, a screenshot. Custom never receives screenshots. For Ollama, choose an installed model. Orbit sends screenshots only when the model reports image support.</p>
+
         <h2 id="shortcuts">6. Shortcuts</h2>
         <table>
           <tr><th>Keys</th><th>What they do</th></tr>
@@ -141,9 +150,11 @@
           <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd></td><td>Read the selection aloud</td></tr>
           <tr><td><kbd>Alt</kbd> <kbd>Q</kbd></td><td>Open the chat</td></tr>
           <tr><td><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd></td><td>Open or close the companion's panel</td></tr>
-          <tr><td><kbd>Esc</kbd></td><td>Close</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>A</kbd></td><td>Hold to speak a task with Voice commands and Computer control enabled</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>P</kbd></td><td>Pause or resume computer control</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Close or stop the running task</td></tr>
         </table>
-        <p>You can change any of them in Settings.</p>
+        <p>You can change the hold shortcut for computer control in Settings → Voice.</p>
 
         <h2 id="privacy">7. What leaves your PC</h2>
         <h3 id="offline-voice">Offline Voice · 1.5.0 (Local Dictation &amp; Playback Voices)</h3>

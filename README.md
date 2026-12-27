@@ -10,7 +10,7 @@
 <p align="center">Developed from <a href="https://github.com/Yasine8710/orbit">Orbit by Yasine8710</a>. Website and user guide: <a href="https://orbitcompanion.vercel.app/en/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0">1.6.0 · Voice Companion</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#voice-companion">Talk to Orbit and interrupt spoken replies</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0">1.8.0 · Multi-model Agent</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#multi-model-agent">Choose a model for computer control</a>
 </p>
 
 <p align="center">
@@ -114,7 +114,7 @@ Ask the panel for a command while a terminal is open and it shows a **Type into 
 |---|---|
 | **Show my screen** | A button in the chat attaches a picture of your screen to the next message, and you can remove it before sending. |
 | **Share what I am working in** | Off by default. When on, the name of the app and the title of the window in front can accompany requests unless you exclude the app or remove those details in preview. |
-| **Do it** | Ask the chat to open an app and it opens it from Start. |
+| **Do it** | Open one app even with computer control off. For longer tasks, enable **Computer control** in **Settings → Voice**, choose a **Control model** and review the plan before Orbit acts. |
 | **Busy model retry** | When the provider is overloaded (503 and similar), Orbit asks again after 2 s and 5 s and then tells you plainly that the model is busy. |
 | **No silent updates** | The upstream installers are unsigned and installed silently, so the update check is off here. You install each release yourself. |
 
@@ -164,7 +164,7 @@ You can change them in Settings.
 
 **Voice Companion · [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0)** — Open the Companion panel and choose **Voice**. Check where audio, conversation text and replies go, then choose **Single turn** or **Continuous**. Pause for half a second to finish a question. **Interrupt** stops the reply before listening again. **Mute** keeps the mic off until you unmute. **End**, Esc or closing the panel ends the session. Voice turns share no windows and stay out of saved chats. For offline use, select local recognition, a local chat server and an offline system voice.
 
-**Smarter Computer Use · 1.7.0** — Computer control prefers Windows UI Automation and Linux AT-SPI controls over screenshots, checks moved targets and post-action effects (without exposing password or field contents), respects Privacy exclusions and capture boundaries, avoids silently repeating confirmed side effects, and adds Pause/Resume (`Ctrl+Alt+P`), focus-change revalidation and Cancel on the non-activating progress card.
+**Smarter Computer Use · [1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0)** — Computer control prefers Windows UI Automation and Linux AT-SPI controls over screenshots, checks moved targets and post-action effects (without exposing password or field contents), respects Privacy exclusions and capture boundaries, avoids silently repeating confirmed side effects, and adds Pause/Resume (`Ctrl+Alt+P`), focus-change revalidation and Cancel on the non-activating progress card.
 
 **Offline Voice · 1.5.0 (Local dictation & playback voices).** Choose microphone recognition separately from answer processing and playback in **Settings → Voice**. On-device recognition uses `whisper.cpp` with the compiled `whisper-small-q5-1` bundle (`ggml-small-q5_1.bin`, `181.3 MiB`, MIT), verified with SHA-256 across two-slot storage with explicit **Download**, **Cancel**, **Retry**, **Select** and **Remove** actions. Opening Settings starts no download and there is no automatic cloud fallback when Local is selected or missing. Playback lists only system voices marked as local (`localService === true`) alongside Gemini, OpenAI, ElevenLabs, Fish Audio and VieNeu, each with its own saved voice ID and DPAPI/Secret Service API key. Cloud voice lists load only on explicit refresh, **Translate and read** authorizes the translation route separately, and cloud voice preview or spoken replies show a consent prompt naming the provider, text scope and possible charges before sending. On Linux, Orbit treats Speech Dispatcher voices as local. Check that your configured speech engine works offline before reading sensitive text.
 

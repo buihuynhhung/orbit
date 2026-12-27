@@ -42,6 +42,7 @@
         <a href="#profiles">4.1. Menu theo ứng dụng</a>
         <a href="#dung-nhan-vat">5. Dùng nhân vật</a>
         <a href="#voice-companion">5.1. Trò chuyện bằng giọng nói</a>
+        <a href="#multi-model-agent">5.2. Chọn mô hình điều khiển máy tính</a>
         <a href="#phim-tat">6. Phím tắt</a>
         <a href="#rieng-tu">7. Dữ liệu nào rời khỏi máy</a>
         <a href="#cap-nhat">8. Lên bản mới</a>
@@ -130,6 +131,14 @@
         </ul>
         <p class="note">Phiên thoại không gửi ảnh cửa sổ, chạy lệnh hay lưu vào lịch sử chat. Để dùng ngoại tuyến, chọn <a href="#offline-voice">nhận diện Local và giọng System</a> trong <b>Settings → Voice</b>, rồi chọn mô hình chat trên máy như Ollama. Trên Linux, hãy kiểm tra giọng Speech Dispatcher hoạt động khi ngắt mạng.</p>
 
+        <h3 id="multi-model-agent">5.2. Chọn mô hình điều khiển máy tính · <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0">Multi-model Agent 1.8.0</a></h3>
+        <ol>
+          <li>Vào <b>Settings → Voice → Control model</b>. Chọn Gemini (mặc định), OpenAI, Anthropic, Ollama hoặc Custom. Lựa chọn này không thay đổi mô hình của Chat hay các hành động trên văn bản. Để trống tên mô hình để dùng mặc định của nhà cung cấp. Riêng Custom cần tên mô hình và địa chỉ máy chủ trong <b>AI provider</b>.</li>
+          <li>Kiểm tra nơi nhận trước khi bật <b>Computer control</b>. Tính năng thử nghiệm này mặc định tắt. Trong Chat, nhập “Mở Notepad và gõ Xin chào” rồi chọn <b>Do it</b>. Nếu chỉ mở một ứng dụng, bạn có thể để tính năng này tắt.</li>
+          <li>Xem tên mô hình, máy chủ và các bước trên thẻ kế hoạch. Nhấn <kbd>Enter</kbd> để duyệt hoặc <kbd>Esc</kbd> để hủy. Nếu đổi mô hình, máy chủ hoặc khóa API đang dùng, tác vụ sẽ dừng và bạn cần bắt đầu lại.</li>
+        </ol>
+        <p class="note">Để lập kế hoạch, Orbit gửi yêu cầu đến mô hình đã chọn. Trước khi bạn duyệt, mô hình cũng có thể nhận tên nút và ô nhập hoặc ảnh màn hình nếu cần. Custom không nhận ảnh. Với Ollama, hãy chọn mô hình đã cài trên máy. Orbit chỉ gửi ảnh khi mô hình báo có hỗ trợ.</p>
+
         <h2 id="phim-tat">6. Phím tắt</h2>
         <table>
           <tr><th>Phím</th><th>Tác dụng</th></tr>
@@ -141,9 +150,11 @@
           <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd></td><td>Đọc to đoạn đã chọn</td></tr>
           <tr><td><kbd>Alt</kbd> <kbd>Q</kbd></td><td>Mở chat</td></tr>
           <tr><td><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd></td><td>Mở hoặc đóng khung chat của nhân vật</td></tr>
-          <tr><td><kbd>Esc</kbd></td><td>Đóng</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>A</kbd></td><td>Giữ để đọc yêu cầu khi đã bật Voice commands và Computer control</td></tr>
+          <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>P</kbd></td><td>Tạm dừng hoặc tiếp tục tác vụ điều khiển máy tính</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Đóng hoặc dừng tác vụ đang chạy</td></tr>
         </table>
-        <p>Đổi phím nào cũng được trong Settings.</p>
+        <p>Bạn có thể đổi phím gọi điều khiển máy tính trong Settings → Voice.</p>
 
         <h2 id="rieng-tu">7. Dữ liệu nào rời khỏi máy</h2>
         <h3 id="offline-voice">Offline Voice · 1.5.0 (Giọng nói Offline &amp; Giọng đọc)</h3>
