@@ -10,7 +10,7 @@
 <p align="center">Developed from <a href="https://github.com/Yasine8710/orbit">Orbit by Yasine8710</a>. Website and user guide: <a href="https://orbitcompanion.vercel.app/en/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0">1.8.0 · Multi-model Agent</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#multi-model-agent">Choose a model for computer control</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0">1.9.0 · MCP Integration</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#mcp-tools">Connect an MCP server</a>
 </p>
 
 <p align="center">
@@ -116,7 +116,7 @@ Ask the panel for a command while a terminal is open and it shows a **Type into 
 | **Share what I am working in** | Off by default. When on, the name of the app and the title of the window in front can accompany requests unless you exclude the app or remove those details in preview. |
 | **Do it** | Open one app even with computer control off. For longer tasks, enable **Computer control** in **Settings → Voice**, choose a **Control model** and review the plan before Orbit acts. |
 | **Busy model retry** | When the provider is overloaded (503 and similar), Orbit asks again after 2 s and 5 s and then tells you plainly that the model is busy. |
-| **MCP tools (1.9.0)** | Connect Model Context Protocol servers in **Settings → MCP** with per-server, per-tool permissions (`Blocked`, `Ask before running`, `Allow`), mandatory destination and argument previews for changes, timeout uncertainty reporting without replay, and untrusted output framing in Chat's **Tools** drawer. |
+| **MCP tools (1.9.0)** | Connect a Model Context Protocol server in **Settings → MCP**. Tools start blocked. Choose **Ask before running** for one tool, then open **Chat → Tools**. Orbit previews changes even under **Allow**. Check the server before repeating a timed-out action. **Insert into message** adds the result to your draft without sending it. |
 | **No silent updates** | The upstream installers are unsigned and installed silently, so the update check is off here. You install each release yourself. |
 
 The full list, with the reasons, is in [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (section 1.5) and [the parity spec](documentation/02-feature-parity-spec.md) (FK-01 to FK-10).
@@ -211,7 +211,7 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 
 ## Releases and versions
 
-GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. Automatic releases start at 1.8.0 for Multi-model Agent and then increment the patch. Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
+GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. After 1.9.0, automatic releases increment the patch number. Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
 
 Orbit Companion does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
 

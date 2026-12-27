@@ -10,7 +10,7 @@
 <p align="center">Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>. Trang giới thiệu và hướng dẫn sử dụng: <a href="https://orbitcompanion.vercel.app/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0">1.8.0 · Multi-model Agent</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#multi-model-agent">Chọn mô hình điều khiển máy tính</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0">1.9.0 · MCP Integration</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#mcp-tools">Kết nối máy chủ MCP</a>
 </p>
 
 <p align="center">
@@ -114,7 +114,7 @@ Chip *Looking at Zalo* trong khung chat cho biết nó đang nhìn cửa sổ n�
 | **Share what I am working in** | Tắt sẵn. Khi bật, tên ứng dụng và tiêu đề cửa sổ phía trước có thể được gửi kèm, trừ khi bạn loại trừ ứng dụng hoặc bỏ chọn thông tin này khi xem trước. |
 | **Do it** | Bạn có thể mở một ứng dụng ngay cả khi tắt điều khiển máy tính. Với tác vụ nhiều bước, vào **Settings → Voice**, bật **Computer control**, chọn **Control model** rồi xem kế hoạch trước khi cho Orbit thao tác. |
 | **Tự hỏi lại khi model bận** | Khi nhà cung cấp quá tải (503 và tương tự), Orbit hỏi lại sau 2 giây và 5 giây rồi báo rõ là model đang bận. |
-| **Công cụ MCP (1.9.0)** | Kết nối máy chủ Model Context Protocol trong **Settings → MCP** với quyền theo từng máy chủ và từng công cụ (`Blocked`, `Ask before running`, `Allow`), luôn xem trước đích đến và tham số khi thay đổi dữ liệu, báo kết quả không chắc chắn khi quá thời gian chờ mà không gửi lại, và đánh dấu dữ liệu ngoài không đáng tin trong ngăn **Tools** của Chat. |
+| **Công cụ MCP (1.9.0)** | Kết nối máy chủ Model Context Protocol trong **Settings → MCP**. Ban đầu mọi công cụ đều bị chặn. Chọn **Ask before running** cho một công cụ rồi mở **Chat → Tools**. Orbit vẫn yêu cầu xác nhận thao tác thay đổi dữ liệu dù bạn chọn **Allow**. Nếu hết thời gian chờ, hãy kiểm tra máy chủ trước khi thử lại. **Insert into message** chỉ chèn kết quả vào bản nháp. |
 | **Không tự cập nhật ngầm** | Bộ cài bản gốc chưa ký số và cài im lặng, nên ở đây tắt kiểm tra cập nhật. Bạn tự cài từng bản phát hành. |
 
 Danh sách đầy đủ kèm lý do có trong [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (mục 1.5) và [parity spec](documentation/02-feature-parity-spec.md) (FK-01 đến FK-10).
@@ -198,7 +198,7 @@ Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệ
 
 ## Phát hành và phiên bản
 
-GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Bản phát hành tự động cho Multi-model Agent bắt đầu từ 1.8.0, sau đó tăng số cuối. Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
+GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Sau 1.9.0, mỗi lần phát hành tự động sẽ tăng số cuối của phiên bản. Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
 
 Orbit Companion không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
 
