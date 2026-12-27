@@ -5,10 +5,12 @@ use crate::pipeline::Shared;
 use crate::sys::screen;
 use crate::{App, EscOwner, Ev};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use orbit_core::settings::{Settings, SpeechRoute, TtsProvider};
+use orbit_core::settings::{effective_tts_voice, Settings, SpeechRoute, TtsProvider};
 use orbit_core::speech_text::{chunk_text, detect_lang, next_piece, PIECE_MAX};
 use orbit_providers::tts::{
-    stream_gemini, synthesize_openai, GEMINI_BASE, OPENAI_CHUNK_MAX, OPENAI_URL,
+    stream_gemini, synthesize_elevenlabs, synthesize_fish_audio, synthesize_openai,
+    synthesize_vieneu, ELEVENLABS_BASE, ELEVENLABS_CHUNK_MAX, FISH_AUDIO_BASE,
+    FISH_AUDIO_CHUNK_MAX, GEMINI_BASE, OPENAI_CHUNK_MAX, OPENAI_URL, VIENEU_BASE, VIENEU_CHUNK_MAX,
 };
 use orbit_providers::{shared_client, CancellationToken, ErrorKind};
 use serde_json::{json, Value};
@@ -36,7 +38,7 @@ impl From<&Settings> for Playback {
     fn from(settings: &Settings) -> Self {
         Self {
             provider: settings.tts_provider,
-            voice: settings.voice.clone(),
+            voice: effective_tts_voice(settings),
             rate: settings.rate,
         }
     }
@@ -326,6 +328,9 @@ impl App {
         } = playback;
         let limits: Vec<usize> = match engine {
             TtsProvider::Openai => vec![OPENAI_CHUNK_MAX],
+            TtsProvider::Elevenlabs => vec![ELEVENLABS_CHUNK_MAX],
+            TtsProvider::Fishaudio => vec![FISH_AUDIO_CHUNK_MAX],
+            TtsProvider::Vieneu => vec![VIENEU_CHUNK_MAX],
             TtsProvider::Gemini | TtsProvider::System => vec![],
         };
         let chunks = chunk_text(text, &limits);
@@ -344,7 +349,7 @@ impl App {
                     .spawn(play_gemini(shared, job, rx, voice, rate, ctl));
             } else {
                 self.rt
-                    .spawn(play_openai(shared, job, chunks, voice, rate, ctl));
+                    .spawn(play_chunked(shared, job, engine, chunks, voice, rate, ctl));
             }
         }
         true
@@ -587,9 +592,10 @@ async fn play_gemini(
 }
 
 /// Fetches audio chunk by chunk (the key never reaches a page) and queues it for playback.
-async fn play_openai(
+async fn play_chunked(
     shared: Arc<Shared>,
     job: u64,
+    engine: TtsProvider,
     chunks: Vec<String>,
     voice: String,
     rate: f64,
@@ -600,7 +606,9 @@ async fn play_openai(
             let _ = shared.proxy.send_event(Ev::Speech(job, channel, p));
         }
     };
-    let key = shared.store.key("openai");
+    let key = engine
+        .secret_account()
+        .and_then(|acc| shared.store.key(acc));
     // Two clips are always in flight: the next one is made while the current one plays, so there is no gap between them.
     let mut jobs: Vec<Option<Clip>> = (0..chunks.len()).map(|_| None).collect();
     let start = |i: usize, jobs: &mut [Option<Clip>]| {
@@ -609,15 +617,58 @@ async fn play_openai(
         }
         let (text, key, voice, ctl) = (chunks[i].clone(), key.clone(), voice.clone(), ctl.clone());
         jobs[i] = Some(tokio::spawn(async move {
-            synthesize_openai(
-                shared_client(),
-                OPENAI_URL,
-                &text,
-                key.as_deref(),
-                &voice,
-                &ctl,
-            )
-            .await
+            match engine {
+                TtsProvider::Openai => {
+                    synthesize_openai(
+                        shared_client(),
+                        OPENAI_URL,
+                        &text,
+                        key.as_deref(),
+                        &voice,
+                        &ctl,
+                    )
+                    .await
+                }
+                TtsProvider::Elevenlabs => {
+                    synthesize_elevenlabs(
+                        shared_client(),
+                        ELEVENLABS_BASE,
+                        &text,
+                        key.as_deref(),
+                        &voice,
+                        &ctl,
+                    )
+                    .await
+                }
+                TtsProvider::Fishaudio => {
+                    synthesize_fish_audio(
+                        shared_client(),
+                        FISH_AUDIO_BASE,
+                        &text,
+                        key.as_deref(),
+                        &voice,
+                        &ctl,
+                    )
+                    .await
+                }
+                TtsProvider::Vieneu => {
+                    synthesize_vieneu(
+                        shared_client(),
+                        VIENEU_BASE,
+                        &text,
+                        key.as_deref(),
+                        &voice,
+                        &ctl,
+                    )
+                    .await
+                }
+                TtsProvider::Gemini | TtsProvider::System => {
+                    Err(orbit_providers::ProviderError::new(
+                        ErrorKind::Provider,
+                        "Unsupported voice engine.",
+                    ))
+                }
+            }
         }));
     };
     start(0, &mut jobs);

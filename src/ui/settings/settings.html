@@ -491,11 +491,19 @@
         </div>
         <div class="row">
           <label class="name" for="tts">Playback engine</label>
-          <div class="ctl"><select id="tts"><option value="gemini">Google Gemini voices</option><option value="openai">OpenAI neural voices</option><option value="system">Windows voices (offline)</option></select></div>
+          <div class="ctl"><select id="tts"><option value="gemini">Google Gemini voices</option><option value="openai">OpenAI neural voices</option><option value="elevenlabs">ElevenLabs</option><option value="fishaudio">Fish Audio</option><option value="vieneu">VieNeu</option><option value="system">Windows voices (offline)</option></select></div>
+        </div>
+        <div class="row" id="ttskeyrow" hidden>
+          <label class="name" for="ttskey">Voice API key<small id="ttskeystate">Not set</small></label>
+          <div class="ctl"><input id="ttskey" type="password" autocomplete="off" placeholder="Paste key" /><button id="setttskey" class="pill" type="button">Save key</button><button id="clearttskey" class="link" type="button" hidden>Remove</button></div>
         </div>
         <div class="row">
           <label class="name" for="voice">Voice</label>
-          <div class="ctl"><select id="voice"></select></div>
+          <div class="ctl"><select id="voice"></select><button id="refreshvoices" class="pill" type="button" hidden>Refresh voices</button></div>
+        </div>
+        <div class="row" id="voiceidrow" hidden>
+          <label class="name" for="voiceid">Voice ID<small id="voiceidhint">Select a voice above or enter its ID</small></label>
+          <div class="ctl"><input id="voiceid" type="text" maxlength="120" autocomplete="off" placeholder="Voice ID" /></div>
         </div>
         <div class="row">
           <label class="name" for="rate">Speed</label>
@@ -776,7 +784,7 @@
   const MAX_RING = 12, MAX_SUB = 6, MAX_SUB_TOTAL = 24;
   // Slots left for top-level own actions: hidden built-ins free theirs (#149).
   const ownRoom = () => MAX_RING - [...$("builtinlist").querySelectorAll(".act")].filter((c) => !c.hidden).length;
-  let providers = [], hasKey = {}, defaults = {}, loaded = false, provider = "", savedVoice = "";
+  let providers = [], hasKey = {}, defaults = {}, loaded = false, provider = "", savedVoice = "", savedTtsProvider = "gemini";
   let actionIcons = [], typeIcons = {};
 
   // Status toast: successes fade by themselves, problems stay until the next message.
@@ -910,15 +918,56 @@
   // Voices
   const OPENAI_VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse"];
   const GEMINI_VOICES = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"];
+  const VIENEU_VOICES = [
+    ["binh", "Binh (Northern male)"],
+    ["tuyen", "Tuyen (Northern male)"],
+    ["vinh", "Vinh (Southern male)"],
+    ["doan", "Doan (Southern female)"],
+    ["ly", "Ly (Northern female)"],
+    ["ngoc", "Ngoc (Northern female)"],
+  ];
+  let ttsVoices = {};
+  const cloudVoiceLists = { elevenlabs: [], fishaudio: [] };
+  let voiceRefreshGen = 0;
+
+  function isExtraCloudTts(eng) {
+    return eng === "elevenlabs" || eng === "fishaudio" || eng === "vieneu";
+  }
+
+  function activeTtsVoice() {
+    const eng = $("tts").value;
+    if (isExtraCloudTts(eng)) {
+      const manual = $("voiceid").value.trim();
+      return manual || $("voice").value || "";
+    }
+    return $("voice").value || "";
+  }
+
+  function refreshTtsKeyUi() {
+    const eng = $("tts").value;
+    const extra = isExtraCloudTts(eng);
+    $("ttskeyrow").hidden = !extra;
+    if (!extra) return;
+    const saved = !!hasKey[eng];
+    $("ttskeystate").textContent = saved ? "Key saved" : "Not set";
+    $("clearttskey").hidden = !saved;
+  }
+
   function fillVoices() {
     const sel = $("voice");
-    const want = sel.value || savedVoice;
-    sel.textContent = "";
     const eng = $("tts").value;
+    const want = ttsVoices[eng] ?? (eng === savedTtsProvider ? savedVoice : "");
+    sel.textContent = "";
+    const extra = isExtraCloudTts(eng);
+    $("voiceidrow").hidden = !extra;
+    $("refreshvoices").hidden = !(eng === "elevenlabs" || eng === "fishaudio");
+    refreshTtsKeyUi();
     $("ttsnote").hidden = eng === "system";
     $("ttsnote").textContent = eng === "gemini"
       ? "Privacy: with Gemini voices, the text you read aloud is sent to Google using your Gemini key (add it under Provider). Windows voices keep everything on this PC."
-      : "Privacy: with OpenAI voices, the text you read aloud is sent to OpenAI using your OpenAI key (add it under Provider). Windows voices keep everything on this PC.";
+      : eng === "openai"
+        ? "Privacy: with OpenAI voices, the text you read aloud is sent to OpenAI using your OpenAI key (add it under Provider). Windows voices keep everything on this PC."
+        : "Privacy: text you read aloud or test is sent to the selected voice provider using its API key and may incur provider charges. System voices keep everything on this PC.";
     if (eng === "openai" || eng === "gemini") {
       const list = eng === "gemini" ? GEMINI_VOICES : OPENAI_VOICES;
       for (const id of list) {
@@ -930,11 +979,35 @@
       sel.value = list.includes(want) ? want : list[eng === "gemini" ? 3 : 0];
       return;
     }
+    if (extra) {
+      const list = eng === "vieneu" ? VIENEU_VOICES : (cloudVoiceLists[eng] || []);
+      const empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = list.length ? "Choose a voice or enter an ID" : "Enter a voice ID below";
+      sel.appendChild(empty);
+      for (const [id, label] of list) {
+        const o = document.createElement("option");
+        o.value = id;
+        o.textContent = label;
+        sel.appendChild(o);
+      }
+      sel.value = list.some(([id]) => id === want) ? want : "";
+      $("voiceid").value = want || "";
+      $("voiceidhint").textContent = eng === "elevenlabs"
+        ? "Select an available voice or enter its voice_id"
+        : eng === "fishaudio"
+          ? "Select a saved voice or enter a Voice Library reference_id"
+          : "Select a Vietnamese preset or enter a supported voice ID";
+      return;
+    }
     const auto = document.createElement("option");
     auto.value = "";
     auto.textContent = "Automatic (Windows default)";
     sel.appendChild(auto);
-    const voices = speechSynthesis.getVoices().slice().sort((a, b) => (a.lang + a.name).localeCompare(b.lang + b.name));
+    const voices = speechSynthesis.getVoices()
+      .filter((v) => v.localService !== false)
+      .slice()
+      .sort((a, b) => (a.lang + a.name).localeCompare(b.lang + b.name));
     for (const v of voices) {
       const o = document.createElement("option");
       o.value = v.name;
@@ -1714,6 +1787,9 @@
     syncProfiles = profileEditor(d);
     exclusionEditor(d.settings);
     savedVoice = d.settings.voice;
+    savedTtsProvider = d.settings.ttsProvider;
+    ttsVoices = { ...(d.settings.ttsVoices || {}) };
+    if (savedVoice && !ttsVoices[savedTtsProvider]) ttsVoices[savedTtsProvider] = savedVoice;
     recognitionEditor(d);
     $("tts").value = d.settings.ttsProvider;
     fillVoices();
@@ -2140,7 +2216,8 @@
       checkUpdates: $("updates").checked,
       popupAutoCloseSeconds: $("popupclose").value.trim() === "" ? NaN : Number($("popupclose").value),
       ttsProvider: $("tts").value,
-      voice: $("voice").value,
+      voice: activeTtsVoice(),
+      ttsVoices: { ...ttsVoices, [$("tts").value]: activeTtsVoice() },
       rate: parseFloat($("rate").value),
       customActions: collectActions(),
       builtinOverrides: collectBuiltins(),
@@ -2407,13 +2484,58 @@
     await loadHist();
     say("History cleared", true);
   };
-  $("voice").onchange = save;
-  $("tts").onchange = () => { savedVoice = ""; $("voice").value = ""; fillVoices(); save(); };
+  $("voice").onchange = () => {
+    const eng = $("tts").value;
+    if (isExtraCloudTts(eng)) $("voiceid").value = $("voice").value;
+    ttsVoices[eng] = activeTtsVoice();
+    save();
+  };
+  $("voiceid").oninput = () => {
+    const eng = $("tts").value;
+    ttsVoices[eng] = $("voiceid").value.trim();
+    later();
+  };
+  $("tts").onchange = () => {
+    voiceRefreshGen++;
+    fillVoices();
+    save();
+  };
+  $("setttskey").onclick = async () => {
+    const eng = $("tts").value;
+    const r = await window.orbit.setKey(eng, $("ttskey").value);
+    if (r.ok) { hasKey[eng] = true; $("ttskey").value = ""; refreshTtsKeyUi(); say("Key saved", true); }
+    else say(r.error, false);
+  };
+  $("clearttskey").onclick = async () => {
+    const eng = $("tts").value;
+    await window.orbit.clearKey(eng);
+    hasKey[eng] = false;
+    refreshTtsKeyUi();
+    say("Key removed", true);
+  };
+  $("refreshvoices").onclick = async () => {
+    const eng = $("tts").value;
+    const my = ++voiceRefreshGen;
+    $("refreshvoices").disabled = true;
+    try {
+      const r = await window.orbit.listTtsVoices(eng);
+      if (my !== voiceRefreshGen || $("tts").value !== eng) return;
+      if (!r.ok) { say(r.error || "Could not load voices.", false); return; }
+      cloudVoiceLists[eng] = (r.voices || []).map((v) => [v.id, v.label]);
+      fillVoices();
+      say("Voices loaded", true);
+    } finally {
+      if (my === voiceRefreshGen) $("refreshvoices").disabled = false;
+    }
+  };
   $("rate").oninput = () => { showRate(); later(); };
 
   $("showtour").onclick = () => orbit.showTutorial();
   $("speaktest").onclick = async () => {
-    const r = await window.orbit.speakTest($("voice").value, parseFloat($("rate").value));
+    const eng = $("tts").value;
+    const my = voiceRefreshGen;
+    const r = await window.orbit.speakTest(activeTtsVoice(), parseFloat($("rate").value), eng);
+    if (my !== voiceRefreshGen || $("tts").value !== eng) return;
     if (!r.ok) say(r.error, false);
   };
 

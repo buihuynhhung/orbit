@@ -540,6 +540,8 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 | [Fish Audio](https://docs.fish.audio/features/text-to-speech) | Select a saved voice or enter a Voice Library ID as `reference_id`. |
 | [VieNeu](https://www.vieneu.io/giong-doc/api) | Select a Vietnamese preset or enter a supported `voice` identifier. |
 
+**Development evidence.** [orbit-core/src/settings.rs](../src/crates/orbit-core/src/settings.rs) adds `Elevenlabs`, `Fishaudio`, `Vieneu` and per-provider `ttsVoices` validation/migration. [orbit-providers/src/tts.rs](../src/crates/orbit-providers/src/tts.rs) adds ElevenLabs, Fish Audio and VieNeu synthesis and voice-list adapters with loopback mock coverage for auth, voices, errors and cancellation. [speech.rs](../src/crates/orbit-app/src/speech.rs), [speech.html](../src/ui/speech/speech.html), [settings_ipc.rs](../src/crates/orbit-app/src/settings_ipc.rs), [settings.html](../src/ui/settings/settings.html) and [tests/playback-voices.cjs](../tests/playback-voices.cjs) bind per-provider playback jobs, filter offline system voices (`localService !== false`) and discard late voice refreshes. Interactive OS audio device checks on Windows and Linux remain open.
+
 **Acceptance**
 
 - [ ] With networking blocked, play Vietnamese and English via Test voice, Read aloud, translated text from a local fixture and opt-in spoken answers. Verify actual output, language matching, rate 0.5–2 and long-text ordering. Missing or unconfirmed local voices give setup guidance without cloud synthesis or warm-up.

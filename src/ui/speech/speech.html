@@ -82,15 +82,16 @@
     return voices;
   }
 
-  // The user's voice wins unless the text is in another script and an installed voice speaks it.
+  // Only use installed offline voices (localService !== false) for system playback.
   function pick(voices, name, lang) {
-    const preferred = voices.find((v) => v.name === name);
+    const local = voices.filter((v) => v.localService !== false);
+    const preferred = local.find((v) => v.name === name);
     if (lang) {
       if (preferred && preferred.lang.toLowerCase().startsWith(lang)) return preferred;
-      const match = voices.find((v) => v.lang.toLowerCase().startsWith(lang));
+      const match = local.find((v) => v.lang.toLowerCase().startsWith(lang));
       if (match) return match;
     }
-    return preferred || null;
+    return preferred || local[0] || null;
   }
 
   function finish(my, res) {
@@ -220,8 +221,10 @@
     if (mode === "status" || mode === "listen") return;
     if (mode === "error") return finish(my, { ok: false, error });
     if (mode === "audio" || mode === "pcm") { audioRate = rate; audioGen = my; pcmOn = mode === "pcm"; return; }
-    const v = pick(await loadVoices(), voice, lang);
+    const allVoices = await loadVoices();
     if (my !== gen) return;
+    const v = pick(allVoices, voice, lang);
+    if (!v) return finish(my, { ok: false, error: "No offline system voice available. Install a system voice in OS settings or choose a cloud voice." });
     let i = 0;
     const next = () => {
       if (my !== gen) return;
