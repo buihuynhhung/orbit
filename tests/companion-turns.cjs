@@ -116,3 +116,97 @@ test("a blocked destination change preserves all twelve panel messages", () => {
   assert.equal(list.length, 12);
   assert.equal(list[1].content, "answer 1");
 });
+
+const voicePreview = { session: 0, token: "1", state: "preview", recognition: "Local", chat: "localhost", playback: "System" };
+
+test("voice preview needs all destinations and each session requires an explicit choice", () => {
+  const { get, emit, sent } = panel();
+  const actions = () => sent.filter(m => m.ch === "companion-voice").map(m => m.a);
+  assert.deepEqual(actions(), []);
+  get("p-voice").click();
+  assert.deepEqual(actions(), [["preview", 0, ""]]);
+  emit("companion-voice", { ...voicePreview, playback: "" });
+  get("v-continuous").click();
+  assert.equal(actions().length, 1);
+  get("v-end").click();
+  for (const [token, mode] of [["2", "continuous"], ["3", "single"]]) {
+    get("p-voice").click();
+    emit("companion-voice", { ...voicePreview, token });
+    assert.equal(get("v-chat").textContent, "localhost");
+    assert.equal(get("v-start").hidden, false);
+    get("v-" + mode).click();
+    get("v-" + mode).click();
+    assert.deepEqual(actions().slice(-2), [["preview", 0, ""], [mode, 0, token]]);
+    emit("companion-voice", { session: 0, token, state: "idle" });
+    assert.equal(get("v-start").hidden, true);
+    get("v-end").click();
+  }
+});
+
+test("voice controls follow the active token, suppress typed actions and discard speech on close", () => {
+  const { get, ask, emit, sent, open, buttons } = panel();
+  const update = (state, extra) => emit("companion-voice", { session: 0, token: "1", state, ...extra });
+  get("p-voice").click();
+  emit("companion-voice", voicePreview);
+  get("v-continuous").click();
+  update("listening");
+  assert.equal(get("v-status").textContent, "Listening");
+  assert.equal(get("v-interrupt").hidden, true);
+  get("v-mute").click();
+  assert.deepEqual(sent.at(-1).a, ["mute", 0, "1"]);
+  update("muted");
+  get("v-mute").click();
+  assert.deepEqual(sent.at(-1).a, ["unmute", 0, "1"]);
+  update("processing", { question: "synthetic speech" });
+  update("speaking", { answer: "<b>text</b>", token: "old" });
+  assert.equal(get("v-status").textContent, "Thinking");
+  update("speaking", { answer: "<b>text</b>" });
+  assert.equal(get("v-answer").textContent, "<b>text</b>");
+  assert.equal(buttons.length, 0);
+  ask();
+  assert.ok(!sent.some(m => m.ch === "companion-ask"));
+  get("v-interrupt").click();
+  assert.deepEqual(sent.at(-1).a, ["interrupt", 0, "1"]);
+  get("v-end").click();
+  assert.deepEqual(sent.filter(m => m.ch === "companion-voice").at(-1).a, ["end", 0, "1"]);
+  emit("companion-set", { panel: false });
+  open("B", 2);
+  update("speaking", { answer: "late" });
+  assert.equal(get("v-answer").textContent, "");
+  assert.equal(get("v-question").textContent, "");
+  assert.equal(get("v-controls").hidden, true);
+  ask();
+  assert.deepEqual(sent.at(-1).a[1], [{ role: "user", content: "question" }]);
+});
+
+test("voice cancellation waits for the host and reopening requires a fresh preview", () => {
+  const { get, emit, open, sent } = panel();
+  const update = (state, extra) => emit("companion-voice", { ...voicePreview, state, ...extra });
+  get("p-voice").click();
+  update("preview");
+  get("v-end").click();
+  get("v-single").click();
+  assert.deepEqual(sent.at(-1).a, ["end", 0, "1"]);
+  update("idle");
+  assert.equal(get("p-voice").hidden, false);
+  get("p-voice").click();
+  update("preview", { token: "2" });
+  get("v-single").click();
+  update("listening", { token: "2" });
+  get("v-end").click();
+  assert.equal(get("v-status").textContent, "Listening");
+  update("idle", { token: "2" });
+  assert.equal(get("v-controls").hidden, true);
+  get("p-voice").click();
+  update("preview", { token: "3" });
+  get("v-continuous").click();
+  update("processing", { token: "3", question: "example" });
+  emit("companion-set", { panel: false });
+  open("B", 5);
+  update("speaking", { token: "3", answer: "late" });
+  assert.equal(get("v-question").textContent, "");
+  assert.equal(get("v-answer").textContent, "");
+  assert.equal(get("p-voice").hidden, false);
+  assert.equal(get("v-controls").hidden, true);
+  assert.equal(sent.filter(m => m.ch === "companion-voice").length, 7);
+});

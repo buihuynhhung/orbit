@@ -977,6 +977,7 @@ impl SaveRuntime for App {
         self.hk.extend(targets);
     }
     fn effects(&mut self, next: &Settings) {
+        self.vc_settings_changed(next);
         self.speech.settings_saved(next);
         if self
             .manual_speech

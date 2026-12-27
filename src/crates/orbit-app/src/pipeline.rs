@@ -251,7 +251,7 @@ fn review_payload(data: &Prepared) -> Value {
         .collect();
     let flow = match p.flow {
         Flow::Chat => "Chat",
-        Flow::Companion => "Companion",
+        Flow::Companion | Flow::VoiceCompanion => "Companion",
         Flow::Action(_) => "Action",
         Flow::FollowUp(_) => "Follow up",
     };
@@ -480,7 +480,10 @@ impl Pending {
                 return build(cfg, route).map(Some);
             }
             if changed
-                && matches!(data.preview().flow, Flow::Chat | Flow::Companion)
+                && matches!(
+                    data.preview().flow,
+                    Flow::Chat | Flow::Companion | Flow::VoiceCompanion
+                )
                 && chat_route_id(data, cfg) != chat_route_id(data, &next)
             {
                 return Err(ProviderError::new(ErrorKind::Provider, CHANGED));
@@ -1076,7 +1079,7 @@ impl Shared {
     fn chat_slot(&self, to: ChatTo) -> &Mutex<Option<CancellationToken>> {
         match to {
             ChatTo::Window => &self.chat,
-            ChatTo::Companion => &self.companion_chat,
+            ChatTo::Companion | ChatTo::Voice => &self.companion_chat,
         }
     }
 
@@ -1253,6 +1256,7 @@ pub fn chat_context_for(
 /// Where a chat turn's reply goes: the chat window, or the companion's panel (fork).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ChatTo {
+    Voice,
     Window,
     Companion,
 }
@@ -1261,6 +1265,9 @@ impl ChatTo {
     /// The page event for a turn's step (`delta`, `done`, `stopped`, `error`).
     fn channel(self, step: &str) -> &'static str {
         match (self, step) {
+            (ChatTo::Voice, "delta") => "vc-delta",
+            (ChatTo::Voice, "done") => "vc-done",
+            (ChatTo::Voice, _) => "vc-stopped",
             (ChatTo::Window, "delta") => "chat-delta",
             (ChatTo::Window, "done") => "chat-done",
             (ChatTo::Window, "stopped") => "chat-stopped",
@@ -1285,6 +1292,14 @@ pub(crate) struct ChatDraft {
 
 impl ChatDraft {
     fn prepare(&mut self, cfg: &Settings, to: ChatTo) -> Result<Prepared, &'static str> {
+        if to == ChatTo::Voice {
+            self.context = None;
+            self.window_program = None;
+            return Ok(Prepared::voice_chat(
+                cfg,
+                std::mem::take(&mut self.messages),
+            ));
+        }
         if to == ChatTo::Companion {
             let allowed = self
                 .window_program
@@ -1419,7 +1434,7 @@ pub async fn run_chat(
     }
     let (s2, c2) = (shared.clone(), ctrl.clone());
     let mut on_partial = move |so_far: &str| {
-        if !c2.is_cancelled() {
+        if to != ChatTo::Voice && !c2.is_cancelled() {
             s2.send(Ev::Chat(
                 to.channel("delta"),
                 json!({"id": id, "text": so_far}),
@@ -2709,6 +2724,67 @@ mod privacy8 {
         ] {
             assert!(!body.contains(private));
         }
+    }
+
+    #[tokio::test]
+    async fn voice_chat_sends_only_session_text_even_with_window_sharing_enabled() {
+        let _fixture = LOOPBACK.lock().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut cfg = custom(listener.local_addr().unwrap().port());
+        cfg.share_context = true;
+        cfg.companion_see_window = true;
+        let mut draft = ChatDraft {
+            messages: serde_json::from_value(json!([
+                {"role":"user","content":"FIRST_SPOKEN"},
+                {"role":"assistant","content":"FIRST_REPLY"},
+                {"role":"user","content":"SECOND_SPOKEN","attachments":[
+                    {"kind":"text","name":"window.txt","mime":"text/plain","data":"PRIVATE_WORDS"}]}
+            ]))
+            .unwrap(),
+            context: WindowContext::new("PRIVATE_APP", "PRIVATE_TITLE"),
+            window_program: Some("PRIVATE_APP".into()),
+            window_permission: None,
+            selection: orbit_core::chat_route::ChatSelection::FollowSettings,
+            transfer: None,
+        };
+        let prepared = draft.prepare(&cfg, ChatTo::Voice).unwrap();
+        assert!(prepared.route().destination.local);
+        assert!(!prepared
+            .request()
+            .system
+            .contains(orbit_core::companion::TYPE_HINT));
+        let reviewed = prepared
+            .restricted(&cfg, &["history:0".to_owned()], None)
+            .unwrap();
+        assert!(!reviewed
+            .request()
+            .system
+            .contains(orbit_core::companion::TYPE_HINT));
+        assert!(prepared.preview().optional.app.is_none());
+        assert!(prepared.preview().optional.files.is_empty());
+        let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
+        let token = CancellationToken::new();
+        let (reply, body) = tokio::time::timeout(Duration::from_secs(8), async {
+            tokio::join!(
+                complete(provider.as_ref(), prepared.request(), &token, None),
+                receive(&listener)
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(reply.unwrap(), "ok");
+        for word in ["FIRST_SPOKEN", "FIRST_REPLY", "SECOND_SPOKEN"] {
+            assert!(body.contains(word));
+        }
+        for word in [
+            "PRIVATE_APP",
+            "PRIVATE_TITLE",
+            "window.txt",
+            "PRIVATE_WORDS",
+        ] {
+            assert!(!body.contains(word));
+        }
+        assert_eq!(ChatTo::Voice.channel("done"), "vc-done");
     }
 
     #[test]

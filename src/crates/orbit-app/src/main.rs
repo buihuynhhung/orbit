@@ -4,6 +4,7 @@ mod agent_run;
 mod chat_models;
 mod chat_saves;
 mod chat_win;
+mod companion_voice;
 mod companion_win;
 mod keymap;
 #[cfg(test)]
@@ -103,6 +104,8 @@ pub enum Ev {
     Tts(Win, String),
     CaptureDone,
     Transcript(u64, Result<String, orbit_providers::ProviderError>),
+    VoiceTranscript(u64, Option<String>),
+    VoicePlayback(u64, speech::CompanionPlayback),
     VoiceEnable(bool),
     PressVoice(bool),
     ScreenTool(String, screen_tool::Cap),
@@ -203,6 +206,7 @@ enum EscOwner {
     Popup,
     Tutorial,
     Speech,
+    Conversation,
     Voice,
     Region,
     Agent,
@@ -381,6 +385,7 @@ struct App {
     bound: HashMap<&'static str, (String, u32)>,
     chat: Option<chat_win::ChatWin>,
     speech: speech::SpeechState,
+    vc: companion_voice::Session,
     voice: voice::VoiceState,
     settings_generation: u64,
     model_revision: u64,
@@ -545,6 +550,7 @@ impl App {
             Some(EscOwner::Menu) => self.ring_hide(),
             Some(EscOwner::Tutorial) => self.close_tutorial(),
             Some(EscOwner::Speech) => self.stop_speaking(),
+            Some(EscOwner::Conversation) => self.vc_end(false),
             Some(EscOwner::Voice) => self.voice_cancel(),
             Some(EscOwner::Region) => self.region_end(None),
             Some(EscOwner::Agent) => self.agent_escape(),
@@ -565,6 +571,7 @@ impl App {
             || self.spot_hide.is_some()
             || self.speech.win.as_ref().is_some_and(|c| c.visible)
             || self.voice.phase != voice::Phase::Idle
+            || self.vc.busy()
             || self.voice.blocked
             || self.region.is_some()
             || self.agent.finish_pending()
@@ -2651,6 +2658,7 @@ impl App {
     fn tick(&mut self, target: &EventLoopWindowTarget<Ev>) {
         let now = Instant::now();
         self.speech_tick(now);
+        self.vc_tick(now);
         self.voice_tick(target, now);
         self.region_tick(now);
         self.agent_tick(now);
@@ -2968,6 +2976,7 @@ fn main() {
         bound: HashMap::new(),
         chat: None,
         speech: Default::default(),
+        vc: Default::default(),
         voice: Default::default(),
         settings_generation: 0,
         model_revision: 0,
@@ -3227,6 +3236,9 @@ fn main() {
                     json!({"id":id,"text":text,"attachmentsOmitted":omitted,"approvedNote":approved_note}),
                 );
             }
+            Ev::VoiceTranscript(turn, result) => app.vc_transcript(target, turn, result),
+            Ev::VoicePlayback(job, event) => app.vc_playback(target, job, event),
+            Ev::Chat(ch, payload) if ch.starts_with("vc-") => app.vc_answer(target, ch, &payload),
             Ev::Chat(ch, payload) if ch.starts_with("companion-") => {
                 app.companion_chat_event(ch, &payload);
             }
@@ -3284,6 +3296,7 @@ fn main() {
                     app.speak(target, &text, playback, true);
                 }
             }
+            Ev::SpeakTest(_) if app.vc.busy() => {},
             Ev::SpeakTest(playback) => {
                 if app.is_speaking() {
                     app.stop_speaking();
@@ -3349,7 +3362,11 @@ fn main() {
             }
             Ev::Ipc(Win::Recorder, body) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
-                    app.recorder_ipc(target, &v);
+                    if v["a"][0].is_string() {
+                        app.vc_recorder(target, &v);
+                    } else {
+                        app.recorder_ipc(target, &v);
+                    }
                 }
             }
             Ev::Ipc(Win::Region(i), body) => {

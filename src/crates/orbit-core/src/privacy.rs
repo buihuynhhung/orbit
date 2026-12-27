@@ -136,6 +136,7 @@ pub enum Flow {
     FollowUp(Source),
     Chat,
     Companion,
+    VoiceCompanion,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -287,6 +288,21 @@ impl Prepared {
         companion: bool,
     ) -> Self {
         Self::chat_with_route(cfg, None, messages, context, companion)
+    }
+
+    /// Spoken turns cannot include screen context, attachments or typing instructions.
+    pub fn voice_chat(cfg: &Settings, mut messages: Vec<ChatMessage>) -> Self {
+        for message in &mut messages {
+            message.attachments = None;
+        }
+        let mut request = build_chat_request(&messages);
+        request.system.push_str("\n\nYour reply will be spoken aloud. Answer conversationally in the user's language. You cannot see the screen, open links, type or run commands.");
+        Self::new(
+            Route::resolve(cfg, None),
+            Flow::VoiceCompanion,
+            request,
+            None,
+        )
     }
 
     pub fn chat_with_route(
@@ -452,7 +468,7 @@ impl Prepared {
                     Some(Self::action(route, &base, source, context))
                 }
             }
-            Flow::Chat | Flow::Companion => {
+            Flow::Chat | Flow::Companion | Flow::VoiceCompanion => {
                 let companion = self.flow == Flow::Companion;
                 let mut turns = self.request.messages.clone()?;
                 let window_ok = window_program.is_some_and(|app| !cfg.excludes(app));
@@ -486,6 +502,9 @@ impl Prepared {
                     .map(|(_, m)| m)
                     .collect();
                 kept.push(last);
+                if self.flow == Flow::VoiceCompanion {
+                    return Some(Self::voice_chat(cfg, kept));
+                }
                 let mut next = Self::chat_with_route(
                     cfg,
                     self.explicit_route.clone(),

@@ -202,7 +202,26 @@ impl RecorderWin {
         }
     }
 
-    fn emit(&mut self, channel: &str, payload: &Value) {
+    pub(crate) fn cancel_companion(&mut self, id: &str) {
+        if self.loaded {
+            self.emit("voice-rec-stop", &json!({"id": id, "send": false}));
+        } else {
+            // A cancelled capture must never be opened by a later page load.
+            self.pending.clear();
+        }
+    }
+
+    pub(crate) fn reset_after_companion(&mut self) {
+        // As in voice_finish, WebKit needs a fresh hidden page for each capture.
+        // A page still loading has not recorded anything and may be reused.
+        #[cfg(target_os = "linux")]
+        if self.loaded {
+            self.loaded = false;
+            let _ = self.view.reload();
+        }
+    }
+
+    pub(crate) fn emit(&mut self, channel: &str, payload: &Value) {
         let js = format!(
             "window.__emit({},{})",
             Value::String(channel.into()),
@@ -227,10 +246,10 @@ fn mic_text(reason: &str) -> &'static str {
 impl App {
     /// True from the key going down until the transcript is back; the other shortcuts stay out of the way meanwhile.
     pub(crate) fn voice_busy(&self) -> bool {
-        self.voice.phase != Phase::Idle
+        self.voice.phase != Phase::Idle || self.vc.busy()
     }
 
-    fn ensure_recorder(&mut self, target: &EventLoopWindowTarget<Ev>) {
+    pub(crate) fn ensure_recorder(&mut self, target: &EventLoopWindowTarget<Ev>) {
         if self.voice.rec.is_none() {
             self.voice.rec = RecorderWin::new(target, self.proxy.clone(), &mut self.web);
         }
@@ -239,6 +258,9 @@ impl App {
     /// Voice commands were turned on (the recorder page loads now, so the first press is quick) or off (it is torn down).
     pub(crate) fn set_voice_enabled(&mut self, target: &EventLoopWindowTarget<Ev>, on: bool) {
         self.voice.on = on;
+        if self.vc.busy() {
+            return;
+        }
         if on {
             self.ensure_recorder(target);
         } else {
@@ -378,7 +400,7 @@ impl App {
         {
             self.voice_cancel(); // a recording that never ended: start over
         }
-        if self.voice.phase != Phase::Idle || self.voice.blocked {
+        if self.voice_busy() || self.voice.blocked {
             return;
         }
         let Some(spec) = held_spec(accelerator) else {
@@ -402,7 +424,7 @@ impl App {
 
     /// The chat window's microphone button. False when another recording is in progress. Never records without this call.
     pub(crate) fn start_dictation(&mut self, target: &EventLoopWindowTarget<Ev>, id: u64) -> bool {
-        if self.voice.phase != Phase::Idle {
+        if self.voice_busy() {
             return false;
         }
         self.voice.phase = Phase::Starting;
