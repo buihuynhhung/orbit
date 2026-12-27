@@ -1,5 +1,13 @@
 # Orbit Companion project status
 
+## OV-02 speech routing and OV-03 model management (unreleased)
+
+PR #39 merged at `180c12c`. The [Windows](https://github.com/buihuynhhung/orbit/actions/runs/51942081904) and [Linux](https://github.com/buihuynhhung/orbit/actions/runs/51942081887) push checks passed for that baseline. [OV-01](OV-01.md) selected `whisper.cpp` with `ggml-small-q5_1.bin` (`181.3 MiB`, MIT); the compiled catalog remains empty until OV-04.
+
+OV-02 separates microphone recognition, request processing and playback. Fresh and upgraded installations keep Gemini recognition. The local preference survives restart but blocks capture. OV-03 adds [model management](ARCHITECTURE.md#speech-model-management-ov-03) behind an empty catalog. No model was downloaded. Local inference and native STT dependencies remain deferred. See [routing](ARCHITECTURE.md#speech-routing-ov-02-development-branch) and [dependencies](ROADMAP.md#dependencies-and-release-gates).
+
+Windows x64 local checks passed formatting, locked Clippy (existing Linux manifest warning), 459 Rust tests, 88 JavaScript tests and 14 Python release tests. Regression tests cover speech destination changes during manual input and selection capture, switching back after a change, revoking queued answer playback, stale scans after publication, status polling without full Settings reads and late replies after cancellation. Locked release builds of the Windows app and installer passed with the unchanged 1.4.1 version. Two desktop probes were filtered and one interactive Rust test was ignored. Native microphone use, live provider calls, visual and accessibility checks on Windows and Linux and Linux builds remain untested for this patch.
+
 ## 1.4.1 Chat privacy and history patch (released 2026-12-26)
 
 [PR #37](https://github.com/buihuynhhung/orbit/pull/37) merged into `main` at `10029c9`. The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/51932198201) built that revision and published [v1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) at `d120708` on 2026-12-26 at 10:14:21 UTC. The tag, local `main` and `origin/main` matched at the post-release check. Both application and installer manifests and their lockfile entries report `1.4.1`.

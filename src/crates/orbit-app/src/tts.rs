@@ -49,7 +49,7 @@ impl App {
                     let _ = o.view.evaluate_script(js);
                 }
             }
-            Win::Settings => {
+            Win::Settings(generation) if generation == self.settings_generation => {
                 if let Some(s) = self.settings.as_ref() {
                     s.eval(js);
                 }

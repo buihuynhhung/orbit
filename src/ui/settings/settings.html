@@ -249,7 +249,11 @@
   #profilelist .name { text-align: start; }
   #p-privacy .row { flex-wrap: wrap; gap: 8px; }
   #p-privacy .name { overflow-wrap: anywhere; }
-  #requestpreview { max-width: 100%; }
+  #requestpreview, #stt { max-width: 100%; }
+  #sttrow { flex-wrap: wrap; }
+  #speechmodels .row, #speechmodels .ctl { flex-wrap: wrap; }
+  #speechmodels .name { flex-basis: 210px; overflow-wrap: anywhere; }
+  #speechmodels bdi { margin-inline-start: 0.4em; }
   #desterror { color: var(--danger); }
   #destinations button { flex-shrink: 0; }
   #exclusionfields { margin: 0; padding: 0; border: none; min-width: 0; }
@@ -440,6 +444,23 @@
       <h1>Voice</h1>
       <p class="lede">Read any selection aloud with a natural neural voice (Gemini or OpenAI), or a Windows voice.</p>
       <div class="group">
+        <div class="row" id="sttrow">
+          <label class="name" for="stt">Speech recognition</label>
+          <select id="stt" disabled>
+            <option value="invalid" disabled hidden>Unavailable</option>
+            <option value="gemini">Google Gemini</option>
+            <option value="local">Local (unavailable)</option>
+          </select>
+        </div>
+        <div class="row" aria-live="polite">
+          <span class="name">
+            <small id="voicenote" hidden>Google Gemini receives audio for dictation and voice commands. Orbit does not save the audio. Your chosen AI provider handles requests separately.</small>
+            <small id="sttstatus" hidden></small>
+            <small id="sttnote" hidden></small>
+          </span>
+        </div>
+        <div id="speechmodels" hidden aria-live="polite"></div>
+        <span hidden id="removemodelquestion">Remove the selected model? Local speech recognition will remain unavailable until you select a replacement.</span>
         <div class="row">
           <label class="name" for="voicecmd">Voice commands<small>Hold a shortcut and speak a request. Off by default</small></label>
           <div class="ctl"><input id="voicecmd" class="switch" type="checkbox" role="switch" /></div>
@@ -469,7 +490,7 @@
           <div class="ctl"><button id="translateShortcut" class="keys" type="button" aria-labelledby="l-translate"></button><button id="translate-reset" class="link" type="button">Reset</button></div>
         </div>
         <div class="row">
-          <label class="name" for="tts">Engine</label>
+          <label class="name" for="tts">Playback engine</label>
           <div class="ctl"><select id="tts"><option value="gemini">Google Gemini voices</option><option value="openai">OpenAI neural voices</option><option value="system">Windows voices (offline)</option></select></div>
         </div>
         <div class="row">
@@ -485,7 +506,6 @@
           <div class="ctl"><button id="speaktest" class="pill" type="button">Test voice</button></div>
         </div>
       </div>
-      <p class="note" id="voicenote">Voice commands use your Gemini key (add it under Provider). The microphone opens only while you hold the shortcut. That audio is sent to Google Gemini to be turned into text, and Orbit never saves it. The request is then answered by your chosen provider.</p>
       <p class="note" id="ttsnote">Privacy: with OpenAI voices, the text you read aloud is sent to OpenAI using your OpenAI key (add it under Provider). Windows voices keep everything on this PC.</p>
       <p class="note">With Windows voices, text in another script, such as Russian, Arabic or Chinese, switches to a matching voice when one is installed. Press the shortcut again or Esc to stop.</p>
     </section>
@@ -1462,6 +1482,173 @@
       if (!$("p-privacy").hidden && document.activeElement === document.body) select.focus();
     }
   };
+  // Only an explicit recognition change may update this route. The general
+  // autosave must never restore a rejected value or repair an invalid choice.
+  function recognitionEditor(d) {
+    const select = $("stt");
+    const provider = d.settings.sttProvider === undefined ? "gemini" : d.settings.sttProvider;
+    let saved = ["gemini", "local"].includes(provider) ? provider : "invalid";
+    const states = {
+      missing: "Model not installed", installing: "Installing model", ready: "Model ready",
+      damaged: "Damaged model", incompatible: "Incompatible model"
+    };
+    const catalog = $("speechmodels");
+    let models = d.speechModels || [], pending = null, poll;
+    const installing = () => models.some(m => m.status === "installing");
+    // A reopened Settings page did not issue the download and cannot receive
+    // its reply. Refresh only that page's local snapshot while the job runs.
+    function watchInstallation() {
+      clearTimeout(poll);
+      poll = null;
+      if (saved !== "local" || pending || !installing()) return;
+      const id = poll = setTimeout(async () => {
+        const current = () => poll === id && select.onchange === changeProvider;
+        if (!current()) return;
+        const snapshot = await window.orbit.speechModelStatus();
+        if (!current()) return;
+        if (snapshot.busy) return watchInstallation();
+        models = models.map(m => ({ ...m, status: snapshot.statuses?.[m.id] ?? m.status }));
+        if (installing()) watchInstallation();
+        else render();
+      }, 5000);
+    }
+    const failed = new Set();
+    const key = model => JSON.stringify([model.id, model.version]);
+    function add(parent, tag, text, cls) {
+      const node = document.createElement(tag);
+      if (text) node.textContent = text;
+      if (cls) node.className = cls;
+      parent.append(node);
+      return node;
+    }
+    function renderModels() {
+      const focused = catalog.contains(document.activeElement) && document.activeElement.dataset.model;
+      catalog.replaceChildren();
+      catalog.hidden = saved !== "local";
+      if (catalog.hidden) return;
+      if (!models.length) {
+        add(add(catalog, "div", "", "row"), "span", "No speech models have been approved yet.", "name");
+        return;
+      }
+      for (const model of models) {
+        const row = add(catalog, "div", "", "row");
+        const name = add(row, "div", "", "name");
+        add(name, "bdi", model.id + " " + model.version).setAttribute("data-notr", "");
+        if (model.selected) add(name, "small", "Selected");
+        const status = pending?.download === model ? "installing" : model.status;
+        add(name, "small", states[status] || "Unavailable");
+        const size = bytes => Math.ceil(bytes / 1e6) + " MB";
+        for (const [label, value] of [["Source", model.source], ["Download size", size(model.bytes)],
+          ["Disk space required", size(model.diskBytes)], ["Languages", model.languages],
+          ["License", model.license]]) {
+          const line = add(name, "small");
+          add(line, "span", label);
+          add(line, "bdi", value).setAttribute("data-notr", "");
+        }
+        const controls = add(row, "div", "", "ctl");
+        function button(label, action) {
+          const btn = add(controls, "button", label, "pill");
+          btn.type = "button";
+          btn.dataset.model = key(model);
+          btn.disabled = pending ? !(action === "cancel" && pending.download === model && !pending.cancelling)
+            : installing() && action !== "cancel";
+          btn.onclick = () => operate(action, model);
+          if (focused === btn.dataset.model && !btn.disabled && document.activeElement === document.body) btn.focus();
+        }
+        if (status === "installing") button("Cancel", "cancel");
+        const downloadable = status === "missing" || status === "incompatible";
+        if (status === "damaged" || (downloadable && failed.has(key(model)))) button("Retry", "retry");
+        else if (downloadable) button("Download", "download");
+        if (status === "ready" && !model.selected) button("Select", "select");
+        if (["ready", "damaged", "incompatible"].includes(status)) button("Remove", "remove");
+      }
+    }
+    async function operate(action, model) {
+      if (pending) {
+        if (action !== "cancel" || pending.download !== model || pending.cancelling) return;
+        // Cancellation acknowledges the request. Only the worker's final reply
+        // can tell us whether the files were installed or rolled back.
+        const worker = pending;
+        worker.cancelling = true;
+        render();
+        try {
+          if (!(await window.orbit.speechModel(action, model.id, model.version)).ok) throw new Error();
+        } catch {
+          if (worker !== pending) return;
+          worker.cancelling = false;
+          say("Could not update the speech model. Try again.", false);
+          render();
+        }
+        return;
+      }
+      if (action === "remove" && model.selected) {
+        if (models.some(m => !m.selected && m.status === "ready")) {
+          say("Select another model before removing this one.", false);
+          return;
+        }
+        if (!confirm($("removemodelquestion").textContent)) return;
+        action = "remove-selected";
+      }
+      const downloading = action === "download" || action === "retry";
+      pending = { download: downloading ? model : null };
+      render();
+      try {
+        const result = await window.orbit.speechModel(action, model.id, model.version);
+        if (Array.isArray(result.speechModels)) models = result.speechModels;
+        if (downloading && result.cancelled === true) {
+          failed.add(key(model));
+          say("Cancelled.", true);
+          return;
+        }
+        if (!result.ok) throw new Error();
+        failed.delete(key(model));
+        say(action === "cancel" ? "Cancelled." : "Saved", true);
+      } catch {
+        if (downloading) failed.add(key(model));
+        say("Could not update the speech model. Try again.", false);
+      } finally {
+        pending = null;
+        if (select.onchange === changeProvider) render();
+      }
+    }
+    function render() {
+      select.value = saved;
+      select.setAttribute("aria-describedby", saved === "gemini" ? "voicenote"
+        : saved === "local" ? "sttstatus sttnote" : "sttnote");
+      $("voicenote").hidden = saved !== "gemini";
+      $("sttstatus").hidden = saved !== "local";
+      const selected = models.find(m => m.selected);
+      const readiness = selected && pending?.download === selected ? "installing" : selected?.status ?? d.sttReadiness;
+      $("sttstatus").textContent = states[readiness] || "Unavailable";
+      $("sttnote").hidden = saved === "gemini";
+      $("sttnote").textContent = saved === "invalid"
+        ? "Choose a valid speech recognition provider and model."
+        : "Local speech recognition is unavailable. Select Gemini in Settings to use the microphone.";
+      select.disabled = !!pending || (saved === "local" && installing());
+      renderModels();
+      watchInstallation();
+    }
+    async function changeProvider() {
+      const value = select.value;
+      select.disabled = true;
+      catalog.hidden = true;
+      try {
+        const result = await window.orbit.saveSettings({
+          sttProvider: value, sttModelId: models.find(m => m.selected)?.id ?? d.defaults.sttModelId
+        });
+        if (!result.ok) throw new Error();
+        saved = value;
+        say("Saved", true);
+      } catch {
+        say("Could not save. Try again.", false);
+      } finally {
+        render();
+        if (!$("p-voice").hidden && document.activeElement === document.body) select.focus();
+      }
+    }
+    select.onchange = changeProvider;
+    render();
+  }
   async function load() {
     const d = await window.orbit.getSettings();
     providers = d.providers;
@@ -1525,6 +1712,7 @@
     syncProfiles = profileEditor(d);
     exclusionEditor(d.settings);
     savedVoice = d.settings.voice;
+    recognitionEditor(d);
     $("tts").value = d.settings.ttsProvider;
     fillVoices();
     $("rate").value = d.settings.rate;

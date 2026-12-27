@@ -1,4 +1,5 @@
 //! The action pipeline: pick -> capture -> provider -> card. Ported from `main.ts` (pick handler, followUp, showFailure).
+use crate::speech::{PendingAnswer, PendingSelection};
 use crate::store::Store;
 use crate::sys::capture::Capture;
 use crate::Ev;
@@ -16,7 +17,7 @@ use orbit_providers::ollama::{self, Ollama};
 use orbit_providers::openai::OpenAi;
 use orbit_providers::{complete, CancellationToken, ErrorKind, Provider, ProviderError};
 use serde_json::{json, Value};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tao::event_loop::EventLoopProxy;
 use tokio::sync::watch;
@@ -821,7 +822,7 @@ pub async fn run_pick(
     let source = if text.is_empty() {
         // Nothing was selected: a small paste box takes the text instead.
         let (tx, rx) = tokio::sync::oneshot::channel();
-        shared.send(Ev::AskText(tx));
+        shared.send(Ev::AskText(tx, None));
         text = rx.await.unwrap_or_default();
         if text.is_empty() {
             return;
@@ -1486,8 +1487,178 @@ fn chat_failure(shared: &Shared, id: u64, e: &ProviderError, to: ChatTo) {
     shared.send(Ev::Chat(to.channel("error"), v));
 }
 
+fn speech_provider_for(
+    store: &Store,
+    cfg: &Settings,
+    pid: ProviderId,
+    model: &str,
+    key: impl FnOnce(&str) -> Option<String>,
+) -> Result<Box<dyn Provider>, ProviderError> {
+    let provider = provider_for(cfg, pid, model, key)?;
+    // The custom key is loaded after capture. Do not pair a newly edited
+    // credential with the previous endpoint, even on the same host.
+    if pid == ProviderId::Custom && cfg.custom_url != store.load_settings().custom_url {
+        return Err(ProviderError::new(ErrorKind::Cancelled, "Cancelled."));
+    }
+    Ok(provider)
+}
+
+fn manual_speech_text(text: String, pending: &PendingSelection, store: &Store) -> String {
+    if !text.is_empty() && pending.valid(store) {
+        text
+    } else {
+        String::new()
+    }
+}
+
+#[test]
+fn ov02_manual_speech_rejects_text_after_destination_change() {
+    use orbit_core::settings::TtsProvider;
+    let initial = Settings::default();
+    let offline = Settings {
+        tts_provider: TtsProvider::System,
+        ..initial.clone()
+    };
+    let tmp = crate::store::recoverable::Temp::new();
+    let submit = |current: &Settings, translate| {
+        tmp.0.save_settings(current).unwrap();
+        let pending = crate::speech::SpeechState::default()
+            .watch_selection(orbit_core::settings::SpeechRoute::read(&initial, translate));
+        manual_speech_text("synthetic".into(), &pending, &tmp.0)
+    };
+    assert_eq!(submit(&initial, false), "synthetic");
+    assert!(submit(&offline, false).is_empty());
+    let local = Settings {
+        provider: ProviderId::Ollama,
+        ..initial.clone()
+    };
+    assert_eq!(submit(&local, false), "synthetic");
+    assert!(submit(&local, true).is_empty());
+    std::fs::write(tmp.0.dir.join("settings.json"), b"{").unwrap();
+    let pending = crate::speech::SpeechState::default()
+        .watch_selection(orbit_core::settings::SpeechRoute::read(&initial, false));
+    assert!(manual_speech_text("synthetic".into(), &pending, &tmp.0).is_empty());
+}
+
+// None cancels the entire request. Only a genuine empty selection may open a paste box.
+fn capture_for_speech(
+    store: &Store,
+    pending: &PendingSelection,
+    capture: impl FnOnce() -> String,
+) -> Option<String> {
+    if !pending.valid(store) {
+        return None;
+    }
+    let text = capture();
+    pending.valid(store).then_some(text)
+}
+
+async fn speech_selection(shared: Arc<Shared>, pending: Arc<PendingSelection>) -> Option<String> {
+    tokio::task::spawn_blocking(move || {
+        capture_for_speech(&shared.store, &pending, || {
+            shared.capture.capture_selection()
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[test]
+fn speech_selection_does_not_resume_after_switching_back() {
+    use orbit_core::settings::{SpeechRoute, TtsProvider};
+    let tmp = crate::store::recoverable::Temp::new();
+    let mut speech = crate::speech::SpeechState::default();
+    let initial = Settings::default();
+    let voice = speech.watch_selection(SpeechRoute::voice(&initial));
+    let read = speech.watch_selection(SpeechRoute::read(&initial, false));
+    let translate = speech.watch_selection(SpeechRoute::read(&initial, true));
+    let mut next = initial.clone();
+    next.rate = 1.25;
+    speech.settings_saved(&next);
+    assert_eq!(
+        capture_for_speech(&tmp.0, &read, String::new),
+        Some(String::new())
+    );
+    assert!(!voice.cancelled() && !translate.cancelled());
+    next.provider = ProviderId::Ollama;
+    speech.settings_saved(&next);
+    speech.settings_saved(&initial);
+    for pending in [voice, translate] {
+        assert!(capture_for_speech(&tmp.0, &pending, || panic!("stale capture")).is_none());
+    }
+    assert!(capture_for_speech(&tmp.0, &read, || {
+        next.tts_provider = TtsProvider::System;
+        speech.settings_saved(&next);
+        speech.settings_saved(&initial);
+        "synthetic".into()
+    })
+    .is_none());
+    let retry = speech.watch_selection(SpeechRoute::read(&initial, false));
+    assert_eq!(
+        capture_for_speech(&tmp.0, &retry, || "synthetic".into()).as_deref(),
+        Some("synthetic")
+    );
+}
+
+#[test]
+fn voice_selection_rejects_provider_change_before_and_during_capture() {
+    let tmp = crate::store::recoverable::Temp::new();
+    let initial = Settings {
+        provider: ProviderId::Openai,
+        ..Settings::default()
+    };
+    let local = Settings {
+        provider: ProviderId::Ollama,
+        ..initial.clone()
+    };
+    tmp.0.save_settings(&local).unwrap();
+    let mut reads = 0;
+    let pending = crate::speech::SpeechState::default()
+        .watch_selection(orbit_core::settings::SpeechRoute::voice(&initial));
+    let result = capture_for_speech(&tmp.0, &pending, || {
+        reads += 1;
+        "synthetic".into()
+    });
+    assert_eq!(reads, 0);
+    assert!(result.is_none());
+    tmp.0.save_settings(&initial).unwrap();
+    assert!(capture_for_speech(&tmp.0, &pending, || {
+        tmp.0.save_settings(&local).unwrap();
+        "synthetic".into()
+    })
+    .is_none());
+}
+
+#[test]
+fn shortcut_selection_rejects_provider_change_during_capture() {
+    let tmp = crate::store::recoverable::Temp::new();
+    let initial = Settings::default();
+    for translate in [false, true] {
+        tmp.0.save_settings(&initial).unwrap();
+        let mut next = initial.clone();
+        if translate {
+            next.provider = ProviderId::Ollama;
+        } else {
+            next.tts_provider = orbit_core::settings::TtsProvider::System;
+        }
+        let pending = crate::speech::SpeechState::default()
+            .watch_selection(orbit_core::settings::SpeechRoute::read(&initial, translate));
+        let result = capture_for_speech(&tmp.0, &pending, || {
+            tmp.0.save_settings(&next).unwrap();
+            "synthetic".into()
+        });
+        assert!(result.is_none(), "translate={translate}");
+    }
+}
+
 /// Reads the selection for a read-aloud shortcut (a paste box if there is none), then hands the text to the main thread.
-pub async fn run_speak_capture(shared: std::sync::Arc<Shared>, translate: bool) {
+pub async fn run_speak_capture(
+    shared: Arc<Shared>,
+    translate: bool,
+    cfg: Settings,
+    pending: Arc<PendingSelection>,
+) {
     let t = Instant::now();
     // Ctrl, Alt, Shift and Win must be up before the selection is read; most people let go well before the limit.
     while t.elapsed() < Duration::from_millis(150)
@@ -1497,10 +1668,9 @@ pub async fn run_speak_capture(shared: std::sync::Arc<Shared>, translate: bool) 
     {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    let s2 = shared.clone();
-    let mut text = tokio::task::spawn_blocking(move || s2.capture.capture_selection())
-        .await
-        .unwrap_or_default();
+    let Some(mut text) = speech_selection(shared.clone(), pending.clone()).await else {
+        return shared.send(Ev::CaptureDone);
+    };
     let source = if text.is_empty() {
         "manual"
     } else {
@@ -1509,8 +1679,8 @@ pub async fn run_speak_capture(shared: std::sync::Arc<Shared>, translate: bool) 
     println!("speech selection_ms={}", t.elapsed().as_millis());
     if text.is_empty() {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        shared.send(Ev::AskText(tx));
-        text = rx.await.unwrap_or_default();
+        shared.send(Ev::AskText(tx, Some(pending.clone())));
+        text = manual_speech_text(rx.await.unwrap_or_default(), &pending, &shared.store);
     }
     if !text.is_empty() {
         println!(
@@ -1522,7 +1692,7 @@ pub async fn run_speak_capture(shared: std::sync::Arc<Shared>, translate: bool) 
             },
             text.chars().count()
         ); // never the text
-        shared.send(Ev::SpeakText(text, translate));
+        shared.send(Ev::SpeakText(text, translate, Box::new(cfg)));
     }
     shared.send(Ev::CaptureDone);
 }
@@ -1535,10 +1705,12 @@ pub async fn translate_for_speech(
     ctl: CancellationToken,
     text: String,
     live: Option<watch::Sender<(String, bool)>>,
+    cfg: Settings,
 ) {
-    let cfg = shared.store.load_settings();
     let (pid, model) = action_route(&cfg, "translate");
-    let result = match build_provider(&shared.store, &cfg, pid, &model) {
+    let result = match speech_provider_for(&shared.store, &cfg, pid, &model, |name| {
+        shared.store.key(name)
+    }) {
         Err(e) => Err(e.message),
         Ok(provider) => match build_request(
             "translate",
@@ -1574,19 +1746,28 @@ pub async fn translate_for_speech(
         (Some(tx), Ok(text)) => {
             tx.send_replace((text, true));
         }
-        (_, result) => shared.send(Ev::SpeechText(job, result)),
+        (_, result) => shared.send(Ev::SpeechText(
+            job,
+            result,
+            crate::speech::Playback::from(&cfg),
+        )),
     }
 }
 
 /// A spoken request. The transcript is the instruction; when it talks about "this" or the selection, the selected text is read
 /// now (the keys are up) and goes along as the data to work on. Otherwise nothing is read. Nothing of either is logged.
-pub async fn run_voice(shared: std::sync::Arc<Shared>, instruction: String) {
+pub async fn run_voice(
+    shared: Arc<Shared>,
+    instruction: String,
+    cfg: Settings,
+    pending: Option<Arc<PendingSelection>>,
+    answer: Option<PendingAnswer>,
+) {
     let mut selection = String::new();
-    if orbit_core::voice::refers_to_selection(&instruction) {
-        let s2 = shared.clone();
-        let t = tokio::task::spawn_blocking(move || s2.capture.capture_selection())
-            .await
-            .unwrap_or_default();
+    if let Some(guard) = pending {
+        let Some(t) = speech_selection(shared.clone(), guard).await else {
+            return;
+        };
         selection = t
             .chars()
             .take(orbit_core::voice::MAX_SELECTION_CHARS)
@@ -1597,12 +1778,14 @@ pub async fn run_voice(shared: std::sync::Arc<Shared>, instruction: String) {
         instruction.chars().count(),
         selection.chars().count()
     ); // never the text
-    let cfg = shared.store.load_settings();
     let label = label_of(cfg.provider);
-    let provider = match build_provider(&shared.store, &cfg, cfg.provider, &cfg.model) {
-        Ok(p) => p,
-        Err(e) => return show_failure(&shared, &e, "voice", &label),
-    };
+    let provider =
+        match speech_provider_for(&shared.store, &cfg, cfg.provider, &cfg.model, |name| {
+            shared.store.key(name)
+        }) {
+            Ok(p) => p,
+            Err(e) => return show_failure(&shared, &e, "voice", &label),
+        };
     let to = destination(cfg.provider, &cfg.custom_url);
     if !destination_ok(&shared, "voice", &label, &to).await {
         return;
@@ -1658,13 +1841,16 @@ pub async fn run_voice(shared: std::sync::Arc<Shared>, instruction: String) {
                 },
                 None,
             ));
-            if cfg.voice_read_answer {
-                shared.send(Ev::SpeakAnswer(orbit_core::speech_text::first_speakable(
-                    &result,
-                    orbit_core::speech_text::VOICE_ANSWER_MAX,
-                ))); // after the card, so Esc stops the voice first
+            if let Some(answer) = answer {
+                shared.send(Ev::SpeakAnswer(
+                    orbit_core::speech_text::first_speakable(
+                        &result,
+                        orbit_core::speech_text::VOICE_ANSWER_MAX,
+                    ),
+                    answer,
+                )); // after the card, so Esc stops the voice first
             }
-            if cfg.history {
+            if cfg.history && shared.store.load_settings().history {
                 shared.store.history_add(HistoryEntry {
                     at: now_ms(),
                     action: "voice".into(),
@@ -2524,6 +2710,25 @@ mod privacy8 {
             ..Settings::default()
         }
     }
+    #[test]
+    fn speech_rejects_a_custom_key_after_an_endpoint_edit() {
+        let tmp = crate::store::recoverable::Temp::new();
+        let original = custom(9011);
+        tmp.0.save_settings(&original).unwrap();
+        let changed = Settings {
+            custom_url: "http://127.0.0.1:9011/new".into(),
+            ..original.clone()
+        };
+        let provider = speech_provider_for(&tmp.0, &original, ProviderId::Custom, "sample", |_| {
+            tmp.0.save_settings(&changed).unwrap();
+            Some("synthetic".into())
+        });
+        assert!(provider.is_err());
+        assert!(
+            speech_provider_for(&tmp.0, &changed, ProviderId::Custom, "sample", |_| None).is_ok()
+        );
+    }
+
     #[test]
     fn two_custom_destinations_are_distinguishable() {
         let a = chat_info(&custom(9011));

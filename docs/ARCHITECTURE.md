@@ -119,6 +119,36 @@ Send echoes the displayed information. [Native IPC](../src/crates/orbit-app/src/
 | Audio | [voice.rs](../src/crates/orbit-app/src/voice.rs) handles held keys and click-driven chat dictation. [hide_chat](../src/crates/orbit-app/src/chat_win.rs) cancels dictation before hiding the window. The page and recorder use separate attempt IDs to ignore late events. [stt.rs](../src/crates/orbit-providers/src/stt.rs) sends WAV to Gemini. [speech.rs](../src/crates/orbit-app/src/speech.rs) coordinates system speech, Gemini or OpenAI. Linux system speech uses [tts.rs](../src/crates/orbit-app/src/tts.rs). |
 | Do it and computer control | [agent_run.rs](../src/crates/orbit-app/src/agent_run.rs) handles a recognized single-app request locally, even with control off. Longer tasks require control enabled. The agent starts with text, can request controls or screenshots, asks for plan approval and checks steps, cancellation and repetition. [agent.rs](../src/crates/orbit-core/src/agent.rs) defines limits including 25 actions, six steps per batch and 500 typed characters. |
 
+## Speech routing (OV-02, development branch)
+
+The microphone shortcut and Chat dictation share a native preflight in [voice.rs](../src/crates/orbit-app/src/voice.rs). [Recognition policy](../src/crates/orbit-core/src/recognition.rs) resolves only the recognition preference. A single-use [Recognizer](../src/crates/orbit-app/src/recognizer.rs) owns one attempt and receives validated WAV bytes and its cancellation token. The engine returns text or an error through the existing attempt-ID guard. Dispatch never retries on another engine.
+
+| Stage | Authority at operation start | If settings change |
+| --- | --- | --- |
+| Recognition | `sttProvider` and a stable `sttModelId`. Only the Gemini adapter can resolve a key. | A successful route change cancels active capture or transcription. Recheck before handing off audio. A cancelled request cannot recall bytes already sent. |
+| Text | Chat dictation returns editable text. Voice questions snapshot the AI provider and model. Translation also honors action overrides. | A change of destination before or during selection capture cancels the request. Custom URL drift during credential lookup also aborts the old request. Check computer-control permission again before starting the existing Gemini agent. |
+| Playback | `ttsProvider`, `voice` and `rate` form a separate playback snapshot carried through asynchronous events. | Changing the playback provider or effective translation destination cancels pending selection capture and manual input for the shortcut. Already captured text keeps its original route. Disabling automatic read-aloud suppresses pending answers. |
+
+Voice commands that refer to a selection and both read-aloud shortcuts check the effective destinations before and after reading the foreground selection. A successful Settings save invalidates affected pending captures even if the user switches back. A cancelled capture discards its text and skips the paste box.
+
+Automatic answer playback requires permission at the start of the voice command. Turning it off or changing the playback provider revokes permission for pending answers, including those already queued on the UI thread. Turning it back on applies to new commands only. The UI checks the original permission and current provider before starting playback. A silent answer can still appear on the result card.
+
+Only Gemini STT is implemented. The native readiness source reports a missing local model. File readiness is reported separately in the catalog. Even a simulated ready state cannot instantiate a local adapter today. The settings bridge passes an opaque ID and native status, never model paths or keys. Legacy settings without either STT field retain Gemini. Invalid recognition data blocks recording until explicitly corrected. If the rest of the settings file is valid, unrelated saves preserve both STT fields exactly as stored, including absent fields. Users can still turn off history and preview a playback voice.
+
+A future fully local command needs a local recognizer, a local command handler or local language model, and local playback if enabled. The existing computer-control agent still uses Gemini. Selecting local recognition alone makes no claim about downstream privacy.
+
+## Speech model management (OV-03)
+
+[Settings IPC](../src/crates/orbit-app/src/settings_ipc.rs) accepts an action, model ID and version. The [compiled catalog](../src/crates/orbit-app/src/model_catalog.rs) owns file names, HTTPS URLs and digests. It is empty until approval. Only Download and Retry can start a request. A separate client rejects redirects and enforces each byte count while streaming. The UI shows the origin and the additional payload space needed to stage the complete bundle. Existing files and filesystem overhead consume separate space.
+
+[Storage](../src/crates/orbit-app/src/model_store.rs) uses `speech-models/<id>` beneath the installed or portable data directory. A lock serializes mutations. A worker syncs the inactive slot, checks lengths and SHA-256 digests, then replaces the active marker by same-directory rename. Interrupted staging stays inactive and retry reclaims the slot. Scans verify the published files again. Links and Windows junctions are rejected. This assumes other processes cannot maliciously swap directory entries during an operation.
+
+The UI thread checks current preferences and voice activity before removal. A blocking worker removes files and scans the store again. Settings reads during removal wait for that scan. Removing the selected bundle without a replacement requires confirmation and leaves the Local preference unchanged. If cleanup leaves a slot or pending marker without an active marker, the scan reports Damaged so the user can retry Remove.
+
+Native Settings IPC and asynchronous replies carry the window generation. Reopening Settings can reuse a request ID without consuming an old reply. Each completed download or removal advances the store revision, including failed or cancelled attempts. Settings repeats a stale read and rejects an action based on a stale scan. The download worker distinguishes cancellation from installation failure, including when Cancel arrives late. Before OV-04 loads files it must verify them and hold a usage lock through inference.
+
+When Settings reopens during installation, it polls `settings-speech-model-status` every five seconds. The channel takes no arguments. During a download or removal it reports only that the store is busy. Once idle, a worker verifies the files and returns readiness by model ID. Polling never reads credentials, history or the settings file. Selecting a model refreshes the list from the action reply.
+
 ## Native services and storage
 
 | Concern | Windows | Linux |

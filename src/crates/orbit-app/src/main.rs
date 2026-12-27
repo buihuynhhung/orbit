@@ -8,10 +8,13 @@ mod companion_win;
 mod keymap;
 #[cfg(test)]
 mod menu_tests;
+mod model_catalog;
+mod model_store;
 mod overlay;
 mod pipeline;
 mod platform;
 mod profile_lookup;
+mod recognizer;
 mod screen_share;
 mod screen_tool;
 mod settings_ipc;
@@ -34,8 +37,8 @@ use orbit_core::layout::{
 };
 use orbit_core::place::{place_popup, Pt, Rect};
 use orbit_core::settings::{
-    MenuStyle, MouseTrigger, PopupTextAlign, PopupTextDir, Settings, MAX_POPUP_FONT_SIZE,
-    MIN_POPUP_FONT_SIZE, MIN_POPUP_WIDTH,
+    MenuStyle, MouseTrigger, PopupTextAlign, PopupTextDir, Settings, SpeechRoute,
+    MAX_POPUP_FONT_SIZE, MIN_POPUP_FONT_SIZE, MIN_POPUP_WIDTH,
 };
 #[cfg(target_os = "linux")]
 use orbit_linux as sys;
@@ -76,7 +79,10 @@ pub enum Ev {
     ReviewClosed(u64),
     Partial(String),
     ClosePopup,
-    AskText(tokio::sync::oneshot::Sender<String>),
+    AskText(
+        tokio::sync::oneshot::Sender<String>,
+        Option<Arc<speech::PendingSelection>>,
+    ),
     Warm,
     CompanionSync,
     CompanionToggle,
@@ -86,12 +92,12 @@ pub enum Ev {
     ChatModels(u64, chat_models::RefreshResult),
     Startup,
     Speech(u64, &'static str, Value),
-    SpeechText(u64, Result<String, String>),
+    SpeechText(u64, Result<String, String>, speech::Playback),
     SpeakKey(bool),
     StopSpeaking,
-    SpeakText(String, bool),
-    SpeakAnswer(String),
-    SpeakTest(String, f64),
+    SpeakText(String, bool, Box<Settings>),
+    SpeakAnswer(String, speech::PendingAnswer),
+    SpeakTest(speech::Playback),
     /// Linux system voices: a script for a page, answering its speechSynthesis call.
     #[cfg(target_os = "linux")]
     Tts(Win, String),
@@ -114,7 +120,10 @@ pub enum Ev {
     CompanionSpot(u64, Option<(i32, i32, i32, i32)>),
     SystemTheme,
     UpdateCheck(Option<u64>),
-    UpdateResult(Option<u64>, Result<Option<orbit_core::update::Release>, ()>),
+    UpdateResult(
+        Option<settings_ipc::Reply>,
+        Result<Option<orbit_core::update::Release>, ()>,
+    ),
     UpdateDownloaded(Result<std::path::PathBuf, String>),
     UpdateOpen,
     ApplyUpdate,
@@ -126,7 +135,12 @@ pub enum Ev {
     ChatCompleted(u64, String, orbit_core::chat::ChatMessage, bool),
     /// Fork: a picture of the screen for the chat (PNG as base64), or None if it could not be taken.
     ChatScreen(u64, Option<String>),
-    Resolve(u64, Value),
+    Resolve(settings_ipc::Reply, Value),
+    SpeechModels(
+        settings_ipc::Reply,
+        model_catalog::ScanPurpose,
+        model_catalog::States,
+    ),
     Quit,
 }
 
@@ -361,11 +375,18 @@ struct App {
     spot: Option<Overlay>,
     spot_hide: Option<Instant>,
     manual: Option<Overlay>,
+    manual_generation: u64,
     manual_tx: Option<tokio::sync::oneshot::Sender<String>>,
+    manual_speech: Option<Arc<speech::PendingSelection>>,
     bound: HashMap<&'static str, (String, u32)>,
     chat: Option<chat_win::ChatWin>,
     speech: speech::SpeechState,
     voice: voice::VoiceState,
+    settings_generation: u64,
+    model_revision: u64,
+    model_download: Option<model_catalog::Download>,
+    // While removal owns the store, defer Settings reads until its final scan.
+    model_removal: Option<Vec<settings_ipc::Reply>>,
     agent: agent_run::AgentState,
     upd: updater::UpdState,
     tray_menu: tray_icon::menu::Menu,
@@ -451,8 +472,11 @@ fn take_fallback(app: &mut App, role: &'static str, target: Target) -> bool {
         return false;
     }
     *field = fallback.into();
-    let Ok(cfg) = orbit_core::settings::validate_settings(&serde_json::to_value(&cfg).unwrap())
-    else {
+    let allowed = model_catalog::approved_ids(model_catalog::CATALOG);
+    let Ok(cfg) = orbit_core::settings::validate_settings_with_models(
+        &serde_json::to_value(&cfg).unwrap(),
+        &allowed,
+    ) else {
         return false; // the fallback clashes with a key the user chose
     };
     if !app.bind_key(role, fallback, target).is_empty() {
@@ -618,9 +642,13 @@ impl App {
         self.capturing = true;
         self.flash(target);
         let shared = self.shared.clone();
-        self.rt.spawn(speech::warm_voice(shared.clone()));
+        let cfg = shared.store.load_settings();
+        let pending = self
+            .speech
+            .watch_selection(SpeechRoute::read(&cfg, translate));
+        self.rt.spawn(speech::warm_voice(cfg.tts_provider));
         self.rt
-            .spawn(pipeline::run_speak_capture(shared, translate));
+            .spawn(pipeline::run_speak_capture(shared, translate, cfg, pending));
     }
 
     /// Flashes corner brackets around the pointer; the page restarts its animation each time.
@@ -663,8 +691,13 @@ impl App {
         &mut self,
         target: &EventLoopWindowTarget<Ev>,
         tx: tokio::sync::oneshot::Sender<String>,
+        route: Option<Arc<speech::PendingSelection>>,
     ) {
+        if route.as_ref().is_some_and(|r| !r.valid(&self.shared.store)) {
+            return; // dropping the sender cancels a request queued before a route change
+        }
         self.settle_manual(String::new()); // a box that is already open is abandoned
+        self.manual_generation += 1;
         const W: f64 = 468.0; // card 420 plus a 24px transparent margin for its shadow
         const H: f64 = 316.0;
         let html = include_str!("../../../ui/manual-input/manual.html");
@@ -672,7 +705,7 @@ impl App {
             target,
             self.proxy.clone(),
             &mut self.web,
-            Win::Manual,
+            Win::Manual(self.manual_generation),
             html,
             (W, H),
         );
@@ -688,10 +721,12 @@ impl App {
         w.show_focused();
         self.manual = Some(w);
         self.manual_tx = Some(tx);
+        self.manual_speech = route;
     }
 
     fn settle_manual(&mut self, text: String) {
         self.manual = None;
+        self.manual_speech = None;
         if let Some(tx) = self.manual_tx.take() {
             let _ = tx.send(text);
         }
@@ -2588,9 +2623,11 @@ impl App {
         }
         let cfg = self.shared.store.load_settings();
         let dark = self.dark(&cfg).unwrap_or_else(sys::theme::apps_use_dark);
+        self.settings_generation += 1;
         let s = settings_win::SettingsWin::new(
             target,
             self.proxy.clone(),
+            self.settings_generation,
             &mut self.web,
             dark,
             self.ui_lang,
@@ -2915,11 +2952,17 @@ fn main() {
         spot: None,
         spot_hide: None,
         manual: None,
+        manual_generation: 0,
         manual_tx: None,
+        manual_speech: None,
         bound: HashMap::new(),
         chat: None,
         speech: Default::default(),
         voice: Default::default(),
+        settings_generation: 0,
+        model_revision: 0,
+        model_download: None,
+        model_removal: None,
         agent: Default::default(),
         upd: Default::default(),
         tray_menu: tray_menu.clone(),
@@ -3077,6 +3120,17 @@ fn main() {
             }
             _ => return,
         };
+        // A cancelled paste box must never submit into its replacement.
+        if let Ev::Ipc(Win::Manual(generation), _) | Ev::Loaded(Win::Manual(generation)) = &ev {
+            if app.manual.is_none() || *generation != app.manual_generation {
+                return;
+            }
+        }
+        if let Ev::Ipc(Win::Settings(generation), _) = &ev {
+            if app.settings.is_none() || *generation != app.settings_generation {
+                return;
+            }
+        }
         #[cfg(target_os = "linux")]
         if let Ev::Ipc(win, body) = &ev {
             if app.tts_ipc(*win, body) {
@@ -3088,6 +3142,9 @@ fn main() {
             Ev::Tts(win, js) => app.tts_eval(win, &js),
             Ev::Tick => app.tick(target),
             Ev::Quit => {
+                if let Some(job) = &app.model_download {
+                    job.cancel.cancel();
+                }
                 app.rt.block_on(orbit_providers::ollama::unload_used());
                 orbit_providers::ollama::stop_started();
                 sys::wheel::stop();
@@ -3202,37 +3259,36 @@ fn main() {
             }
             Ev::Warm => app.warm_up(target),
             Ev::RefreshUi => app.refresh_ui(target),
-            Ev::AskText(tx) => app.ask_text(target, tx),
+            Ev::AskText(tx, route) => app.ask_text(target, tx, route),
             Ev::SpeakKey(t) => app.speak_key(target, t),
             Ev::StopSpeaking => app.stop_speaking(),
-            Ev::SpeakText(text, translate) => {
+            Ev::SpeakText(text, translate, cfg) => {
                 if translate {
-                    app.speak_translated(target, text);
+                    app.speak_translated(target, text, *cfg);
                 } else {
-                    let cfg = app.shared.store.load_settings();
-                    app.speak(target, &text, &cfg.voice, cfg.rate, false);
+                    app.speak(target, &text, speech::Playback::from(cfg.as_ref()), false);
                 }
             }
-            Ev::SpeakAnswer(text) => {
-                let cfg = app.shared.store.load_settings();
-                app.speak(target, &text, &cfg.voice, cfg.rate, true);
+            Ev::SpeakAnswer(text, answer) => {
+                if let Some(playback) = app.speech.approve_answer(answer, &app.shared.store.load_settings()) {
+                    app.speak(target, &text, playback, true);
+                }
             }
-            Ev::SpeakTest(voice, rate) => {
+            Ev::SpeakTest(playback) => {
                 if app.is_speaking() {
                     app.stop_speaking();
                 } else {
                     app.speak(
                         target,
                         "This is how Orbit will read your text aloud.",
-                        &voice,
-                        rate,
+                        playback,
                         false,
                     );
                 }
             }
             Ev::CaptureDone => app.capturing = false,
             Ev::Speech(job, ch, payload) => app.speech_message(job, ch, payload),
-            Ev::SpeechText(job, r) => app.speech_text_ready(job, r),
+            Ev::SpeechText(job, r, playback) => app.speech_text_ready(job, r, playback),
             Ev::Transcript(id, r) => app.transcript_done(target, id, r),
             Ev::VoiceEnable(on) => app.set_voice_enabled(target, on),
             Ev::PressVoice(_) => {}
@@ -3244,7 +3300,7 @@ fn main() {
             Ev::AgentResolve => app.agent_resolve(false),
             Ev::AgentEnded(msg, ok) => app.agent_ended(target, msg, ok),
             #[cfg(debug_assertions)]
-            Ev::AgentTask(task) => app.on_voice_text(target, task, true),
+            Ev::AgentTask(task) => app.on_voice_text(target, task, true, app.shared.store.load_settings(), None),
             Ev::FlashPointer => app.flash_pointer(target),
             Ev::CompanionSpot(id, area) => app.companion_spot(target, id, area),
             Ev::SystemTheme => {
@@ -3296,7 +3352,7 @@ fn main() {
                     f.on_loaded();
                 }
             }
-            Ev::Loaded(Win::Manual) => {
+            Ev::Loaded(Win::Manual(_)) => {
                 if let Some(w) = app.manual.as_mut() {
                     w.on_loaded();
                 }
@@ -3307,7 +3363,7 @@ fn main() {
                 }
             }
             Ev::Ipc(Win::Flash, _) | Ev::Ipc(Win::Spot, _) => {}
-            Ev::Ipc(Win::Manual, body) => {
+            Ev::Ipc(Win::Manual(_), body) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
                     match v["ch"].as_str() {
                         Some("manual-submit") => {
@@ -3318,7 +3374,8 @@ fn main() {
                     }
                 }
             }
-            Ev::Resolve(id, v) => app.settings_resolve(Some(id), v),
+            Ev::SpeechModels(reply, purpose, states) => app.models_scanned(reply, purpose, states),
+            Ev::Resolve(reply, v) => app.settings_resolve(settings_ipc::reply_id(reply, app.settings_generation), v),
             Ev::Hotkey(id) => match app.hk.get(&id).copied() {
                 Some(Target::Ring) => app.toggle_ring(target),
                 Some(Target::Chat) => app.toggle_chat(target),
@@ -3352,8 +3409,8 @@ fn main() {
                 Some(Target::Esc) => app.on_escape(),
                 None => {}
             },
-            Ev::Loaded(Win::Settings) => {}
-            Ev::Ipc(Win::Settings, body) => {
+            Ev::Loaded(Win::Settings(_)) => {}
+            Ev::Ipc(Win::Settings(_), body) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
                     app.settings_ipc(&v);
                 }

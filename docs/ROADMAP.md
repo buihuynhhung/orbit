@@ -429,7 +429,7 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 ### 15. Local speech recognition and selectable playback voices
 
-**OV-01 decided (2026-12-27).** Selected **whisper.cpp** with **GGML multilingual Small Q5_1 (`ggml-small-q5_1.bin`)** (`181.3 MiB`, MIT, `424.9 MiB` peak RAM, `36.7%` mixed WER, `9.7%` VI WER, `0.0%` EN WER) with speech gating before decoding. See [OV-01 results and trade-offs](OV-01.md) for the Windows x64 benchmark, CPU latency trade-off (`6.74 s` gated mixed p95) and remaining Linux/native packaging checks for OV-04 and OV-07.
+**OV-01 decided (2026-12-27).** Selected **whisper.cpp** with **GGML multilingual Small Q5_1 (`ggml-small-q5_1.bin`)** (`181.3 MiB`, MIT, `424.9 MiB` peak RAM, `36.7%` mixed WER, `9.7%` VI WER, `0.0%` EN WER) with speech gating before decoding. See [OV-01 results and trade-offs](OV-01.md) for the Windows x64 benchmark, CPU latency trade-off (`6.74 s` gated mixed p95) and remaining Linux/native packaging checks for OV-04 and OV-07. OV-02 and OV-03 are merged on `main` behind an empty catalog. OV-04 through OV-07 remain next.
 
 **Scope.** Add a local speech-to-text option alongside [Gemini transcription](../src/crates/orbit-providers/src/stt.rs). Evaluate `whisper.cpp` and `sherpa-onnx` with Vietnamese, English and mixed Vietnamese–English sentences before choosing an engine. Support CPU inference first and evaluate optional GPU acceleration. Let users download, select and remove speech models. Expose offline playback through the existing [speech coordinator](../src/crates/orbit-app/src/speech.rs) and [Linux system speech](../src/crates/orbit-app/src/tts.rs). Add optional ElevenLabs, Fish Audio and VieNeu cloud voices in 1.5.0. Show recognition, Chat and playback destinations separately.
 
@@ -454,7 +454,7 @@ The maintainer reported a successful Windows test of the patch. Detailed desktop
 
 **Starting point in 1.4.1.** Both held shortcuts and click-to-dictate in [voice.rs](../src/crates/orbit-app/src/voice.rs) require a Gemini key before capture. The [recorder](../src/ui/voice/recorder.html) supplies in-memory WAV audio. [Speech](../src/crates/orbit-app/src/speech.rs) already supports Gemini, OpenAI and system playback. [Voice questions and translation](../src/crates/orbit-app/src/pipeline.rs) can use remote models independently of either speech choice.
 
-Deliver OV-01 through OV-07 in order. Start each change with a failing test. Agree on behavior and UI, then record the differences in [scope §1.5](../documentation/01-vision-and-scope.md) and the affected [parity rows](../documentation/02-feature-parity-spec.md) before implementation. Keep intermediate work off the automatic publication path. Estimate 23–38 engineering days, subject to OV-01, excluding prior fixes and time waiting for desktop verification.
+Use the dependencies below. The owner authorized OV-02 and OV-03 management while OV-01 remains paused. Start each change with a failing test. Agree on behavior and UI, then record the differences in [scope §1.5](../documentation/01-vision-and-scope.md) and the affected [parity rows](../documentation/02-feature-parity-spec.md) before implementation. Keep intermediate work off the automatic publication path. Estimate 23–38 engineering days, subject to OV-01, excluding prior fixes and time waiting for desktop verification.
 
 | Task | Deliverable | Priority | Engineering days |
 | --- | --- | --- | --- |
@@ -465,6 +465,18 @@ Deliver OV-01 through OV-07 in order. Start each change with a failing test. Agr
 | OV-05 | Offline playback, cloud voice selection and cancellation | P0 | 6–10 |
 | OV-06 | Destination notices, consent and history | P0 | 2–3 |
 | OV-07 | Regression, packaging and release evidence | P0 | 3–5 |
+
+### Dependencies and release gates
+
+| Task | Prerequisites |
+| --- | --- |
+| OV-01 | Decided (2026-12-27): `whisper.cpp` + `ggml-small-q5_1.bin` (MIT). Linux x64/ARM64 and native packaging checks deferred to OV-04/OV-07. |
+| OV-02 | Starts from 1.4.1 independently of OV-01. Define interfaces and preferences only. |
+| OV-03 | Management builds on OV-02 independently of OV-01. Publishing entries requires the OV-01 decision and approved distribution terms. |
+| OV-04 | Requires the OV-01 engine decision, OV-02 routing and OV-03 verified assets. |
+| OV-05 | Requires OV-02 playback boundaries. Playback work can proceed independently of STT selection once authorized. |
+| OV-06 | Plan against OV-02 routes. Complete consent checks with OV-03, OV-04 and OV-05. |
+| OV-07 | Requires all earlier acceptance evidence, including OV-01 platform and packaging decisions. |
 
 #### OV-01 — CPU benchmark and engine decision
 
@@ -482,17 +494,21 @@ Deliver OV-01 through OV-07 in order. Start each change with a failing test. Agr
 
 #### OV-02 — Speech routing, settings and migration
 
-**Scope.** Define recognition choices and readiness in [orbit-core](../src/crates/orbit-core/src/settings.rs). Keep playback independent through the existing `ttsProvider`, `voice` and `rate` fields. Connect [Voice settings](../src/ui/settings/settings.html), the [bridge](../src/ui/bridge.js) and [Rust handlers](../src/crates/orbit-app/src/settings_ipc.rs). Keep model paths and credentials under native control.
+**Scope.** Local selection is a stored preference only. Do not open the microphone for an unavailable engine. Explicit Gemini reselection is the recovery path until installation exists. Define recognition choices and readiness in [orbit-core](../src/crates/orbit-core/src/settings.rs). Keep playback independent through the existing `ttsProvider`, `voice` and `rate` fields. Connect [Voice settings](../src/ui/settings/settings.html), the [bridge](../src/ui/bridge.js) and [Rust handlers](../src/crates/orbit-app/src/settings_ipc.rs). Keep model paths and credentials under native control.
+
+**Branch evidence.** [Routing](../src/crates/orbit-app/src/recognizer.rs), [settings migration](../src/crates/orbit-core/src/settings.rs), [IPC](../src/crates/orbit-app/src/settings_ipc.rs) and [page tests](../tests/recognition-settings.cjs) cover these checks with synthetic data. Only missing is reachable for the known local model today. Other readiness states are simulated. Interactive desktop evidence remains open.
 
 **Acceptance**
 
-- [ ] Fresh installs and 1.4.x upgrades retain Gemini recognition, existing playback preferences, shortcuts, provider overrides, approvals and history choices. Voice commands, spoken answers and control stay off on fresh installs. Opening Settings starts no download, capture or inference.
-- [ ] Round-trip local selection and a stable model ID through restart and unrelated partial saves. Reject unknown choices and malformed IPC in Rust. Preserve unknown settings fields and recover from failed writes without changing the active route.
-- [ ] Distinguish missing, installing, ready, damaged and incompatible models. An unavailable local choice remains local and offers repair or explicit reselection. A settings change during an operation cannot redirect its audio or text.
+- [x] Fresh installs and 1.4.x upgrades retain Gemini recognition, existing playback preferences, shortcuts, provider overrides, approvals and history choices. Voice commands, spoken answers and control stay off on fresh installs. Opening Settings starts no download, capture or inference.
+- [x] Round-trip local selection and a stable model ID through restart and unrelated partial saves. Reject unknown choices and malformed IPC in Rust. Preserve unknown settings fields and recover from failed writes without changing the active route.
+- [x] Distinguish missing, installing, ready, damaged and incompatible models. An unavailable local choice remains local and offers repair or explicit reselection. A settings change during an operation cannot redirect its audio or text.
 
 #### OV-03 — Verified model installation and removal
 
 **Scope.** Offer Download, Cancel, Retry, Select and Remove in Voice settings. Use a versioned, trusted catalog with approved sources, file sizes, SHA-256 digests, languages and license information. Keep model files outside credentials and both history stores.
+
+**Development evidence.** The [catalog and transport](../src/crates/orbit-app/src/model_catalog.rs), [storage tests](../src/crates/orbit-app/src/model_store.rs) and [Settings tests](../tests/recognition-settings.cjs) exercise synthetic assets, loopback responses and simulated choices. The compiled catalog is empty. No real model, engine or load path has been approved. Leave end-to-end acceptance open until a production bundle is exercised on Windows and Linux.
 
 **Acceptance**
 

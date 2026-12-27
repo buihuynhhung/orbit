@@ -1,6 +1,6 @@
 # Orbit Companion engineering handoff after 1.4.1
 
-[Orbit Companion 1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) is the released baseline for further work. [Project status](PROJECT_STATUS.md) records the hosted builds, downloaded package checks and remaining desktop coverage. [OV-01](OV-01.md) selected **whisper.cpp** with **GGML multilingual Small Q5_1 (`ggml-small-q5_1.bin`)** (`181.3 MiB`, MIT) for Offline Voice, with Linux x64/ARM64 and native packaging verification tracked for OV-04 and OV-07.
+[Orbit Companion 1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) is the released baseline for further work. [Project status](PROJECT_STATUS.md) records the hosted builds, downloaded package checks and remaining desktop coverage. [Offline Voice](ROADMAP.md#15-local-speech-recognition-and-selectable-playback-voices) has OV-02 and OV-03 merged on `main` behind an empty catalog, and [OV-01](OV-01.md) selected **whisper.cpp** with **GGML multilingual Small Q5_1 (`ggml-small-q5_1.bin`)** (`181.3 MiB`, MIT), with Linux x64/ARM64 and native packaging verification tracked for OV-04 and OV-07.
 
 ## 1.4.1 patch handoff
 
@@ -46,7 +46,7 @@ For Chat fixes, start with [native save eligibility](../src/crates/orbit-app/src
 1. **Dependencies.** The release changed package versions in `Cargo.lock` without adding dependencies. The destination fingerprint implementation remains in `orbit-core/src/chat_history.rs`.
 2. **Storage.** Saved Chat text is plain JSON with atomic replacement and Unix mode `0600`. Attachment notes retain sanitized filenames. The store omits raw attachment bodies and uses fingerprints for private Custom URL paths.
 3. **Session metadata.** `chat_info_payload` supplies `historyEnabled`, `saving`, `temporary` and `conversationId`. `strip_chat_meta` removes all four before `accept_chat` compares destinations.
-4. **Translations.** Keep `data/i18n/*.json` compact. The 1.4.1 pinned-capacity notice brings exact table counts to `555 + linux` for Fr/Es/De/Ar and `574` for Fa/Zh in [i18n.rs](../src/crates/orbit-core/src/i18n.rs).
+4. **Translations.** Keep `data/i18n/*.json` compact. The OV-03 development branch brings exact table counts to `576 + linux` for Fr/Es/De/Ar and `595` for Fa/Zh in [i18n.rs](../src/crates/orbit-core/src/i18n.rs).
 5. **UI test compatibility (`classList.toggle`):** `tests/chat-dictation.cjs` mocks `classList` with `toggle` only (no `add`/`remove`). New Chat UI code uses `classList.toggle(cls, force)` consistently.
 
 ---
@@ -119,9 +119,9 @@ For Chat fixes, start with [native save eligibility](../src/crates/orbit-app/src
 
 ## 8. Guidance & Caveats for 1.5.0 — Offline Voice
 
-Before implementing **1.5.0 — Local speech recognition and playback** (`docs/ROADMAP.md` §15):
+OV-02 was authorized independently of OV-01 after PR #39 merged at `180c12c`. The patch is local and unreleased. See [speech routing](ARCHITECTURE.md#speech-routing-ov-02-development-branch) and the [dependency table](ROADMAP.md#dependencies-and-release-gates).
 
-1. **Engine benchmark first (Vietnamese + English CPU fixtures):** Evaluate `whisper.cpp` vs `sherpa-onnx` on the same synthetic Vietnamese and English audio fixtures (CPU first, optional GPU second) and record WER/transcript quality, latency, RAM, binary size, and model download size on both Windows and Linux before committing to dependencies.
+1. **Engine decision paused.** Do not resume benchmarking or add an STT dependency without a new decision. The preference ID `whisper-small-int8` is a stable identifier only. Local recognition blocks microphone use and requires explicit Gemini reselection. OV-03 management uses synthetic tests and an empty compiled catalog. Before publishing any entry, approve the engine, distribution rights, exact file URLs, sizes and hashes. Keep supported IDs aligned with core settings validation (currently one ID). OV-04 remains blocked.
 2. **Dependency & CI packaging impact:** Native C/C++ or ONNX bindings will affect Windows MSVC (`orbit-app` + `orbit-setup` embedding `orbit.exe`) and Linux `ubuntu-22.04` x64 + ARM64 (`scripts/linux-package.sh` AppImage/deb/rpm/tar.gz) builds. Keep `--locked` builds deterministic and verify both architectures in CI early.
 3. **Strict offline & privacy guarantees:**
    - **No silent cloud fallback:** When a local speech model is missing, corrupt, or fails to load, surface a recoverable error and never route microphone audio to Gemini STT.

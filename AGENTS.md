@@ -8,6 +8,14 @@ These instructions cover the repository. Start with `git status --short --branch
 - Use [architecture](docs/ARCHITECTURE.md) to trace code, [development](docs/DEVELOPMENT.md) for setup and packaging, [status](docs/PROJECT_STATUS.md) for evidence and gaps, [handoff](docs/HANDOFF.md) for post-1.4.0 engineering context, and [roadmap](docs/ROADMAP.md) for proposals. The old port plan includes proposed crates and stale statuses. Verify behavior against this checkout and its tests.
 - If the local Graphify index and CLI are available, query them first as described in `CLAUDE.md` and refresh after code changes. Otherwise use `rg` and `git log -- <path>`. Keep generated reports out of the patch.
 
+## Keep context and verification focused
+
+- After the required reading, search by symbol or path and read relevant sections. Reuse findings while the underlying files are unchanged. At task boundaries, hand off the goal, decisions, affected paths, checks and open risks instead of replaying the full session.
+- Default to one agent. When delegation is authorized, reserve it for substantial independent work or a fresh review. Share only the necessary context, constraints and file ownership. Avoid duplicate investigations.
+- Review the incremental diff, new files, callers and affected interfaces. Trace security, privacy and regression risks across boundaries. Expand to the full diff when requested or when related changes cannot be assessed in isolation.
+- Run focused tests during development. Once changes stabilize, run all applicable checks below against the final state. Re-run checks affected by later edits or failures. Avoid overlapping builds for the same target directory.
+- Check exit codes and summarize successful output. Inspect failures and warnings in detail, keeping sensitive data out of logs and reports. Token savings never justify skipping required review, security checks or test coverage.
+
 ## Make the smallest complete change
 
 - Work in the Rust 2021 workspace under `src/`. Keep rules, parsing, geometry and validation in `orbit-core`, free of UI and platform APIs. Keep HTTP adapters in `orbit-providers` and the injected control loop in `orbit-agent`.
