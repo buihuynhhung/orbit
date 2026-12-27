@@ -5,6 +5,7 @@ use crate::actions::{
     RewriteTone, BUILTIN, MAX_CUSTOM_ACTIONS, MAX_RING_ACTIONS, MAX_SUB_ACTIONS, MAX_SUB_TOTAL,
 };
 use crate::profiles::ContextProfiles;
+use crate::recognition::{is_allowed_model_id, RecognitionChoice, DEFAULT_MODEL_ID};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -151,6 +152,10 @@ fn default_chat_history_retention_days() -> u16 {
     crate::chat_history::CHAT_HISTORY_DEFAULT_RETENTION_DAYS
 }
 
+fn default_stt_model_id() -> String {
+    DEFAULT_MODEL_ID.into()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -166,6 +171,10 @@ pub struct Settings {
     pub auto_start: bool,
     pub speak_shortcut: String,
     pub translate_shortcut: String,
+    #[serde(default)]
+    pub stt_provider: RecognitionChoice,
+    #[serde(default = "default_stt_model_id")]
+    pub stt_model_id: String,
     pub tts_provider: TtsProvider,
     pub voice: String,
     pub rate: f64,
@@ -242,6 +251,8 @@ impl Default for Settings {
             auto_start: false,
             speak_shortcut: "Control+Alt+R".into(),
             translate_shortcut: "Control+Alt+T".into(),
+            stt_provider: RecognitionChoice::Gemini,
+            stt_model_id: default_stt_model_id(),
             tts_provider: TtsProvider::Gemini,
             voice: String::new(),
             rate: 1.0,
@@ -427,6 +438,61 @@ pub fn action_route(cfg: &Settings, action_id: &str) -> (ProviderId, String) {
         }
     });
     (provider, model)
+}
+
+/// Effective destinations for text not yet captured or pasted.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SpeechRoute {
+    Read {
+        playback: TtsProvider,
+        translation: Option<(ProviderId, String, Option<String>)>,
+    },
+    Voice {
+        provider: ProviderId,
+        model: String,
+        url: Option<String>,
+        playback: Option<TtsProvider>,
+    },
+}
+
+impl SpeechRoute {
+    pub fn read(cfg: &Settings, translate: bool) -> Self {
+        Self::Read {
+            playback: cfg.tts_provider,
+            translation: translate.then(|| {
+                let (provider, model) = action_route(cfg, "translate");
+                let url = (provider == ProviderId::Custom).then(|| cfg.custom_url.clone());
+                (provider, model, url)
+            }),
+        }
+    }
+
+    pub fn voice(cfg: &Settings) -> Self {
+        Self::Voice {
+            provider: cfg.provider,
+            model: cfg.model.clone(),
+            url: (cfg.provider == ProviderId::Custom).then(|| cfg.custom_url.clone()),
+            playback: cfg.voice_read_answer.then_some(cfg.tts_provider),
+        }
+    }
+
+    pub fn matches(&self, current: &Settings) -> bool {
+        match self {
+            Self::Read { translation, .. } => self == &Self::read(current, translation.is_some()),
+            Self::Voice {
+                provider,
+                model,
+                url,
+                playback,
+            } => {
+                *provider == current.provider
+                    && *model == current.model
+                    && url.as_ref().is_none_or(|v| v == &current.custom_url)
+                    && playback
+                        .is_none_or(|p| !current.voice_read_answer || p == current.tts_provider)
+            }
+        }
+    }
 }
 
 /// Optional per-action provider/model; empty strings mean "use the global one" and are dropped.
@@ -688,10 +754,46 @@ fn shortcut_field(o: &Map<String, Value>, name: &str, default: &str) -> String {
 }
 
 pub fn validate_settings(input: &Value) -> Result<Settings, String> {
-    validate(input, Some(&[]))
+    validate_settings_with_models(input, &[])
 }
 
-fn validate(input: &Value, previous_actions: Option<&[CustomAction]>) -> Result<Settings, String> {
+pub fn validate_settings_with_models(
+    input: &Value,
+    allowed_models: &[&str],
+) -> Result<Settings, String> {
+    validate(input, Some(&[]), allowed_models)
+}
+
+// An absent pair is a legacy configuration. Never interpret an unrecognized
+// selection or a model path supplied by the page as permission to use Gemini.
+fn recognition_choice(
+    o: &Map<String, Value>,
+    allowed_models: &[&str],
+) -> Option<(RecognitionChoice, String)> {
+    let model = match o.get("sttModelId") {
+        None => None,
+        Some(v) => {
+            let id = v.as_str()?;
+            if !is_allowed_model_id(id, allowed_models) {
+                return None;
+            }
+            Some(id.to_string())
+        }
+    };
+    let provider = match o.get("sttProvider") {
+        None if model.is_none() => RecognitionChoice::Gemini,
+        Some(v) if v == "gemini" => RecognitionChoice::Gemini,
+        Some(v) if v == "local" => RecognitionChoice::Local,
+        _ => return None,
+    };
+    Some((provider, model.unwrap_or_else(default_stt_model_id)))
+}
+
+fn validate(
+    input: &Value,
+    previous_actions: Option<&[CustomAction]>,
+    allowed_models: &[&str],
+) -> Result<Settings, String> {
     let empty = Map::new();
     let o = input.as_object().unwrap_or(&empty);
     let d = Settings::default();
@@ -889,6 +991,8 @@ fn validate(input: &Value, previous_actions: Option<&[CustomAction]>) -> Result<
         Some(v) => serde_json::from_value(v.clone())
             .map_err(|_| "Rewrite tone must be Default, Formal, Casual or Short.".to_string())?,
     };
+    let (stt_provider, stt_model_id) = recognition_choice(o, allowed_models)
+        .ok_or("Choose a valid speech recognition provider and model.")?;
     let tts_provider = o
         .get("ttsProvider")
         .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -1003,6 +1107,8 @@ fn validate(input: &Value, previous_actions: Option<&[CustomAction]>) -> Result<
         auto_start: flag("autoStart", false),
         speak_shortcut: speak,
         translate_shortcut: translate,
+        stt_provider,
+        stt_model_id,
         tts_provider,
         voice,
         rate: (rate * 100.0).round() / 100.0,
@@ -1086,8 +1192,16 @@ pub fn validate_settings_with_current(
     input: &Value,
     current: &Settings,
 ) -> Result<Settings, String> {
+    validate_settings_with_current_and_models(input, current, &[])
+}
+
+pub fn validate_settings_with_current_and_models(
+    input: &Value,
+    current: &Settings,
+    allowed_models: &[&str],
+) -> Result<Settings, String> {
     let Some(patch) = input.as_object() else {
-        return validate_settings(input);
+        return validate_settings_with_models(input, allowed_models);
     };
     let mut merged = serde_json::to_value(current).unwrap();
     for (key, value) in patch {
@@ -1109,13 +1223,34 @@ pub fn validate_settings_with_current(
             merged[key] = value.clone();
         }
     }
-    validate(&merged, Some(&current.custom_actions))
+    // Validate unrelated edits without accepting the internal sentinel from IPC.
+    let preserve_invalid = current.stt_provider == RecognitionChoice::Invalid
+        && !patch.contains_key("sttProvider")
+        && !patch.contains_key("sttModelId");
+    if preserve_invalid {
+        merged["sttProvider"] = json!("local");
+    }
+    let mut next = validate(&merged, Some(&current.custom_actions), allowed_models)?;
+    if preserve_invalid {
+        next.stt_provider = RecognitionChoice::Invalid;
+    }
+    Ok(next)
 }
 
 /// Preserve opaque disk fields without exposing them to the webview or accepting
 /// them from IPC. Match actions by stable ID so deletion and reordering work.
 pub fn settings_for_disk(next: &Settings, previous: &Value) -> Value {
     let mut out = serde_json::to_value(next).unwrap();
+    // Preserve both the raw values and absent fields until explicit reselection.
+    if next.stt_provider == RecognitionChoice::Invalid {
+        for key in ["sttProvider", "sttModelId"] {
+            if let Some(value) = previous.get(key) {
+                out[key] = value.clone();
+            } else {
+                out.as_object_mut().unwrap().remove(key);
+            }
+        }
+    }
     fn retain_extra(dst: &mut Value, src: &Value, known: &[&str]) {
         if let Some(fields) = src.as_object() {
             for (key, value) in fields {
@@ -1169,12 +1304,23 @@ pub fn settings_for_disk(next: &Settings, previous: &Value) -> Value {
 /// Settings from a saved file: defaults fill what is missing; if a default shortcut now clashes with one the
 /// user chose, the clashing one gets its fallback, never the whole file reset.
 pub fn migrate_settings(file: &Value) -> Settings {
-    try_migrate_settings(file).unwrap_or_default()
+    migrate_settings_with_models(file, &[])
+}
+
+pub fn migrate_settings_with_models(file: &Value, allowed_models: &[&str]) -> Settings {
+    try_migrate_settings_with_models(file, allowed_models).unwrap_or_else(|| Settings {
+        stt_provider: RecognitionChoice::Invalid,
+        ..Settings::default()
+    })
 }
 
 /// Loading may fall back to defaults. Never silently persist that fallback over an invalid file.
 pub fn try_migrate_settings(file: &Value) -> Option<Settings> {
-    file.as_object()?;
+    try_migrate_settings_with_models(file, &[])
+}
+
+pub fn try_migrate_settings_with_models(file: &Value, allowed_models: &[&str]) -> Option<Settings> {
+    let choice = recognition_choice(file.as_object()?, allowed_models);
     let mut raw = serde_json::to_value(Settings::default()).unwrap();
     if let (Some(r), Some(f)) = (raw.as_object_mut(), file.as_object()) {
         for (k, v) in f {
@@ -1182,6 +1328,12 @@ pub fn try_migrate_settings(file: &Value) -> Option<Settings> {
         }
         if !f.contains_key("ollamaKeepAlive") {
             keep_old_ollama_default(r);
+        }
+        // Retain unrelated preferences for explicit repair. Invalid is an
+        // internal sentinel and is never accepted from a settings-save patch.
+        if choice.is_none() {
+            r.insert("sttProvider".into(), json!("local"));
+            r.insert("sttModelId".into(), json!(DEFAULT_MODEL_ID));
         }
     }
     let sp = [("speakShortcut", FALLBACK_SPEAK)];
@@ -1219,7 +1371,10 @@ pub fn try_migrate_settings(file: &Value) -> Option<Settings> {
             for (k, v) in t.iter().chain(extra.iter()) {
                 cand[*k] = Value::String((*v).into());
             }
-            if let Ok(s) = validate(&cand, None) {
+            if let Ok(mut s) = validate(&cand, None, allowed_models) {
+                if choice.is_none() {
+                    s.stt_provider = RecognitionChoice::Invalid;
+                }
                 return Some(s);
             }
         }
@@ -1230,6 +1385,154 @@ pub fn try_migrate_settings(file: &Value) -> Option<Settings> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_selection_checks_model_custom_path_and_enabled_playback() {
+        let mut cfg = Settings {
+            provider: ProviderId::Custom,
+            model: "one".into(),
+            custom_url: "https://example.org/one".into(),
+            ..Settings::default()
+        };
+        let route = SpeechRoute::voice(&cfg);
+        cfg.custom_url = "https://example.org/two".into();
+        assert!(!route.matches(&cfg));
+        cfg.custom_url = "https://example.org/one".into();
+        cfg.model = "two".into();
+        assert!(!route.matches(&cfg));
+        cfg.model = "one".into();
+        cfg.tts_provider = TtsProvider::System;
+        assert!(route.matches(&cfg));
+        cfg.voice_read_answer = true;
+        let spoken = SpeechRoute::voice(&cfg);
+        cfg.tts_provider = TtsProvider::Gemini;
+        assert!(!spoken.matches(&cfg));
+        cfg.voice_read_answer = false;
+        // The text request may proceed silently. PendingAnswer independently
+        // revokes playback for the rest of the turn when auto-read is disabled.
+        assert!(spoken.matches(&cfg));
+    }
+
+    #[test]
+    fn manual_speech_uses_effective_translation_route_and_custom_path() {
+        let mut cfg = migrate_settings(&json!({
+            "customUrl":"https://example.org/a",
+            "builtinOverrides":{"translate":{"provider":"custom","model":"one"}}
+        }));
+        assert_eq!(action_route(&cfg, "translate").0, ProviderId::Custom);
+        let route = SpeechRoute::read(&cfg, true);
+        cfg.rate = 1.5;
+        cfg.provider = ProviderId::Ollama;
+        assert!(route.matches(&cfg));
+        cfg.custom_url = "https://example.org/b".into();
+        assert!(!route.matches(&cfg));
+        cfg.custom_url = "https://example.org/a".into();
+        cfg.builtin_overrides.get_mut("translate").unwrap().model = Some("two".into());
+        assert!(!route.matches(&cfg));
+        cfg.builtin_overrides.clear();
+        assert!(!route.matches(&cfg));
+    }
+
+    #[test]
+    fn ov02_migration_and_partial_saves_keep_routes_independent() {
+        let defaults = Settings::default();
+        assert_eq!(json!(defaults)["sttProvider"], "gemini");
+        assert!(!defaults.voice_commands && !defaults.voice_read_answer && !defaults.agent_control);
+        let old = json!({
+            "provider":"ollama","model":"chat","ttsProvider":"system","voice":"speaker","rate":1.3,
+            "voiceShortcut":"Control+Alt+F8","chatHistory":true,"history":true,
+            "builtinOverrides":{"fix":{"provider":"openai","model":"fixer"}}
+        });
+        let cfg = try_migrate_settings(&old).unwrap();
+        let migrated = json!(cfg);
+        for (key, value) in old.as_object().unwrap() {
+            assert_eq!(&migrated[key], value, "{key}");
+        }
+        assert_eq!(migrated["sttProvider"], "gemini");
+        let local = validate_settings_with_current(
+            &json!({"sttProvider":"local","sttModelId":"whisper-small-int8"}),
+            &cfg,
+        )
+        .unwrap();
+        let saved = validate_settings_with_current(&json!({"theme":"dark"}), &local).unwrap();
+        let mut expected = migrated;
+        expected["theme"] = json!("dark");
+        expected["sttProvider"] = json!("local");
+        expected["sttModelId"] = json!("whisper-small-int8");
+        assert_eq!(json!(saved), expected);
+    }
+
+    #[test]
+    fn ov02_unknown_or_malformed_recognition_routes_never_enable_cloud() {
+        for patch in [
+            json!({"sttProvider":"invalid"}),
+            json!({"sttProvider":"future"}),
+            json!({"sttProvider":null}),
+            json!({"sttProvider":{"local":null}}),
+            json!({"sttModelId":null}),
+            json!({"sttModelId":15}),
+            json!({"sttModelId":"../weights"}),
+            json!({"sttModelId":"future"}),
+        ] {
+            assert!(validate_settings_with_current(&patch, &Settings::default()).is_err());
+            assert_eq!(json!(migrate_settings(&patch))["sttProvider"], "invalid");
+        }
+        assert_eq!(
+            json!(migrate_settings(
+                &json!({"sttProvider":"local","provider":"bad"})
+            ))["sttProvider"],
+            "invalid"
+        );
+    }
+
+    #[test]
+    fn ov03_multiple_approved_model_ids_round_trip_and_reject_unknown() {
+        let allowed = ["whisper-small-int8", "whisper-base-int8"];
+        let selected = validate_settings_with_current_and_models(
+            &json!({"sttProvider":"local","sttModelId":"whisper-base-int8"}),
+            &Settings::default(),
+            &allowed,
+        )
+        .unwrap();
+        assert_eq!(selected.stt_provider, RecognitionChoice::Local);
+        assert_eq!(selected.stt_model_id, "whisper-base-int8");
+
+        let partial = validate_settings_with_current_and_models(
+            &json!({"theme":"dark"}),
+            &selected,
+            &allowed,
+        )
+        .unwrap();
+        assert_eq!(partial.stt_model_id, "whisper-base-int8");
+
+        let migrated = try_migrate_settings_with_models(&json!(partial), &allowed).unwrap();
+        assert_eq!(migrated, partial);
+
+        // Switching back to Gemini keeps the selected approved model ID.
+        let gemini = validate_settings_with_current_and_models(
+            &json!({"sttProvider":"gemini","sttModelId":"whisper-base-int8"}),
+            &partial,
+            &allowed,
+        )
+        .unwrap();
+        assert_eq!(gemini.stt_provider, RecognitionChoice::Gemini);
+        assert_eq!(gemini.stt_model_id, "whisper-base-int8");
+
+        // Unknown or unsafe IDs still fail validation and fail closed on migration.
+        for bad in ["future", "../escape", "con"] {
+            let patch = json!({"sttProvider":"local","sttModelId":bad});
+            assert!(validate_settings_with_current_and_models(
+                &patch,
+                &Settings::default(),
+                &allowed
+            )
+            .is_err());
+            assert_eq!(
+                migrate_settings_with_models(&patch, &allowed).stt_provider,
+                RecognitionChoice::Invalid
+            );
+        }
+    }
 
     #[test]
     fn every_shortcut_but_the_ring_has_a_fallback() {
@@ -1478,8 +1781,14 @@ mod tests {
     }
 
     #[test]
-    fn migration_of_garbage_returns_defaults() {
-        assert_eq!(migrate_settings(&json!(null)), Settings::default());
+    fn migration_of_garbage_disables_recognition_and_defaults_other_settings() {
+        assert_eq!(
+            migrate_settings(&json!(null)),
+            Settings {
+                stt_provider: RecognitionChoice::Invalid,
+                ..Settings::default()
+            }
+        );
     }
 
     #[test]

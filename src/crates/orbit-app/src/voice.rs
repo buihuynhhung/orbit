@@ -6,15 +6,17 @@
 use crate::overlay::Win;
 use crate::pipeline::Popup;
 use crate::platform::{BuildIn, RECORDER_ORIGIN};
+use crate::recognizer::{self, Blocked, Recognizer};
+use crate::speech::{PendingAnswer, PendingSelection};
 use crate::sys::keys;
 use crate::{App, EscOwner, Ev};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use orbit_core::settings::Settings;
+use orbit_core::settings::{Settings, SpeechRoute};
 use orbit_core::voice::{check_wav, held_spec, long_enough, wav_ms, MAX_RECORD_MS, MIN_AUDIO_MS};
-use orbit_providers::stt::transcribe_gemini;
 use orbit_providers::{CancellationToken, ErrorKind, ProviderError};
 use serde_json::{json, Value};
 use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Window, WindowBuilder};
@@ -39,6 +41,11 @@ pub enum Phase {
     Transcribing,
 }
 
+pub(crate) struct VoiceRequest {
+    selection: Arc<PendingSelection>,
+    answer: Option<PendingAnswer>,
+}
+
 #[derive(Default)]
 pub struct VoiceState {
     pub phase: Phase,
@@ -49,7 +56,9 @@ pub struct VoiceState {
     pub spec: Vec<Vec<u16>>,
     /// The press that started this recording was the computer-control shortcut.
     pub agent: bool,
-    pub key: Option<String>,
+    engine: Option<Box<dyn Recognizer>>,
+    settings: Option<Settings>,
+    request: Option<VoiceRequest>,
     pub job: Option<CancellationToken>,
     pub audio_deadline: Option<Instant>,
     /// The shortcut is still held after an end: its key repeat must not start a new recording.
@@ -68,6 +77,13 @@ pub struct VoiceState {
 }
 
 impl VoiceState {
+    pub(crate) fn recognition_matches(&self, current: &Settings) -> bool {
+        self.settings.as_ref().is_some_and(|initial| {
+            initial.stt_provider == current.stt_provider
+                && initial.stt_model_id == current.stt_model_id
+        })
+    }
+
     fn finish_attempt(&mut self) {
         self.attempt += 1;
         self.phase = Phase::Idle;
@@ -75,7 +91,9 @@ impl VoiceState {
             j.cancel();
         }
         self.audio_deadline = None;
-        self.key = None;
+        self.engine = None;
+        self.settings = None;
+        self.request = None;
         self.dictation = false;
         self.dict_deadline = None;
         self.guard = None;
@@ -298,6 +316,54 @@ impl App {
         }
     }
 
+    fn prepare_voice(&mut self, target: &EventLoopWindowTarget<Ev>) -> bool {
+        let cfg = self.shared.store.load_settings();
+        match recognizer::prepare(cfg.stt_provider, &cfg.stt_model_id, || {
+            self.shared.store.key("gemini")
+        }) {
+            Ok(engine) => {
+                // The transcript will tell us whether we need the foreground selection.
+                self.voice.request =
+                    (!self.voice.dictation && !self.voice.agent).then(|| VoiceRequest {
+                        selection: self.speech.watch_selection(SpeechRoute::voice(&cfg)),
+                        answer: self.speech.pending_answer(&cfg),
+                    });
+                self.voice.settings = Some(cfg);
+                self.voice.engine = Some(engine);
+                true
+            }
+            Err(reason) => {
+                let dictating = self.voice.dictation;
+                self.voice_finish();
+                let message = match reason {
+                    Blocked::Unavailable => recognizer::UNAVAILABLE,
+                    Blocked::NoKey => {
+                        "No API key set. Add a Google Gemini key in Settings to use the microphone."
+                    }
+                };
+                if dictating {
+                    self.chat_dictation(json!({"kind":"error","message":message}));
+                } else if matches!(reason, Blocked::NoKey) {
+                    let e = ProviderError::new(
+                        ErrorKind::NoKey,
+                        "No API key set. Add one in Settings.",
+                    );
+                    crate::pipeline::show_failure(&self.shared, &e, "voice", "Google Gemini");
+                } else {
+                    self.show_popup(
+                        target,
+                        Popup::Notice {
+                            action: "Voice".into(),
+                            message: message.into(),
+                        },
+                        None,
+                    );
+                }
+                false
+            }
+        }
+    }
+
     /// The shortcut went down. `accelerator` is the one that is registered, so we know which keys to watch.
     pub(crate) fn press_voice(
         &mut self,
@@ -322,14 +388,9 @@ impl App {
         self.voice.spec = spec;
         self.voice.agent = agent;
         self.voice.pressed_at = Some(Instant::now());
-        // Speech to text is Gemini's; without its key the microphone never opens.
-        let Some(key) = self.shared.store.key("gemini") else {
-            self.voice_finish();
-            let e = ProviderError::new(ErrorKind::NoKey, "No API key set. Add one in Settings.");
-            crate::pipeline::show_failure(&self.shared, &e, "voice", "Google Gemini");
+        if !self.prepare_voice(target) {
             return;
-        };
-        self.voice.key = Some(key);
+        }
         self.claim_escape(EscOwner::Voice);
         self.start_recording(target, my);
         self.voice.guard = Some((my, Instant::now() + MIC_READY, 0));
@@ -350,12 +411,9 @@ impl App {
         self.voice.pressed_at = Some(Instant::now());
         self.voice.dictation = true;
         self.voice.dict_id = id;
-        let Some(key) = self.shared.store.key("gemini") else {
-            self.voice_finish();
-            self.chat_dictation(json!({"kind": "error", "message": "No API key set. Add a Google Gemini key in Settings to use the microphone."}));
+        if !self.prepare_voice(target) {
             return true;
-        };
-        self.voice.key = Some(key);
+        }
         self.voice.guard = Some((my, Instant::now() + MIC_READY, 0));
         self.voice.dict_deadline = Some(Instant::now() + Duration::from_millis(MAX_RECORD_MS));
         self.start_recording(target, my);
@@ -532,23 +590,22 @@ impl App {
         if wav_ms(&wav) < MIN_AUDIO_MS {
             return self.voice_cancel();
         }
+        if !self
+            .voice
+            .recognition_matches(&self.shared.store.load_settings())
+        {
+            return self.voice_cancel();
+        }
         let ctl = CancellationToken::new();
         self.voice.job = Some(ctl.clone());
-        let (shared, key, attempt) = (
-            self.shared.clone(),
-            self.voice.key.clone(),
-            self.voice.attempt,
-        );
+        let Some(engine) = self.voice.engine.take() else {
+            return self.voice_cancel();
+        };
+        let shared = self.shared.clone();
+        let attempt = self.voice.attempt;
         self.rt.spawn(async move {
-            let model =
-                orbit_core::settings::default_model(orbit_core::settings::ProviderId::Gemini)
-                    .to_string();
             let t = std::time::Instant::now();
-            if ctl.is_cancelled() {
-                return;
-            }
-            let r = transcribe_gemini(&reqwest::Client::new(), &model, &wav, key.as_deref(), &ctl)
-                .await;
+            let r = recognizer::dispatch(engine, wav, ctl).await;
             println!("voice transcribe_ms={}", t.elapsed().as_millis());
             let _ = shared.proxy.send_event(Ev::Transcript(attempt, r));
         });
@@ -567,7 +624,11 @@ impl App {
         if self.voice.dictation && !self.chat_can_dictate() {
             return self.cancel_dictation();
         }
+        let Some(cfg) = self.voice.settings.take() else {
+            return self.voice_cancel();
+        };
         let (dictating, agent) = (self.voice.dictation, self.voice.agent);
+        let pending = self.voice.request.take();
         self.voice_finish();
         match r {
             Ok(text) if dictating => {
@@ -585,7 +646,7 @@ impl App {
                 },
                 None,
             ),
-            Ok(text) => self.on_voice_text(target, text, agent),
+            Ok(text) => self.on_voice_text(target, text, agent, cfg, pending),
             Err(e) if dictating => {
                 let m = if e.kind != ErrorKind::Cancelled {
                     e.message
@@ -604,15 +665,16 @@ impl App {
         target: &EventLoopWindowTarget<Ev>,
         text: String,
         agent: bool,
+        cfg: Settings,
+        pending: Option<VoiceRequest>,
     ) {
-        let cfg: Settings = self.shared.store.load_settings();
         let task = if agent {
             Some(text.trim().to_string()).filter(|t| !t.is_empty())
         } else {
             orbit_core::agent::agent_task(&text)
         };
         if let Some(task) = task {
-            if !cfg.agent_control {
+            if !cfg.agent_control || !self.shared.store.load_settings().agent_control {
                 return self.show_popup(
                     target,
                     Popup::Notice {
@@ -627,7 +689,15 @@ impl App {
             return self.start_agent(target, task);
         }
         let shared = self.shared.clone();
-        self.rt.spawn(crate::pipeline::run_voice(shared, text));
+        let Some(request) = pending else { return };
+        let selection = orbit_core::voice::refers_to_selection(&text).then_some(request.selection);
+        self.rt.spawn(crate::pipeline::run_voice(
+            shared,
+            text,
+            cfg,
+            selection,
+            request.answer,
+        ));
     }
 }
 
@@ -645,6 +715,19 @@ mod dictation_tests {
             guard: Some((7, now, 0)),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn changed_recognition_cancels_before_audio_dispatch() {
+        let mut voice = active(Phase::Transcribing);
+        let mut cfg = Settings::default();
+        voice.settings = Some(cfg.clone());
+        cfg.rate = 1.2;
+        assert!(voice.recognition_matches(&cfg));
+        cfg.stt_provider = orbit_core::recognition::RecognitionChoice::Local;
+        assert!(!voice.recognition_matches(&cfg));
+        voice.finish_attempt();
+        assert!(!voice.recognition_matches(&Settings::default()));
     }
 
     #[test]

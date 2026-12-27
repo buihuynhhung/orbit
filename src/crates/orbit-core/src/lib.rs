@@ -21,6 +21,7 @@ pub mod place;
 pub mod privacy;
 pub mod profiles;
 pub mod prompts;
+pub mod recognition;
 pub mod region;
 pub mod settings;
 pub mod shot;

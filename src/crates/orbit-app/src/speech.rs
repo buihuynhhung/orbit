@@ -5,14 +5,14 @@ use crate::pipeline::Shared;
 use crate::sys::screen;
 use crate::{App, EscOwner, Ev};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use orbit_core::settings::TtsProvider;
+use orbit_core::settings::{Settings, SpeechRoute, TtsProvider};
 use orbit_core::speech_text::{chunk_text, detect_lang, next_piece, PIECE_MAX};
 use orbit_providers::tts::{
     stream_gemini, synthesize_openai, GEMINI_BASE, OPENAI_CHUNK_MAX, OPENAI_URL,
 };
 use orbit_providers::{shared_client, CancellationToken, ErrorKind};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 use tao::event_loop::EventLoopWindowTarget;
 use tokio::sync::watch;
@@ -24,8 +24,135 @@ const ERROR_MS: u64 = 2500;
 /// One clip being made.
 type Clip = tokio::task::JoinHandle<Result<Vec<u8>, orbit_providers::ProviderError>>;
 
+/// One immutable playback choice, captured before any asynchronous work.
+#[derive(Debug, PartialEq)]
+pub struct Playback {
+    provider: TtsProvider,
+    voice: String,
+    rate: f64,
+}
+
+impl From<&Settings> for Playback {
+    fn from(settings: &Settings) -> Self {
+        Self {
+            provider: settings.tts_provider,
+            voice: settings.voice.clone(),
+            rate: settings.rate,
+        }
+    }
+}
+
+#[test]
+fn speech_routes_survive_async_settings_changes() {
+    use orbit_core::settings::{action_route, ProviderId};
+    let mut settings = Settings {
+        provider: ProviderId::Ollama,
+        tts_provider: TtsProvider::System,
+        voice: "original".into(),
+        rate: 1.25,
+        ..Settings::default()
+    };
+    let capture = Ev::SpeakText("synthetic".into(), true, Box::new(settings.clone()));
+    settings.provider = ProviderId::Openai;
+    settings.tts_provider = TtsProvider::Gemini;
+    let Ev::SpeakText(_, true, started) = capture else {
+        unreachable!()
+    };
+    assert_eq!(action_route(&started, "translate").0, ProviderId::Ollama);
+    let playback = Playback::from(started.as_ref());
+    let result = Ev::SpeechText(1, Ok("synthetic".into()), playback);
+    settings.voice = "changed".into();
+    settings.rate = 0.5;
+    let Ev::SpeechText(_, _, original) = result else {
+        unreachable!()
+    };
+    assert_eq!(original.provider, TtsProvider::System);
+    assert_eq!(original.voice, "original");
+    assert_eq!(original.rate, 1.25);
+    assert_ne!(original, Playback::from(&settings));
+}
+
+/// A queued reply must not inherit permission from a later re-enable.
+pub struct PendingAnswer {
+    playback: Playback,
+    permission: CancellationToken,
+}
+
+#[test]
+fn pending_answer_stays_silent_after_disable_switch_and_reenable() {
+    let mut speech = SpeechState::default();
+    let mut cfg = Settings {
+        voice_read_answer: true,
+        tts_provider: TtsProvider::Openai,
+        ..Settings::default()
+    };
+    let selection = speech.watch_selection(SpeechRoute::voice(&cfg));
+    let answer = speech.pending_answer(&cfg).unwrap();
+    cfg.voice_read_answer = false;
+    speech.settings_saved(&cfg);
+    assert!(speech.pending_answer(&cfg).is_none());
+    cfg.tts_provider = TtsProvider::System;
+    speech.settings_saved(&cfg);
+    assert!(!selection.cancelled());
+    drop(selection); // the selection has been captured, the reply is still pending
+    cfg.voice_read_answer = true;
+    speech.settings_saved(&cfg);
+    assert!(speech.approve_answer(answer, &cfg).is_none());
+    let fresh = speech.pending_answer(&cfg).unwrap();
+    assert_eq!(
+        speech.approve_answer(fresh, &cfg),
+        Some(Playback::from(&cfg))
+    );
+}
+
+#[test]
+fn pending_answer_checks_current_engine_and_retains_the_original_voice() {
+    let mut speech = SpeechState::default();
+    let mut cfg = Settings {
+        voice_read_answer: true,
+        tts_provider: TtsProvider::Openai,
+        ..Settings::default()
+    };
+    let original = Playback::from(&cfg);
+    let first = speech.pending_answer(&cfg).unwrap();
+    let second = speech.pending_answer(&cfg).unwrap();
+    cfg.rate = 1.25;
+    cfg.voice = "synthetic".into();
+    speech.settings_saved(&cfg);
+    assert_eq!(speech.approve_answer(first, &cfg), Some(original));
+    // Even if no Settings event arrived, do not redirect or use the stale provider.
+    cfg.tts_provider = TtsProvider::System;
+    assert!(speech.approve_answer(second, &cfg).is_none());
+}
+
+#[test]
+fn queued_answer_cannot_regain_permission_when_settings_revert() {
+    for disable in [true, false] {
+        let mut speech = SpeechState::default();
+        let cfg = Settings {
+            voice_read_answer: true,
+            ..Settings::default()
+        };
+        let queued = Ev::SpeakAnswer("synthetic".into(), speech.pending_answer(&cfg).unwrap());
+        let mut changed = cfg.clone();
+        if disable {
+            changed.voice_read_answer = false;
+        } else {
+            changed.tts_provider = TtsProvider::System;
+        }
+        speech.settings_saved(&changed);
+        speech.settings_saved(&cfg);
+        let Ev::SpeakAnswer(_, answer) = queued else {
+            unreachable!()
+        };
+        assert!(speech.approve_answer(answer, &cfg).is_none());
+    }
+}
+
 #[derive(Default)]
 pub struct SpeechState {
+    selections: Vec<Weak<PendingSelection>>,
+    answer_permission: Option<(TtsProvider, CancellationToken)>,
     pub win: Option<Overlay>,
     pub speaking: bool,
     pub hide_at: Option<Instant>,
@@ -33,6 +160,79 @@ pub struct SpeechState {
     pub job_id: u64,
     /// A result card is open at the pointer, so the chip waits above it instead of covering it.
     pub above: bool,
+}
+
+/// A change away and back during a blocking capture still invalidates its text.
+pub struct PendingSelection {
+    route: SpeechRoute,
+    cancel: CancellationToken,
+}
+
+impl PendingSelection {
+    pub fn cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+
+    pub fn valid(&self, store: &crate::store::Store) -> bool {
+        !self.cancel.is_cancelled()
+            && store.matches_speech_route(&self.route)
+            && !self.cancel.is_cancelled()
+    }
+}
+
+impl SpeechState {
+    fn revoke_if_changed(&mut self, cfg: &Settings) {
+        if let Some((provider, permission)) = &self.answer_permission {
+            if !cfg.voice_read_answer || *provider != cfg.tts_provider {
+                permission.cancel();
+                self.answer_permission = None;
+            }
+        }
+    }
+
+    pub fn pending_answer(&mut self, cfg: &Settings) -> Option<PendingAnswer> {
+        self.revoke_if_changed(cfg);
+        cfg.voice_read_answer.then(|| {
+            let (_, permission) = self
+                .answer_permission
+                .get_or_insert_with(|| (cfg.tts_provider, CancellationToken::new()));
+            PendingAnswer {
+                playback: Playback::from(cfg),
+                permission: permission.clone(),
+            }
+        })
+    }
+
+    pub fn approve_answer(&self, answer: PendingAnswer, current: &Settings) -> Option<Playback> {
+        (!answer.permission.is_cancelled()
+            && current.voice_read_answer
+            && current.tts_provider == answer.playback.provider)
+            .then_some(answer.playback)
+    }
+
+    pub fn watch_selection(&mut self, route: SpeechRoute) -> Arc<PendingSelection> {
+        self.selections.retain(|w| w.strong_count() != 0);
+        let pending = Arc::new(PendingSelection {
+            route,
+            cancel: CancellationToken::new(),
+        });
+        self.selections.push(Arc::downgrade(&pending));
+        pending
+    }
+
+    pub fn settings_saved(&mut self, next: &Settings) {
+        self.revoke_if_changed(next);
+        self.selections.retain(|weak| {
+            let Some(pending) = weak.upgrade() else {
+                return false;
+            };
+            if pending.route.matches(next) {
+                return true;
+            }
+            pending.cancel.cancel();
+            false
+        });
+    }
 }
 
 impl App {
@@ -117,10 +317,13 @@ impl App {
         job: u64,
         ctl: &CancellationToken,
         text: &str,
-        voice: &str,
-        rate: f64,
+        playback: Playback,
     ) -> bool {
-        let engine = self.shared.store.load_settings().tts_provider;
+        let Playback {
+            provider: engine,
+            voice,
+            rate,
+        } = playback;
         let limits: Vec<usize> = match engine {
             TtsProvider::Openai => vec![OPENAI_CHUNK_MAX],
             TtsProvider::Gemini | TtsProvider::System => vec![],
@@ -134,7 +337,7 @@ impl App {
         } else {
             // A cloud voice needs a moment for the first sound; say so instead of showing "Reading aloud" over silence.
             self.chip_emit(json!({"mode": "status", "label": "Preparing voice", "audio": true}));
-            let (shared, voice, ctl) = (self.shared.clone(), voice.to_string(), ctl.clone());
+            let (shared, ctl) = (self.shared.clone(), ctl.clone());
             if engine == TtsProvider::Gemini {
                 let (_, rx) = watch::channel((text.to_string(), true));
                 self.rt
@@ -152,8 +355,7 @@ impl App {
         &mut self,
         target: &EventLoopWindowTarget<Ev>,
         text: &str,
-        voice: &str,
-        rate: f64,
+        playback: Playback,
         above: bool,
     ) {
         if chunk_text(text, &[]).is_empty() {
@@ -163,32 +365,47 @@ impl App {
         self.ensure_chip(target);
         let (job, ctl) = self.speech_open();
         self.chip_reveal();
-        self.speech_play(job, &ctl, text, voice, rate);
+        self.speech_play(job, &ctl, text, playback);
     }
 
     /// Translates first (the chip says so), then reads the translation. Esc cancels at either stage.
-    pub(crate) fn speak_translated(&mut self, target: &EventLoopWindowTarget<Ev>, text: String) {
+    pub(crate) fn speak_translated(
+        &mut self,
+        target: &EventLoopWindowTarget<Ev>,
+        text: String,
+        cfg: Settings,
+    ) {
         self.speech.above = false;
         self.ensure_chip(target);
         let (job, ctl) = self.speech_open();
         self.chip_reveal();
         self.chip_emit(json!({"mode": "status", "label": "Translating", "audio": true}));
         let shared = self.shared.clone();
-        let cfg = shared.store.load_settings();
         let live = (cfg.tts_provider == TtsProvider::Gemini).then(|| {
             let (tx, rx) = watch::channel((String::new(), false));
             let (shared, ctl) = (shared.clone(), ctl.clone());
-            self.rt
-                .spawn(play_gemini(shared, job, rx, cfg.voice, cfg.rate, ctl));
+            self.rt.spawn(play_gemini(
+                shared,
+                job,
+                rx,
+                cfg.voice.clone(),
+                cfg.rate,
+                ctl,
+            ));
             tx
         });
         self.rt.spawn(crate::pipeline::translate_for_speech(
-            shared, job, ctl, text, live,
+            shared, job, ctl, text, live, cfg,
         ));
     }
 
     /// The translation is back: read it, or say why not.
-    pub(crate) fn speech_text_ready(&mut self, job: u64, result: Result<String, String>) {
+    pub(crate) fn speech_text_ready(
+        &mut self,
+        job: u64,
+        result: Result<String, String>,
+        playback: Playback,
+    ) {
         if job != self.speech.job_id || !self.speech.speaking {
             return;
         }
@@ -198,8 +415,7 @@ impl App {
         match result {
             Err(m) => self.chip_emit(json!({"mode": "error", "error": m})),
             Ok(text) => {
-                let cfg = self.shared.store.load_settings();
-                if !self.speech_play(job, &ctl, &text, &cfg.voice, cfg.rate) {
+                if !self.speech_play(job, &ctl, &text, playback) {
                     self.chip_emit(json!({"mode": "error", "error": "Nothing to read."}));
                 }
             }
@@ -285,8 +501,8 @@ impl App {
 }
 
 /// Opens the connection while the selection is still being read, which saves its set-up time later.
-pub(crate) async fn warm_voice(shared: Arc<Shared>) {
-    if shared.store.load_settings().tts_provider == TtsProvider::Gemini {
+pub(crate) async fn warm_voice(provider: TtsProvider) {
+    if provider == TtsProvider::Gemini {
         // No key and no text: only the connection matters. Reading the answer to its end puts it back for the next request.
         if let Ok(r) = shared_client().get(GEMINI_BASE).send().await {
             let _ = r.bytes().await;

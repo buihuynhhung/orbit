@@ -61,8 +61,8 @@ Baseline: Orbit 0.0.18. Status values: `todo`, `wip`, `done`, `verified` (done a
 | F-50 | Read aloud | `Ctrl+Alt+R`; again or Esc to stop. Speech chip follows the pointer | done |
 | F-51 | Translate and read | `Ctrl+Alt+T` | done |
 | F-52 | TTS engines | Gemini, OpenAI, Windows system voices. Voice id, speed 0.5-2, preview | done |
-| F-53 | Voice commands | Off by default. Hold `Ctrl+Alt+M`, speak, release. Gemini speech to text with the Gemini key. Selection read only if the request refers to it (English, French, Spanish, German, Arabic phrasing) | done |
-| F-54 | Mic chip and recorder | Level meter chip. Mic open only while keys are held. Audio never recorded or stored | done |
+| F-53 | Voice commands | Off by default. Hold `Ctrl+Alt+M`, speak, release. Gemini recognition by default with the Gemini key. OV-02 permits an unavailable Local preference that blocks recording without fallback. OV-03 shows an empty model list until distribution approval. Selection read only if the request refers to it (English, French, Spanish, German, Arabic phrasing) | done |
+| F-54 | Mic chip and recorder | Level meter chip. For shortcuts the mic opens only while held. Chat uses explicit click dictation. Audio is transient and never saved | done |
 | F-55 | Read voice answers aloud | Off by default. All of a short answer, else first paragraphs up to about 800 characters | done |
 | F-56 | Voice-first Esc | Esc stops voice first, a second Esc closes the card | done |
 

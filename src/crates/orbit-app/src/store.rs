@@ -9,7 +9,9 @@ use orbit_core::chat_history::{
 use orbit_core::history::{
     delete_entry, parse_history, prune_old, push_entry, HistoryEntry, HISTORY_DAYS, MAX_ENTRIES,
 };
-use orbit_core::settings::{migrate_settings, settings_for_disk, try_migrate_settings, Settings};
+use orbit_core::settings::{
+    migrate_settings_with_models, settings_for_disk, try_migrate_settings_with_models, Settings,
+};
 use serde_json::Value;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -53,19 +55,55 @@ impl Store {
         Ok(None)
     }
 
+    pub fn matches_speech_route(&self, route: &orbit_core::settings::SpeechRoute) -> bool {
+        let allowed = crate::model_catalog::approved_ids(crate::model_catalog::CATALOG);
+        self.matches_speech_route_with_models(route, &allowed)
+    }
+
+    pub(crate) fn matches_speech_route_with_models(
+        &self,
+        route: &orbit_core::settings::SpeechRoute,
+        allowed_models: &[&str],
+    ) -> bool {
+        match self.settings_document() {
+            Ok(Some(file)) => try_migrate_settings_with_models(&file, allowed_models)
+                .is_some_and(|cfg| route.matches(&cfg)),
+            Ok(None) => route.matches(&Settings::default()),
+            Err(_) => false,
+        }
+    }
+
     pub fn load_settings(&self) -> Settings {
-        self.settings_document()
-            .ok()
-            .flatten()
-            .map(|v| migrate_settings(&v))
-            .unwrap_or_default()
+        let allowed = crate::model_catalog::approved_ids(crate::model_catalog::CATALOG);
+        self.load_settings_with_models(&allowed)
+    }
+
+    pub(crate) fn load_settings_with_models(&self, allowed_models: &[&str]) -> Settings {
+        match self.settings_document() {
+            Ok(Some(file)) => migrate_settings_with_models(&file, allowed_models),
+            Ok(None) => Settings::default(),
+            // A read failure must not authorize cloud recognition.
+            Err(_) => migrate_settings_with_models(&Value::Null, allowed_models),
+        }
     }
 
     pub fn save_settings(&self, s: &Settings) -> io::Result<()> {
+        let allowed = crate::model_catalog::approved_ids(crate::model_catalog::CATALOG);
+        self.save_settings_with_models(s, &allowed)
+    }
+
+    pub(crate) fn save_settings_with_models(
+        &self,
+        s: &Settings,
+        allowed_models: &[&str],
+    ) -> io::Result<()> {
         let previous = self
             .settings_document()?
             .unwrap_or_else(|| serde_json::json!({}));
-        if try_migrate_settings(&previous).is_none() {
+        if try_migrate_settings_with_models(&previous, allowed_models).is_none_or(|old| {
+            s.stt_provider == orbit_core::recognition::RecognitionChoice::Invalid
+                && old.stt_provider != s.stt_provider
+        }) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Cannot safely update the existing settings file.",
@@ -425,6 +463,122 @@ pub(crate) mod recoverable {
     impl Drop for Temp {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0.dir);
+        }
+    }
+
+    #[test]
+    fn ov02_speech_restart_preserves_local_selection_and_opaque_data() {
+        use orbit_core::settings::validate_settings_with_current as patch;
+        let tmp = Temp::new();
+        let path = tmp.0.dir.join("settings.json");
+        assert_eq!(json!(tmp.0.load_settings())["sttProvider"], "gemini");
+        fs::write(
+            &path,
+            br#"{"future":{"v":1},"provider":"ollama","ttsProvider":"system"}"#,
+        )
+        .unwrap();
+        tmp.0.approve_destination("localhost:9001");
+        let next = patch(
+            &json!({"sttProvider":"local","sttModelId":"whisper-small-int8"}),
+            &tmp.0.load_settings(),
+        )
+        .unwrap();
+        tmp.0.save_settings(&next).unwrap();
+        let restart = Store {
+            dir: tmp.0.dir.clone(),
+            orbit_dir: None,
+        };
+        let later = patch(&json!({"rate":1.5}), &restart.load_settings()).unwrap();
+        restart.save_settings(&later).unwrap();
+        assert!(restart.destination_approved("localhost:9001"));
+        let saved = read_json(&path).unwrap();
+        assert_eq!(saved["future"]["v"], 1);
+        assert_eq!(saved["sttProvider"], "local");
+        assert_eq!(saved["sttModelId"], "whisper-small-int8");
+        assert_eq!(restart.load_settings(), later);
+        for bad in [
+            "{",
+            "null",
+            r#"{"provider":"unknown","sttProvider":"local"}"#,
+        ] {
+            fs::write(&path, bad).unwrap();
+            assert_eq!(json!(restart.load_settings())["sttProvider"], "invalid");
+            assert!(restart.save_settings(&later).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), bad);
+        }
+        fs::write(
+            &path,
+            br#"{"sttProvider":"future","language":"French","extra":5}"#,
+        )
+        .unwrap();
+        let invalid = restart.load_settings();
+        assert_eq!(json!(invalid)["sttProvider"], "invalid");
+        let changed = patch(&json!({"rate":1.25}), &invalid).unwrap();
+        restart.save_settings(&changed).unwrap();
+        assert_eq!(restart.load_settings(), changed);
+        let fixed = patch(&json!({"sttProvider":"local"}), &invalid).unwrap();
+        restart.save_settings(&fixed).unwrap();
+        assert_eq!(restart.load_settings().language, "French");
+        assert_eq!(read_json(&path).unwrap()["extra"], 5);
+    }
+
+    #[test]
+    fn ov03_store_round_trips_non_default_approved_model_id() {
+        use orbit_core::settings::validate_settings_with_current_and_models as patch;
+        let tmp = Temp::new();
+        let allowed = ["whisper-small-int8", "whisper-base-int8"];
+        let selected = patch(
+            &json!({"sttProvider":"local","sttModelId":"whisper-base-int8"}),
+            &tmp.0.load_settings_with_models(&allowed),
+            &allowed,
+        )
+        .unwrap();
+        tmp.0
+            .save_settings_with_models(&selected, &allowed)
+            .unwrap();
+        let restart = Store {
+            dir: tmp.0.dir.clone(),
+            orbit_dir: None,
+        };
+        let loaded = restart.load_settings_with_models(&allowed);
+        assert_eq!(loaded.stt_model_id, "whisper-base-int8");
+        assert_eq!(loaded, selected);
+        // If the catalog no longer approves that model ID, loading fails closed.
+        assert_eq!(
+            json!(restart.load_settings_with_models(&[]))["sttProvider"],
+            "invalid"
+        );
+    }
+
+    #[test]
+    fn ov02_invalid_stt_allows_privacy_opt_out_without_repair() {
+        use orbit_core::settings::validate_settings_with_current as patch;
+        let tmp = Temp::new();
+        let path = tmp.0.dir.join("settings.json");
+        for mut raw in [
+            json!({"sttProvider":"future"}),
+            json!({"sttModelId":"whisper-small-int8"}),
+            json!({"sttProvider":"gemini","sttModelId":null}),
+        ] {
+            raw["history"] = json!(true);
+            raw["chatHistory"] = json!(true);
+            fs::write(&path, raw.to_string()).unwrap();
+            let current = tmp.0.load_settings();
+            assert!(patch(&json!({"sttProvider":"invalid"}), &current).is_err());
+            assert!(patch(&json!({"sttModelId":"whisper-small-int8"}), &current).is_err());
+            let next = patch(&json!({"history":false,"chatHistory":false}), &current).unwrap();
+            tmp.0.save_settings(&next).unwrap();
+            let saved = read_json(&path).unwrap();
+            for k in ["sttProvider", "sttModelId"] {
+                assert_eq!(saved.get(k), raw.get(k));
+            }
+            let restarted = tmp.0.load_settings();
+            assert!(!restarted.history && !restarted.chat_history);
+            assert_eq!(json!(restarted)["sttProvider"], "invalid");
+            let fixed = patch(&json!({"sttProvider":"gemini"}), &restarted).unwrap();
+            tmp.0.save_settings(&fixed).unwrap();
+            assert!(tmp.0.save_settings(&restarted).is_err());
+            assert_eq!(tmp.0.load_settings(), fixed);
         }
     }
 

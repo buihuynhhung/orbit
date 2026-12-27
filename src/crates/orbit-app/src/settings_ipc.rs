@@ -1,14 +1,127 @@
 //! Channels the Settings page calls. Ported from `settings-window.ts` (`initSettings`).
+use crate::model_catalog::{self, DownloadOutcome, ScanPurpose, States, CATALOG};
 use crate::{App, Ev, Target};
 use orbit_core::actions::{default_prompt, ActionKind, BUILTIN};
+use orbit_core::recognition::{ModelReadiness, RecognitionChoice};
 use orbit_core::settings::{
-    normalize_custom_url, valid_model, validate_key, validate_settings,
-    validate_settings_with_current, ProviderId, Settings, PROVIDERS,
+    normalize_custom_url, valid_model, validate_key, validate_settings_with_current_and_models,
+    ProviderId, Settings, PROVIDERS,
 };
 use serde_json::{json, Value};
 
 const LANGUAGES: &str = include_str!("../../../ui/languages.json");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Native Settings window generation and page-local promise ID.
+pub type Reply = (u64, u64);
+
+pub fn reply_id((window, id): Reply, current: u64) -> Option<u64> {
+    (window == current).then_some(id)
+}
+
+fn read_scan(started: u64, current: u64, states: States) -> Option<States> {
+    (started == current).then_some(states)
+}
+
+#[test]
+fn ov03_late_scan_cannot_replace_finished_installation() {
+    use crate::model_store::{inspect, install};
+    use std::io::Write;
+    let tmp = crate::store::recoverable::Temp::new();
+    let root = &tmp.0.dir;
+    let model = model_catalog::Model {
+        id: "synthetic",
+        version: 1,
+        languages: "vi",
+        license: "MIT",
+        files: &[model_catalog::Asset {
+            name: "model.bin",
+            url: "https://models.example.org/model.bin",
+            bytes: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        }],
+    };
+    let scan = || vec![(model.id, inspect(root, &model))];
+    // Hold back the result obtained during staging until publication completes.
+    let mut before = vec![];
+    install(
+        root,
+        &model,
+        &orbit_providers::CancellationToken::new(),
+        |_, file| {
+            before = scan();
+            file.write_all(b"abc")
+        },
+    )
+    .unwrap();
+    let after = scan();
+    assert_eq!(before[0].1, ModelReadiness::Damaged);
+    assert_eq!(after[0].1, ModelReadiness::Ready);
+    // Settings reopened in generation 2 while generation 1's download was running.
+    assert_eq!(reply_id((2, 1), 2), Some(1));
+    assert_eq!(reply_id((1, 1), 2), None);
+    assert_eq!(read_scan(4, 5, before), None);
+    assert_eq!(read_scan(5, 5, after.clone()), Some(after));
+}
+
+fn schedule_removal(
+    rt: &tokio::runtime::Handle,
+    remove: impl FnOnce() -> bool + Send + 'static,
+    finish: impl FnOnce(bool) + Send + 'static,
+) {
+    rt.spawn_blocking(move || finish(remove()));
+}
+
+fn settings_patch(args: &Value, current: &Settings) -> Result<Settings, String> {
+    settings_patch_for_catalog(args, current, CATALOG)
+}
+
+fn settings_patch_for_catalog(
+    args: &Value,
+    current: &Settings,
+    catalog: &[model_catalog::Model],
+) -> Result<Settings, String> {
+    let Some([patch @ Value::Object(fields)]) = args.as_array().map(Vec::as_slice) else {
+        return Err("Could not save. Try again.".into());
+    };
+    if fields
+        .keys()
+        .any(|key| key.starts_with("stt") && !matches!(key.as_str(), "sttProvider" | "sttModelId"))
+    {
+        return Err("Choose a valid speech recognition provider and model.".into());
+    }
+    let allowed = model_catalog::approved_ids(catalog);
+    validate_settings_with_current_and_models(patch, current, &allowed)
+}
+
+fn select_model_settings(
+    catalog: &[model_catalog::Model],
+    args: &Value,
+    states: &States,
+    current: &Settings,
+) -> Option<Settings> {
+    let (cmd, model) = model_catalog::request(catalog, args)?;
+    if cmd != "select" || current.stt_provider != RecognitionChoice::Local {
+        return None;
+    }
+    let (_, status) = states.iter().find(|s| s.0 == model.id)?;
+    if *status != ModelReadiness::Ready {
+        return None;
+    }
+    settings_patch_for_catalog(
+        &json!([{"sttProvider":"local","sttModelId":model.id}]),
+        current,
+        catalog,
+    )
+    .ok()
+}
+
+fn preview_playback(current: &Settings, args: &Value) -> Result<crate::speech::Playback, String> {
+    let patch = json!({"voice": args[0], "rate": args[1]});
+    let allowed = model_catalog::approved_ids(CATALOG);
+    validate_settings_with_current_and_models(&patch, current, &allowed)
+        .map(|v| crate::speech::Playback::from(&v))
+}
 
 fn valid_authority(host: &str) -> bool {
     !host.is_empty()
@@ -90,6 +203,7 @@ fn profile_apps_payload(mut names: Vec<String>) -> Value {
 #[test]
 fn profile_templates_preserve_order_and_do_not_replace_existing_settings() {
     use orbit_core::i18n::UiLang;
+    use orbit_core::settings::validate_settings_with_current;
     let templates = profile_templates(UiLang::En);
     assert_eq!(
         templates,
@@ -180,7 +294,196 @@ impl App {
         }
     }
 
-    fn settings_payload(&self) -> Value {
+    fn model_entries(&self, states: &States, cfg: &Settings) -> Vec<Value> {
+        model_catalog::entries(
+            CATALOG,
+            states,
+            &cfg.stt_model_id,
+            self.model_download.as_ref().map(|job| job.id),
+        )
+    }
+
+    fn scan_models(&self, id: u64, purpose: ScanPurpose) {
+        let root = self.shared.store.dir.clone();
+        let proxy = self.proxy.clone();
+        let reply = (self.settings_generation, id);
+        self.rt.spawn_blocking(move || {
+            let states = model_catalog::scan(&root);
+            let _ = proxy.send_event(Ev::SpeechModels(reply, purpose, states));
+        });
+    }
+
+    fn model_request(&mut self, id: u64, args: &Value) {
+        let reject = || self.settings_resolve(Some(id), json!({"ok":false}));
+        let Some((cmd, model)) = model_catalog::request(CATALOG, args) else {
+            return reject();
+        };
+        if cmd == "cancel" {
+            if let Some(job) = self
+                .model_download
+                .as_mut()
+                .filter(|j| j.id == model.id && j.cancel_reply.is_none())
+            {
+                job.cancel_reply = Some((self.settings_generation, id));
+                job.cancel.cancel();
+            } else {
+                self.settings_resolve(Some(id), json!({"ok":false}));
+            }
+            return;
+        }
+        if self.model_download.is_some()
+            || self.model_removal.is_some()
+            || self.shared.store.load_settings().stt_provider != RecognitionChoice::Local
+        {
+            return reject();
+        }
+        if !matches!(cmd, "download" | "retry") {
+            return self.scan_models(id, ScanPurpose::Action(self.model_revision, args.clone()));
+        }
+        let cancel = orbit_providers::CancellationToken::new();
+        self.model_download = Some(model_catalog::Download {
+            id: model.id,
+            cancel: cancel.clone(),
+            cancel_reply: None,
+        });
+        let proxy = self.proxy.clone();
+        let root = self.shared.store.dir.clone();
+        let reply = (self.settings_generation, id);
+        self.rt.spawn_blocking(move || {
+            let result = model_catalog::download(&root, &model, &cancel);
+            let outcome = DownloadOutcome::from_result(result, &cancel);
+            let _ = proxy.send_event(Ev::SpeechModels(
+                reply,
+                ScanPurpose::Finished(outcome),
+                model_catalog::scan(&root),
+            ));
+        });
+    }
+
+    pub(crate) fn models_scanned(&mut self, reply: Reply, purpose: ScanPurpose, states: States) {
+        let id = reply_id(reply, self.settings_generation);
+        if !matches!(purpose, ScanPurpose::Finished(_) | ScanPurpose::Removed(_))
+            && (id.is_none() || self.settings.is_none())
+        {
+            return;
+        }
+        let mut cancel_reply = None;
+        let mut cancelled = false;
+        let ok = match purpose {
+            ScanPurpose::Status(started) => {
+                let payload = if self.model_download.is_some() || self.model_removal.is_some() {
+                    json!({"busy":true})
+                } else if let Some(fresh) = read_scan(started, self.model_revision, states) {
+                    model_catalog::status_payload(&fresh)
+                } else {
+                    return self.scan_models(reply.1, ScanPurpose::Status(self.model_revision));
+                };
+                return self.settings_resolve(id, payload);
+            }
+            ScanPurpose::Settings(started) => {
+                if let Some(waiting) = &mut self.model_removal {
+                    waiting.push(reply);
+                    return;
+                }
+                // An older worker may finish after the installing flag has cleared.
+                // Keep the original promise pending until we have a fresh snapshot.
+                let Some(states) = read_scan(started, self.model_revision, states) else {
+                    return self.scan_models(reply.1, ScanPurpose::Settings(self.model_revision));
+                };
+                return self.settings_resolve(id, self.settings_payload(&states));
+            }
+            ScanPurpose::Finished(outcome) => {
+                // Even failure or cancellation may have changed staging files.
+                self.model_revision += 1;
+                cancel_reply = self.model_download.take().and_then(|j| j.cancel_reply);
+                cancelled = outcome == DownloadOutcome::Cancelled;
+                outcome == DownloadOutcome::Installed
+            }
+            ScanPurpose::Removed(ok) => {
+                self.model_revision += 1;
+                for read in self.model_removal.take().unwrap_or_default() {
+                    if let Some(read_id) = reply_id(read, self.settings_generation) {
+                        self.settings_resolve(Some(read_id), self.settings_payload(&states));
+                    }
+                }
+                ok
+            }
+            ScanPurpose::Action(started, _) if started != self.model_revision => {
+                return self.settings_resolve(id, json!({"ok":false}));
+            }
+            ScanPurpose::Action(_, args) => match self.apply_model_action(reply, &args, &states) {
+                Some(ok) => ok,
+                None => return,
+            },
+        };
+        let entries = self.model_entries(&states, &self.shared.store.load_settings());
+        self.settings_resolve(
+            id,
+            json!({"ok":ok,"cancelled":cancelled,"speechModels":entries}),
+        );
+        if let Some(cancel) = cancel_reply {
+            self.settings_resolve(
+                reply_id(cancel, self.settings_generation),
+                json!({"ok":cancelled,"speechModels":entries}),
+            );
+        }
+    }
+
+    // None means the worker owns the reply.
+    fn apply_model_action(&mut self, reply: Reply, args: &Value, states: &States) -> Option<bool> {
+        let Some((cmd, model)) = model_catalog::request(CATALOG, args) else {
+            return Some(false);
+        };
+        let current = self.shared.store.load_settings();
+        if self.model_download.is_some()
+            || self.model_removal.is_some()
+            || current.stt_provider != RecognitionChoice::Local
+        {
+            return Some(false);
+        }
+        let replacement = states
+            .iter()
+            .any(|&(id, status)| id != model.id && status == ModelReadiness::Ready);
+        if !states.iter().any(|s| s.0 == model.id) {
+            return Some(false);
+        }
+        if cmd == "select" {
+            let Some(next) = select_model_settings(CATALOG, args, states, &current) else {
+                return Some(false);
+            };
+            let shared = self.shared.clone();
+            return Some(
+                self.save(&next, || shared.store.save_settings(&next))
+                    .is_ok(),
+            );
+        }
+        if !model_catalog::can_remove(
+            cmd,
+            current.stt_model_id == model.id,
+            replacement,
+            self.voice_busy(),
+        ) {
+            return Some(false);
+        }
+        self.model_removal = Some(Vec::new());
+        let root = self.shared.store.dir.clone();
+        let scan_root = root.clone();
+        let proxy = self.proxy.clone();
+        schedule_removal(
+            &self.rt,
+            move || crate::model_store::remove(&root, &model).is_ok(),
+            move |ok| {
+                let _ = proxy.send_event(Ev::SpeechModels(
+                    reply,
+                    ScanPurpose::Removed(ok),
+                    model_catalog::scan(&scan_root),
+                ));
+            },
+        );
+        None
+    }
+
+    fn settings_payload(&self, states: &States) -> Value {
         let cfg = self.shared.store.load_settings();
         let secrets = self.shared.store.secrets();
         let providers: Vec<Value> = PROVIDERS.iter().map(|p| json!({"id": p.id, "label": p.label, "defaultModel": p.default_model, "keyless": p.keyless})).collect();
@@ -207,6 +510,8 @@ impl App {
             "actionIcons": icons,
             "typeIcons": type_icons,
             "settings": cfg,
+            "sttReadiness": crate::recognizer::readiness(&cfg),
+            "speechModels": self.model_entries(states,&cfg),
             "providers": providers,
             "defaults": Settings::default(),
             "builtins": builtins,
@@ -235,11 +540,38 @@ impl App {
     }
 
     pub(crate) fn settings_ipc(&mut self, msg: &Value) {
+        let generation = self.settings_generation;
         let ch = msg["ch"].as_str().unwrap_or("");
         let id = msg["id"].as_u64();
         let a = &msg["a"];
         let reply = match ch {
-            "settings-get" => self.settings_payload(),
+            "settings-get" if CATALOG.is_empty() => self.settings_payload(&Vec::new()),
+            "settings-get" if self.model_removal.is_some() => {
+                if let (Some(waiting), Some(id)) = (&mut self.model_removal, id) {
+                    waiting.push((self.settings_generation, id));
+                }
+                return;
+            }
+            "settings-get" => {
+                return self.scan_models(
+                    id.unwrap_or_default(),
+                    ScanPurpose::Settings(self.model_revision),
+                )
+            }
+            "settings-speech-model-status" => {
+                let Some(id) = id else { return };
+                let busy = self.model_download.is_some() || self.model_removal.is_some();
+                match model_catalog::status_reply(a, busy, CATALOG.is_empty()) {
+                    Some(value) => value,
+                    None => return self.scan_models(id, ScanPurpose::Status(self.model_revision)),
+                }
+            }
+            "settings-speech-model" => {
+                if let Some(id) = id {
+                    self.model_request(id, a)
+                }
+                return;
+            }
             "settings-destinations" => destination_list(&self.shared.store),
             "settings-revoke" => match revoke_target(a) {
                 Ok(host) => match self.shared.revoke_destination(host) {
@@ -276,14 +608,15 @@ impl App {
                         .ok()
                         .and_then(Result::ok)
                         .unwrap_or_default();
-                    let _ = proxy.send_event(Ev::Resolve(id, profile_apps_payload(names)));
+                    let _ = proxy
+                        .send_event(Ev::Resolve((generation, id), profile_apps_payload(names)));
                 });
                 return;
             }
             "companion-image" => self.companion_set_image(&a[0]),
             "settings-save" => {
                 let current = self.shared.store.load_settings();
-                match validate_settings_with_current(&a[0], &current) {
+                match settings_patch(a, &current) {
                     Err(error) => json!({"ok": false, "error": error}),
                     Ok(next) => {
                         let shared = self.shared.clone();
@@ -331,7 +664,9 @@ impl App {
                 let shared = self.shared.clone();
                 self.rt.spawn(async move {
                     let r = crate::pipeline::test_connection(&shared, p, &model).await;
-                    let _ = shared.proxy.send_event(Ev::Resolve(id.unwrap_or(0), r));
+                    let _ = shared
+                        .proxy
+                        .send_event(Ev::Resolve((generation, id.unwrap_or(0)), r));
                 });
                 return;
             }
@@ -339,7 +674,9 @@ impl App {
                 let shared = self.shared.clone();
                 self.rt.spawn(async move {
                     let r = crate::pipeline::ollama_status(&shared).await;
-                    let _ = shared.proxy.send_event(Ev::Resolve(id.unwrap_or(0), r));
+                    let _ = shared
+                        .proxy
+                        .send_event(Ev::Resolve((generation, id.unwrap_or(0)), r));
                 });
                 return;
             }
@@ -373,7 +710,9 @@ impl App {
                         Ok(models) => json!({"ok": true, "models": models}),
                         Err(e) => json!({"ok": false, "error": e.message}),
                     };
-                    let _ = shared.proxy.send_event(Ev::Resolve(id.unwrap_or(0), r));
+                    let _ = shared
+                        .proxy
+                        .send_event(Ev::Resolve((generation, id.unwrap_or(0)), r));
                 });
                 return;
             }
@@ -399,14 +738,10 @@ impl App {
                 return;
             }
             "settings-speak-test" => {
-                let mut cur =
-                    serde_json::to_value(self.shared.store.load_settings()).unwrap_or(Value::Null);
-                cur["voice"] = a[0].clone();
-                cur["rate"] = a[1].clone();
-                match validate_settings(&cur) {
+                match preview_playback(&self.shared.store.load_settings(), a) {
                     Err(error) => json!({"ok": false, "error": error}),
-                    Ok(v) => {
-                        let _ = self.proxy.send_event(Ev::SpeakTest(v.voice, v.rate));
+                    Ok(playback) => {
+                        let _ = self.proxy.send_event(Ev::SpeakTest(playback));
                         json!({"ok": true})
                     }
                 }
@@ -563,6 +898,17 @@ impl SaveRuntime for App {
         self.hk.extend(targets);
     }
     fn effects(&mut self, next: &Settings) {
+        self.speech.settings_saved(next);
+        if self
+            .manual_speech
+            .as_ref()
+            .is_some_and(|pending| pending.cancelled())
+        {
+            self.settle_manual(String::new());
+        }
+        if self.voice_busy() && !self.voice.recognition_matches(next) {
+            self.voice_cancel();
+        }
         if self
             .chat_ctx
             .as_ref()
@@ -593,6 +939,173 @@ impl SaveRuntime for App {
 #[cfg(test)]
 mod recoverable {
     use super::*;
+    use orbit_core::settings::validate_settings_with_current;
+    #[test]
+    fn invalid_recognition_does_not_block_validated_voice_preview() {
+        let current = orbit_core::settings::migrate_settings(
+            &json!({"sttProvider":"future","ttsProvider":"system"}),
+        );
+        let expected = Settings {
+            voice: "sample".into(),
+            rate: 1.25,
+            ..current.clone()
+        };
+        assert_eq!(
+            preview_playback(&current, &json!(["sample", 1.25])).unwrap(),
+            crate::speech::Playback::from(&expected)
+        );
+        assert_eq!(current.stt_provider, RecognitionChoice::Invalid);
+        assert!(preview_playback(&current, &json!(["sample", 2.5])).is_err());
+        assert!(preview_playback(&current, &json!(["bad\nvoice", 1.0])).is_err());
+    }
+
+    #[test]
+    fn stale_connection_success_cannot_complete_a_reopened_windows_failed_stt_save() {
+        let current = 2;
+        let pending_save = 3;
+        let events = [
+            Ev::Resolve((1, 3), json!({"ok": true})),
+            Ev::Resolve((current, 3), json!({"ok": false})),
+        ];
+        // The bridge consumes the first matching reply and drops duplicates.
+        let first = events.into_iter().find_map(|event| match event {
+            Ev::Resolve(reply, value) if reply_id(reply, current) == Some(pending_save) => {
+                Some(value)
+            }
+            _ => None,
+        });
+        assert_eq!(first, Some(json!({"ok": false})));
+    }
+
+    #[test]
+    fn ov03_removal_runs_off_the_calling_thread_and_reports_failure() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let caller = std::thread::current().id();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = tx.clone();
+        schedule_removal(
+            rt.handle(),
+            move || {
+                worker.send((std::thread::current().id(), true)).unwrap();
+                false
+            },
+            move |ok| tx.send((std::thread::current().id(), ok)).unwrap(),
+        );
+        let timeout = std::time::Duration::from_secs(5);
+        let (thread, _) = rx.recv_timeout(timeout).unwrap();
+        assert_ne!(thread, caller);
+        assert_eq!(rx.recv_timeout(timeout).unwrap(), (thread, false));
+    }
+
+    #[test]
+    fn ov02_save_requires_one_object_and_rejects_native_only_fields() {
+        let cfg = Settings::default();
+        for args in [
+            json!({}),
+            json!([]),
+            json!([null]),
+            json!([[]]),
+            json!([{"sttProvider":"local"}, "extra"]),
+            json!([{"sttProvider":"local","sttModelPath":"weights.onnx"}]),
+            json!([{"sttReadiness":"ready"}]),
+        ] {
+            assert!(settings_patch(&args, &cfg).is_err());
+        }
+        assert!(settings_patch(&json!([{"sttProvider":"local"}]), &cfg).is_ok());
+    }
+
+    #[test]
+    fn ov02_failed_persistence_cannot_activate_a_new_recognition_route() {
+        let mut rt = Fake::default();
+        let local =
+            validate_settings_with_current(&json!({"sttProvider":"local"}), &Settings::default())
+                .unwrap();
+        rt.save(&local, || Ok(())).unwrap();
+        assert!(rt
+            .save(&Settings::default(), || Err(std::io::Error::other(
+                "disk full"
+            )))
+            .is_err());
+        assert_eq!(json!(rt.effects.last().unwrap())["sttProvider"], "local");
+    }
+
+    #[test]
+    fn ov03_selecting_non_default_catalog_model_updates_stt_model_id() {
+        assert!(CATALOG.is_empty());
+        let current =
+            validate_settings_with_current(&json!({"sttProvider":"local"}), &Settings::default())
+                .unwrap();
+        // Production catalog is empty, so unapproved IDs are still rejected.
+        assert!(settings_patch(
+            &json!([{"sttProvider":"local","sttModelId":"whisper-base-int8"}]),
+            &current,
+        )
+        .is_err());
+
+        const ASSET: model_catalog::Asset = model_catalog::Asset {
+            name: "model.bin",
+            url: "https://models.example.org/model.bin",
+            bytes: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        };
+        const CATALOG_MULTI: [model_catalog::Model; 2] = [
+            model_catalog::Model {
+                id: "whisper-small-int8",
+                version: 1,
+                files: &[ASSET],
+                languages: "vi,en",
+                license: "MIT",
+            },
+            model_catalog::Model {
+                id: "whisper-base-int8",
+                version: 1,
+                files: &[ASSET],
+                languages: "vi,en",
+                license: "MIT",
+            },
+        ];
+        let ready = vec![
+            ("whisper-small-int8", ModelReadiness::Ready),
+            ("whisper-base-int8", ModelReadiness::Ready),
+        ];
+        let next = select_model_settings(
+            &CATALOG_MULTI,
+            &json!(["select", "whisper-base-int8", 1]),
+            &ready,
+            &current,
+        )
+        .unwrap();
+        assert_eq!(next.stt_provider, RecognitionChoice::Local);
+        assert_eq!(next.stt_model_id, "whisper-base-int8");
+
+        // Unrelated partial saves preserve the selected non-default model ID.
+        let themed =
+            settings_patch_for_catalog(&json!([{"theme":"dark"}]), &next, &CATALOG_MULTI).unwrap();
+        assert_eq!(themed.stt_provider, RecognitionChoice::Local);
+        assert_eq!(themed.stt_model_id, "whisper-base-int8");
+
+        // Non-ready or unapproved models cannot be selected.
+        let missing = vec![
+            ("whisper-small-int8", ModelReadiness::Ready),
+            ("whisper-base-int8", ModelReadiness::Missing),
+        ];
+        assert!(select_model_settings(
+            &CATALOG_MULTI,
+            &json!(["select", "whisper-base-int8", 1]),
+            &missing,
+            &current,
+        )
+        .is_none());
+        assert!(select_model_settings(
+            &CATALOG_MULTI,
+            &json!(["select", "future", 1]),
+            &ready,
+            &current,
+        )
+        .is_none());
+    }
     #[derive(Default)]
     struct Fake {
         bound: Bindings,

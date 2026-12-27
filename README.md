@@ -181,7 +181,7 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 | **Your text** | Goes to the AI you chose, and only when you pick an action. With Ollama it stays on your PC. |
 | **Your API key** | Stays on your PC, encrypted. It is sent only to the AI it belongs to. |
 | **Screen text and screenshots** | The picture is never sent. Orbit reads the words on your PC. |
-| **Your voice** | Off by default. While you hold the shortcut, the audio goes to Google Gemini to become text. |
+| **Your voice** | Voice commands are off by default. Gemini receives audio for recognition. In the development build, Settings > Voice separates recognition from playback. Selecting Local (unavailable) blocks recording until you explicitly choose Gemini again. The local model list is empty pending approval. Opening Settings starts no download. |
 | **Computer control** | Experimental and off by default. It sends pictures of your screen to Google Gemini while it works. |
 | **What you are working in** | Off by default. If you turn on Share what I am working in, the name of the app and the title of the window in front go to your AI unless excluded or removed in preview. |
 | **The window you ask the companion about** | Off by default. If you turn on Let the companion see the window, a picture of that window, and on Windows the button names and text read in it, go to your AI when included in the question and allowed by the exclusion rules. Never while a password box has focus, never saved. |
