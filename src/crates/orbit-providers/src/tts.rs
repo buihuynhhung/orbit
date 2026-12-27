@@ -924,4 +924,73 @@ mod tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn ov06_cloud_tts_adapters_reject_redirects_and_never_forward_keys_or_text() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let client = crate::shared_client();
+        let c = CancellationToken::new();
+
+        for name in [
+            "openai",
+            "elevenlabs",
+            "fishaudio",
+            "vieneu",
+            "elevenlabs-list",
+            "fishaudio-list",
+        ] {
+            let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", origin.local_addr().unwrap());
+            let target = other.local_addr().unwrap();
+            let redirect = async move {
+                let (mut socket, _) = origin.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await.unwrap();
+                let reply = format!(
+                    "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{target}/leak\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                socket.write_all(reply.as_bytes()).await.unwrap();
+                socket.shutdown().await.unwrap();
+            };
+            let call = async {
+                let failed = match name {
+                    "openai" => {
+                        synthesize_openai(client, &base, "secret-text", Some("k"), "nova", &c)
+                            .await
+                            .is_err()
+                    }
+                    "elevenlabs" => {
+                        synthesize_elevenlabs(client, &base, "secret-text", Some("k"), "v1", &c)
+                            .await
+                            .is_err()
+                    }
+                    "fishaudio" => {
+                        synthesize_fish_audio(client, &base, "secret-text", Some("k"), "r1", &c)
+                            .await
+                            .is_err()
+                    }
+                    "vieneu" => {
+                        synthesize_vieneu(client, &base, "secret-text", Some("k"), "binh", &c)
+                            .await
+                            .is_err()
+                    }
+                    "elevenlabs-list" => list_elevenlabs_voices(client, &base, Some("k"), &c)
+                        .await
+                        .is_err(),
+                    _ => list_fish_audio_voices(client, &base, Some("k"), &c)
+                        .await
+                        .is_err(),
+                };
+                assert!(failed, "{name} must reject 307 redirect");
+            };
+            tokio::select! {
+                ((), ()) = async { tokio::join!(call, redirect) } => {}
+                _ = other.accept() => panic!("{name} contacted redirect target"),
+                _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => panic!("{name} timed out"),
+            }
+        }
+    }
 }

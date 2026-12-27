@@ -461,6 +461,8 @@
         </div>
         <div id="speechmodels" hidden aria-live="polite"></div>
         <span hidden id="removemodelquestion">Remove the selected model? Local speech recognition will remain unavailable until you select a replacement.</span>
+        <span hidden id="voicereadquestion">Read voice answers aloud with {provider}? Orbit will send the answer text to {provider}, which may incur provider charges. You can turn this off at any time.</span>
+        <span hidden id="speaktestquestion">Test voice with {provider}? Orbit will send only the fixed sample sentence to {provider}, which may incur provider charges.</span>
         <div class="row">
           <label class="name" for="voicecmd">Voice commands<small>Hold a shortcut and speak a request. Off by default</small></label>
           <div class="ctl"><input id="voicecmd" class="switch" type="checkbox" role="switch" /></div>
@@ -929,6 +931,20 @@
   let ttsVoices = {};
   const cloudVoiceLists = { elevenlabs: [], fishaudio: [] };
   let voiceRefreshGen = 0;
+
+  const TTS_PROVIDER_LABELS = {
+    gemini: "Google Gemini",
+    openai: "OpenAI",
+    elevenlabs: "ElevenLabs",
+    fishaudio: "Fish Audio",
+    vieneu: "VieNeu",
+  };
+  function confirmCloudPlayback(eng, templateId) {
+    if (eng === "system") return true;
+    const label = TTS_PROVIDER_LABELS[eng] || eng;
+    const tpl = $(templateId).textContent || "";
+    return confirm(tpl.replaceAll("{provider}", label));
+  }
 
   function isExtraCloudTts(eng) {
     return eng === "elevenlabs" || eng === "fishaudio" || eng === "vieneu";
@@ -2412,7 +2428,13 @@
   $("hlpointer").onchange = save;
   $("savedshots").onchange = save;
   $("voicecmd").onchange = save;
-  $("voiceread").onchange = save;
+  $("voiceread").onchange = () => {
+    if ($("voiceread").checked && !confirmCloudPlayback($("tts").value, "voicereadquestion")) {
+      $("voiceread").checked = false;
+      return;
+    }
+    save();
+  };
   $("agentctl").onchange = save;
   $("updates").onchange = save;
   $("popupclose").oninput = later;
@@ -2533,6 +2555,7 @@
   $("showtour").onclick = () => orbit.showTutorial();
   $("speaktest").onclick = async () => {
     const eng = $("tts").value;
+    if (!confirmCloudPlayback(eng, "speaktestquestion")) return;
     const my = voiceRefreshGen;
     const r = await window.orbit.speakTest(activeTtsVoice(), parseFloat($("rate").value), eng);
     if (my !== voiceRefreshGen || $("tts").value !== eng) return;

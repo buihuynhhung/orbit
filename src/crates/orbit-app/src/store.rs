@@ -524,6 +524,79 @@ pub(crate) mod recoverable {
     }
 
     #[test]
+    fn ov06_voice_history_and_temporary_chat_keep_audio_and_unsent_transcripts_off_disk() {
+        let tmp = Temp::new();
+        let store = &tmp.0;
+        let settings_path = store.dir.join("settings.json");
+        let history_path = store.dir.join("history.json");
+        let chat_history_path = store.dir.join("chat-history.json");
+
+        // Saving voice/playback preferences never creates action or chat history files.
+        let cfg = orbit_core::settings::validate_settings_with_current(
+            &json!({
+                "sttProvider": "local",
+                "ttsProvider": "vieneu",
+                "ttsVoices": {"vieneu": "binh", "elevenlabs": "el-1", "fishaudio": "fa-1"},
+                "history": true,
+                "chatHistory": true
+            }),
+            &store.load_settings(),
+        )
+        .unwrap();
+        store.save_settings(&cfg).unwrap();
+        assert!(!history_path.exists());
+        assert!(!chat_history_path.exists());
+
+        // Temporary Chat never writes to chat-history.json even when global chatHistory is enabled.
+        let mut saves = crate::chat_saves::ChatSaves::fresh(true);
+        let state = orbit_core::chat_route::ConversationState::default();
+        saves.begin(1, &cfg, &state, false);
+        let question = orbit_core::chat::ChatMessage {
+            role: orbit_core::chat::Role::User,
+            content: "unsent temporary transcript".into(),
+            attachments: None,
+        };
+        assert!(saves.complete(1, question, "synthetic reply").is_none());
+        assert!(!chat_history_path.exists());
+        assert!(!history_path.exists());
+
+        // Each cloud playback provider maps to a distinct credential account; system has none.
+        use orbit_core::settings::TtsProvider;
+        assert_eq!(TtsProvider::System.secret_account(), None);
+        assert_eq!(TtsProvider::Openai.secret_account(), Some("openai"));
+        assert_eq!(TtsProvider::Gemini.secret_account(), Some("gemini"));
+        assert_eq!(TtsProvider::Elevenlabs.secret_account(), Some("elevenlabs"));
+        assert_eq!(TtsProvider::Fishaudio.secret_account(), Some("fishaudio"));
+        assert_eq!(TtsProvider::Vieneu.secret_account(), Some("vieneu"));
+
+        // Windows DPAPI storage is isolated inside `tmp.0.dir`. On Linux, Secrets uses the host
+        // D-Bus Secret Service, which is neither isolated to `tmp.0.dir` nor running on headless CI.
+        #[cfg(windows)]
+        {
+            let secrets = store.secrets();
+            secrets.set("elevenlabs", "synthetic-el-secret").unwrap();
+            secrets.set("fishaudio", "synthetic-fa-secret").unwrap();
+            secrets.set("vieneu", "synthetic-vn-secret").unwrap();
+            assert!(secrets.has("elevenlabs") && secrets.has("fishaudio") && secrets.has("vieneu"));
+            let disk_settings = fs::read_to_string(&settings_path).unwrap();
+            for secret in [
+                "synthetic-el-secret",
+                "synthetic-fa-secret",
+                "synthetic-vn-secret",
+            ] {
+                assert!(!disk_settings.contains(secret));
+            }
+            secrets.clear("fishaudio");
+            assert!(secrets.has("elevenlabs"));
+            assert!(!secrets.has("fishaudio"));
+            assert!(secrets.has("vieneu"));
+            secrets.clear("elevenlabs");
+            secrets.clear("vieneu");
+        }
+        let _ = settings_path;
+    }
+
+    #[test]
     fn ov03_store_round_trips_non_default_approved_model_id() {
         use orbit_core::recognition::DEFAULT_MODEL_ID;
         use orbit_core::settings::validate_settings_with_current_and_models as patch;

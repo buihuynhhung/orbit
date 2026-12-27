@@ -386,21 +386,8 @@ impl App {
         self.chip_reveal();
         self.chip_emit(json!({"mode": "status", "label": "Translating", "audio": true}));
         let shared = self.shared.clone();
-        let live = (cfg.tts_provider == TtsProvider::Gemini).then(|| {
-            let (tx, rx) = watch::channel((String::new(), false));
-            let (shared, ctl) = (shared.clone(), ctl.clone());
-            self.rt.spawn(play_gemini(
-                shared,
-                job,
-                rx,
-                cfg.voice.clone(),
-                cfg.rate,
-                ctl,
-            ));
-            tx
-        });
         self.rt.spawn(crate::pipeline::translate_for_speech(
-            shared, job, ctl, text, live, cfg,
+            shared, job, ctl, text, cfg,
         ));
     }
 
@@ -505,14 +492,56 @@ impl App {
     }
 }
 
+pub(crate) fn should_warm_voice(
+    provider: TtsProvider,
+    has_gemini_key: bool,
+    translate_approved: bool,
+) -> bool {
+    provider == TtsProvider::Gemini && has_gemini_key && translate_approved
+}
+
 /// Opens the connection while the selection is still being read, which saves its set-up time later.
-pub(crate) async fn warm_voice(provider: TtsProvider) {
-    if provider == TtsProvider::Gemini {
+pub(crate) async fn warm_voice(
+    provider: TtsProvider,
+    has_gemini_key: bool,
+    translate_approved: bool,
+) {
+    if should_warm_voice(provider, has_gemini_key, translate_approved) {
         // No key and no text: only the connection matters. Reading the answer to its end puts it back for the next request.
         if let Ok(r) = shared_client().get(GEMINI_BASE).send().await {
             let _ = r.bytes().await;
         }
     }
+}
+
+/// Starts live Gemini TTS streaming only after Translate destination consent passes.
+pub(crate) fn spawn_live_gemini(
+    shared: Arc<Shared>,
+    job: u64,
+    voice: String,
+    rate: f64,
+    ctl: CancellationToken,
+) -> watch::Sender<(String, bool)> {
+    let (tx, rx) = watch::channel((String::new(), false));
+    tokio::spawn(play_gemini(shared, job, rx, voice, rate, ctl));
+    tx
+}
+
+#[test]
+fn ov06_warm_voice_never_runs_for_local_unconfigured_or_unapproved_routes() {
+    for provider in [
+        TtsProvider::System,
+        TtsProvider::Openai,
+        TtsProvider::Elevenlabs,
+        TtsProvider::Fishaudio,
+        TtsProvider::Vieneu,
+    ] {
+        assert!(!should_warm_voice(provider, true, true), "{provider:?}");
+    }
+    assert!(!should_warm_voice(TtsProvider::Gemini, false, true));
+    assert!(!should_warm_voice(TtsProvider::Gemini, true, false));
+    assert!(!should_warm_voice(TtsProvider::Gemini, false, false));
+    assert!(should_warm_voice(TtsProvider::Gemini, true, true));
 }
 
 /// Reads `text` (what is written so far, and whether it is complete) with a Gemini voice and plays it as it arrives.

@@ -1697,24 +1697,50 @@ pub async fn run_speak_capture(
     shared.send(Ev::CaptureDone);
 }
 
-/// The translation for "translate and read aloud", through the Translate action's own provider and model.
-/// With `live` the text goes there as it is written, so the voice can start on the first sentence.
-pub async fn translate_for_speech(
-    shared: std::sync::Arc<Shared>,
-    job: u64,
-    ctl: CancellationToken,
-    text: String,
-    live: Option<watch::Sender<(String, bool)>>,
-    cfg: Settings,
-) {
-    let (pid, model) = action_route(&cfg, "translate");
-    let result = match speech_provider_for(&shared.store, &cfg, pid, &model, |name| {
-        shared.store.key(name)
-    }) {
+/// Helper shared by `translate_for_speech` and unit tests so destination consent
+/// can be verified without a platform event loop.
+async fn run_translate_for_speech(
+    store: &Store,
+    confirm: &Mutex<Confirmations>,
+    ctl: &CancellationToken,
+    text: &str,
+    cfg: &Settings,
+    on_confirm: impl FnOnce(u64, String, String, String),
+    on_approved: impl FnOnce() -> Option<watch::Sender<(String, bool)>>,
+) -> Option<(
+    Option<watch::Sender<(String, bool)>>,
+    Result<String, String>,
+)> {
+    let (pid, model) = action_route(cfg, "translate");
+    let label = label_of(pid);
+    let to = destination(pid, &cfg.custom_url);
+    let pending = {
+        let mut state = confirm.lock().unwrap();
+        if store.destination_approved(&to.host) {
+            None
+        } else {
+            Some(state.ask(&to.host))
+        }
+    };
+    let approved = match pending {
+        None => true,
+        Some((id, rx)) => {
+            on_confirm(id, "translate".into(), label.clone(), to.text());
+            tokio::select! {
+                _ = ctl.cancelled() => false,
+                ok = rx => ok.unwrap_or(false),
+            }
+        }
+    };
+    if !approved || ctl.is_cancelled() {
+        return Some((None, Err("Cancelled.".into())));
+    }
+    let live = on_approved();
+    let result = match speech_provider_for(store, cfg, pid, &model, |name| store.key(name)) {
         Err(e) => Err(e.message),
         Ok(provider) => match build_request(
             "translate",
-            &text,
+            text,
             &cfg.language,
             &cfg.custom_actions,
             &Default::default(),
@@ -1728,7 +1754,7 @@ pub async fn translate_for_speech(
                 };
                 let on_partial: Option<&mut (dyn FnMut(&str) + Send)> =
                     live.is_some().then_some(&mut forward as _);
-                complete(provider.as_ref(), &req, &ctl, on_partial).await
+                complete(provider.as_ref(), &req, ctl, on_partial).await
             }
             .map_err(|e| {
                 if e.kind == ErrorKind::Cancelled {
@@ -1740,8 +1766,53 @@ pub async fn translate_for_speech(
         },
     };
     if ctl.is_cancelled() {
-        return;
+        return None;
     }
+    Some((live, result))
+}
+
+/// The translation for "translate and read aloud", through the Translate action's own provider and model.
+/// Authorizes the Translate destination separately from the selected playback voice before any network call.
+pub async fn translate_for_speech(
+    shared: std::sync::Arc<Shared>,
+    job: u64,
+    ctl: CancellationToken,
+    text: String,
+    cfg: Settings,
+) {
+    let outcome = run_translate_for_speech(
+        &shared.store,
+        &shared.confirm,
+        &ctl,
+        &text,
+        &cfg,
+        |id, action, provider, to| {
+            if let Some(old) = shared.current.lock().unwrap().take() {
+                old.cancel();
+            }
+            shared.send_popup(Popup::Confirm {
+                id,
+                action,
+                provider,
+                to,
+            });
+        },
+        || {
+            (cfg.tts_provider == orbit_core::settings::TtsProvider::Gemini).then(|| {
+                crate::speech::spawn_live_gemini(
+                    shared.clone(),
+                    job,
+                    orbit_core::settings::effective_tts_voice(&cfg),
+                    cfg.rate,
+                    ctl.clone(),
+                )
+            })
+        },
+    )
+    .await;
+    let Some((live, result)) = outcome else {
+        return;
+    };
     match (live, result) {
         (Some(tx), Ok(text)) => {
             tx.send_replace((text, true));
@@ -1897,6 +1968,113 @@ mod privacy8 {
             custom_url: format!("http://{addr}/v1"),
             ..custom(addr.port())
         }
+    }
+
+    #[tokio::test]
+    async fn ov06_translate_for_speech_blocks_unapproved_destination_with_zero_outbound_requests() {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+        let _fixture = LOOPBACK.lock().await;
+        let tmp = crate::store::recoverable::Temp::new();
+        let listener = loopback().await;
+        let cfg = Settings {
+            tts_provider: orbit_core::settings::TtsProvider::System,
+            ..fixture_config(&listener)
+        };
+        let host = destination(ProviderId::Custom, &cfg.custom_url).host;
+        tmp.0.save_settings(&cfg).unwrap();
+        let confirm = Mutex::default();
+        let ctl = CancellationToken::new();
+
+        // 1. Unapproved destination declined: zero outbound connections and no live Gemini spawn.
+        let (asked_tx, asked_rx) = tokio::sync::oneshot::channel();
+        let declined = tokio::select! {
+            res = run_translate_for_speech(
+                &tmp.0,
+                &confirm,
+                &ctl,
+                "synthetic text",
+                &cfg,
+                |id, action, _, to| {
+                    assert_eq!(action, "translate");
+                    assert!(to.contains(&host));
+                    let _ = asked_tx.send(id);
+                    let mut state = confirm.lock().unwrap();
+                    if let Some(pending) = state.take(id) {
+                        let _ = pending.sender.send(false);
+                    }
+                },
+                || panic!("must not start live TTS before destination consent"),
+            ) => res,
+            _ = listener.accept() => panic!("unapproved translate destination was contacted"),
+        };
+        assert!(asked_rx.await.is_ok());
+        assert_eq!(declined.unwrap().1, Err("Cancelled.".into()));
+
+        // 2. Approved destination: request reaches loopback server and returns translated text.
+        tmp.0.approve_destination(&host);
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut reader = BufReader::new(socket);
+            let mut content_len = 0usize;
+            loop {
+                let mut line = String::new();
+                let n = reader.read_line(&mut line).await.unwrap();
+                if n == 0 || line == "\r\n" || line == "\n" {
+                    break;
+                }
+                if let Some((k, v)) = line.split_once(':') {
+                    if k.eq_ignore_ascii_case("content-length") {
+                        content_len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+            }
+            let mut req_body = vec![0u8; content_len];
+            if content_len > 0 {
+                reader.read_exact(&mut req_body).await.unwrap();
+            }
+            let streaming = serde_json::from_slice::<Value>(&req_body)
+                .ok()
+                .is_some_and(|v| v["stream"] == true);
+            let (mime, body) = if streaming {
+                (
+                    "text/event-stream",
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"Bonjour\"}}]}\n\ndata: [DONE]\n\n",
+                )
+            } else {
+                (
+                    "application/json",
+                    r#"{"choices":[{"message":{"content":"Bonjour"}}]}"#,
+                )
+            };
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
+            reader.get_mut().shutdown().await.unwrap();
+            let _ = tokio::time::timeout(Duration::from_secs(2), reader.read(&mut [0])).await;
+        });
+        let approved = tokio::time::timeout(
+            Duration::from_secs(5),
+            run_translate_for_speech(
+                &tmp.0,
+                &confirm,
+                &ctl,
+                "Hello",
+                &cfg,
+                |_, _, _, _| panic!("already approved destination must not re-prompt"),
+                || None,
+            ),
+        )
+        .await
+        .expect("approved translate request timed out")
+        .unwrap();
+        assert_eq!(approved.1, Ok("Bonjour".into()));
+        tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .expect("loopback server timed out")
+            .unwrap();
     }
 
     #[tokio::test]
