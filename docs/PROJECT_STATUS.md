@@ -1,5 +1,21 @@
 # Orbit Companion project status
 
+## 1.7.0 Smarter Computer Use
+
+Development branch `antigravity/smarter-computer-use-1.7.0` is based on `e3c38b0`. The [release script](../scripts/set_version.py) selects `1.7.0` for the next eligible automatic release. The source manifests stay at the last published version until the release workflow stamps the candidate. Dependencies are unchanged and `UPDATES_ENABLED` remains `false`.
+
+The [control loop](../src/crates/orbit-agent/src/run.rs) checks the active app, exclusions, password status and target position before input. A pause and resume between two checks still triggers plan review if the foreground app changed. The [desktop adapter](../src/crates/orbit-app/src/agent_run.rs) checks for cancellation during pointer movement, clicks and typing. The [progress card](../src/ui/agent/agent.html) distinguishes confirmed steps from attempts. Seven translation tables gained 13 interface strings each.
+
+### Local checks on Windows x64, 2026-12-27
+
+- Formatting and locked workspace Clippy passed. Cargo warned about the unused `orbit-core` dependency in the Windows build of `orbit-linux`.
+- The [filtered Rust workspace suite](DEVELOPMENT.md#verification) passed 527 tests with loopback enabled. The sandboxed attempt stalled on mock servers. The suite skipped two desktop probes and left the local Whisper fixture and covered-window test ignored.
+- All 112 embedded page tests passed, including four [HUD checks](../tests/agent-hud.cjs). The [workflow](../tests/test_release_workflow.py) and [artifact](../tests/test_release_artifacts.py) suites passed all 14 tests.
+- Sequential locked release builds produced `orbit.exe` (7,254,528 bytes) and `Orbit-Companion-Setup.exe` (7,545,344 bytes). The installer contains one byte-identical copy of the application. Neither executable was launched.
+- Two isolated AT-SPI helper tests passed on Windows using the numeric [roles](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/enum.Role.html) and [states](https://gnome.pages.gitlab.gnome.org/at-spi2-core/libatspi/enum.StateType.html) specified by GNOME.
+
+The Linux build and [live desktop checks](ROADMAP.md#170--smarter-computer-use) on Windows, X11 and GNOME Wayland remain open. Only Windows currently reports a hung foreground window directly. Linux recovery relies on observations and bounded retries.
+
 ## 1.6.0 Voice Companion
 
 [v1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0) shipped on 2026-12-27 at `7320442` from [PR #47](https://github.com/buihuynhhung/orbit/pull/47), merged at `1059639`. The [session adapter](../src/crates/orbit-app/src/companion_voice.rs) connects the panel to the existing recorder, recognition, chat review and playback services. Single-turn and continuous sessions require a fresh choice. A destination change ends the session. No new settings or stored conversation files are involved.

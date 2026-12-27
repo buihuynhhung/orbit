@@ -155,6 +155,14 @@ When Settings reopens during installation, it polls `settings-speech-model-statu
 
 The voice chat pipeline keeps at most five previous completed pairs in memory and sends no window data, files or typed history. Recognition and chat workers use cancellation tokens. Playback must finish or acknowledge cancellation before continuous capture restarts. System speech and cloud audio use the same job ID checks. A session ends on errors without provider fallback.
 
+## Smarter Computer Use (1.7.0)
+
+The pure agent rules in [orbit-core/src/agent.rs](../src/crates/orbit-core/src/agent.rs) define `ControlSnapshot`, moved-target reconciliation (`reconcile_target` with `MOVE_TOLERANCE_PX`), privacy exclusion guards (`guard_with_exclusions`), post-action verification (`verify_step`), safe step summaries (never exposing raw typed text), side-effect deduplication keys (`side_effect_key`), confirmed-step reporting (`format_with_last_confirmed`) and progress snapshots (`AgentProgress`).
+
+[run_agent_with_control](../src/crates/orbit-agent/src/run.rs) coordinates pause/resume via `PauseControl` / `PauseReceiver` (`tokio::sync::watch`), checks foreground readability and Privacy exclusions before every observation and step, prefers accessibility controls (`controls_snapshot`) over screenshots, enforces `capture_allowed()` before falling back to `shoot()`, and checks for foreground changes when control resumes. Confirmed steps are marked verified in history; stalled windows, moved targets and failed steps recheck state within existing limits (`MAX_STEPS = 25`, `MAX_REPEATS = 3`) with fresh approval for repeated text, app launches and URLs.
+
+Platform layers mirror `controls`, `focused_info` and `verify_typed` across [orbit-win/src/uia.rs](../src/crates/orbit-win/src/uia.rs) and [orbit-linux/src/uia.rs](../src/crates/orbit-linux/src/uia.rs) (plus `foreground_hung` in `input.rs`). Only Windows reports a hung foreground window directly. Both `verify_typed` implementations check password status before reading any text and return only a boolean containment result so field contents never leave the accessibility helper. In [agent_run.rs](../src/crates/orbit-app/src/agent_run.rs), `settle_for(max, false)` polls accessibility stability without taking screenshots. The [HUD](../src/ui/agent/agent.html) is non-activating and interactive (Pause, Resume, Continue, Cancel, plus temporary `Control+Alt+P` and `Esc`), and `ClickThroughGuard` temporarily enables click-through only during pointer glide and click execution.
+
 ## Native services and storage
 
 | Concern | Windows | Linux |

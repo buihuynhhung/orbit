@@ -8,13 +8,18 @@
     --ink: #12151c;
     --ink-2: rgba(18, 21, 28, 0.68);
     --accent: #2a62d0;
+    --ok: #1d7a46;
+    --warn: #a15c07;
     --danger: #c42b20;
-    --glass-a: rgba(255, 255, 255, 0.9);
-    --glass-b: rgba(238, 243, 254, 0.84);
+    --glass-a: rgba(255, 255, 255, 0.92);
+    --glass-b: rgba(238, 243, 254, 0.86);
     --hi: rgba(255, 255, 255, 0.98);
     --hi-soft: rgba(255, 255, 255, 0.75);
     --line: rgba(255, 255, 255, 0.45);
     --edge: rgba(14, 24, 56, 0.16);
+    --chip-bg: rgba(12, 22, 52, 0.08);
+    --btn-bg: rgba(12, 22, 52, 0.07);
+    --btn-hover: rgba(12, 22, 52, 0.13);
     --sh: 12, 22, 52;
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
@@ -23,7 +28,9 @@
     :root {
       --ink: #f5f5f5;
       --ink-2: rgba(245, 245, 245, 0.68);
-      --accent: #ffffff;
+      --accent: #8ab4ff;
+      --ok: #5cd38d;
+      --warn: #f2bd5c;
       --danger: #ff7b72;
       --glass-a: rgba(46, 46, 46, 0.94);
       --glass-b: rgba(22, 22, 22, 0.92);
@@ -31,31 +38,63 @@
       --hi-soft: rgba(255, 255, 255, 0.1);
       --line: rgba(255, 255, 255, 0.1);
       --edge: rgba(0, 0, 0, 0.55);
+      --chip-bg: rgba(255, 255, 255, 0.1);
+      --btn-bg: rgba(255, 255, 255, 0.1);
+      --btn-hover: rgba(255, 255, 255, 0.18);
       --sh: 0, 0, 0;
     }
   }
-  html, body { margin: 0; width: 460px; height: 260px; background: transparent; overflow: hidden; user-select: none; font: 500 13px/1.4 var(--font); color: var(--ink); }
+  html, body { margin: 0; width: 460px; height: 340px; background: transparent; overflow: hidden; user-select: none; font: 500 13px/1.4 var(--font); color: var(--ink); }
   #card {
     position: relative; box-sizing: border-box; margin: 12px 16px 0; padding: 12px 16px; border-radius: 16px; display: flex; flex-direction: column; gap: 8px;
     background: linear-gradient(158deg, var(--glass-a), var(--glass-b));
     box-shadow: inset 0 1.5px 0 var(--hi), inset 0 0 0 1px var(--line), 0 0 0 0.5px var(--edge), 0 2px 4px rgba(var(--sh), 0.12), 0 12px 24px -8px rgba(var(--sh), 0.4);
-    animation: enter 300ms var(--ease-out) both;
+    animation: enter 260ms var(--ease-out) both;
   }
   #card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(80% 60% at 28% 0%, var(--hi-soft), transparent 70%); }
+  #card { max-height: calc(100vh - 24px); }
   #card > * { position: relative; z-index: 1; }
-  #msg { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 5.6em; overflow: hidden; }
-  #steps { margin: 0; padding-inline-start: 20px; color: var(--ink-2); font-size: 12px; max-height: 12.6em; overflow: hidden; }
+  #card > .actions, #card > .hint { flex-shrink: 0; }
+  #confirmed-text, #detail { max-height: 3em; overflow-y: auto; }
+  .top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 22px; }
+  .top[hidden] { display: none; }
+  .badge { font: 600 11px/1 var(--font); padding: 4px 8px; border-radius: 999px; background: var(--chip-bg); color: var(--ink); }
+  #phase { background: rgba(42, 98, 208, 0.14); color: var(--accent); }
+  #card.paused #phase, #card.revalidate #phase { background: rgba(161, 92, 7, 0.16); color: var(--warn); }
+  #card.risky #phase { background: rgba(196, 43, 32, 0.16); color: var(--danger); }
+  #counter { margin-inline-start: auto; font: 600 11px/1 var(--font); color: var(--ink-2); direction: ltr; unicode-bidi: isolate; }
+  #detail { font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+  #detail[hidden] { display: none; }
+  #msg { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 4.4em; overflow-y: auto; }
+  #confirmed { display: flex; gap: 6px; align-items: baseline; font-size: 11.5px; color: var(--ok); overflow-wrap: anywhere; }
+  #confirmed[hidden] { display: none; }
+  #steps { margin: 0; padding-inline-start: 20px; color: var(--ink-2); font-size: 12px; max-height: 9.8em; overflow-y: auto; }
   #steps:empty { display: none; }
-  #steps li { margin: 1px 0; }
-  .hint { display: none; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12px; }
-  #card.ask .hint { display: flex; }
-  kbd { font: 600 10.5px/1 var(--font); padding: 3px 6px; border-radius: 6px; background: rgba(var(--sh), 0.08); color: var(--ink); direction: ltr; unicode-bidi: isolate; }
+  #steps li { margin: 2px 0; }
+  #steps li.confirmed { color: var(--ok); }
+  #steps li.active { color: var(--ink); font-weight: 600; }
+  #steps li.retrying { color: var(--warn); }
+  .actions { display: flex; align-items: center; gap: 8px; }
+  .actions[hidden] { display: none; }
+  button {
+    appearance: none; border: 0; border-radius: 9px; padding: 6px 12px; cursor: pointer;
+    font: 600 12px/1.1 var(--font); color: var(--ink); background: var(--btn-bg);
+    transition: background 140ms ease;
+  }
+  button:hover { background: var(--btn-hover); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.primary { background: var(--accent); color: #ffffff; }
+  #card.risky button.primary { background: var(--danger); color: #ffffff; }
+  button.cancel { margin-inline-start: auto; }
+  .hint { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 11px; flex-wrap: wrap; }
+  .hint[hidden] { display: none; }
+  kbd { font: 600 10px/1 var(--font); padding: 2px 5px; border-radius: 5px; background: var(--chip-bg); color: var(--ink); direction: ltr; unicode-bidi: isolate; }
   #card.risky { color: var(--danger); box-shadow: inset 0 1.5px 0 var(--hi), inset 0 0 0 1.5px var(--danger), 0 0 0 0.5px var(--edge), 0 12px 24px -8px rgba(var(--sh), 0.4); }
   #card.risky .hint { color: var(--danger); }
   #card.risky kbd { color: var(--danger); }
   #orb { display: none; }
   #card.work { width: 60px; height: 60px; padding: 0; margin: 12px auto 0; border-radius: 50%; align-items: center; justify-content: center; }
-  #card.work > #msg, #card.work > #steps, #card.work > .hint { display: none; }
+  #card.work > .top, #card.work > #detail, #card.work > #msg, #card.work > #confirmed, #card.work > #steps, #card.work > .actions, #card.work > .hint { display: none; }
   #card.work > #orb { display: block; width: 34px; height: 34px; }
   #orb svg { width: 100%; height: 100%; overflow: visible; }
   #orb .track { fill: none; stroke: rgba(var(--sh), 0.14); stroke-width: 3; }
@@ -73,41 +112,158 @@
 </style>
 </head>
 <body>
-<div id="card" role="status" aria-live="polite"><div id="orb" aria-hidden="true"><svg viewBox="0 0 40 40"><circle class="track" cx="20" cy="20" r="16"/><circle class="arc" cx="20" cy="20" r="16"/><circle class="arc arc2" cx="20" cy="20" r="10"/><circle class="dot" cx="20" cy="20" r="3.2"/><path class="tick" d="M11 21 L18 28 L30 13"/></svg></div><div id="msg"></div><ol id="steps"></ol><div class="hint"><span id="keys"></span></div></div>
+<div id="card" role="status" aria-live="polite">
+  <div id="orb" aria-hidden="true"><svg viewBox="0 0 40 40"><circle class="track" cx="20" cy="20" r="16"/><circle class="arc" cx="20" cy="20" r="16"/><circle class="arc arc2" cx="20" cy="20" r="10"/><circle class="dot" cx="20" cy="20" r="3.2"/><path class="tick" d="M11 21 L18 28 L30 13"/></svg></div>
+  <div id="top" class="top" hidden>
+    <span id="phase" class="badge"></span>
+    <span id="obs" class="badge" hidden></span>
+    <span id="counter" data-notr hidden></span>
+  </div>
+  <div id="detail" data-notr hidden></div>
+  <div id="msg" data-notr></div>
+  <div id="confirmed" hidden><span id="confirmed-label">Last confirmed</span><span id="confirmed-text" data-notr></span></div>
+  <ol id="steps"></ol>
+  <div id="actions" class="actions" hidden>
+    <button id="btn-pause" type="button" hidden>Pause</button>
+    <button id="btn-resume" type="button" class="primary" hidden>Resume</button>
+    <button id="btn-approve" type="button" class="primary" hidden>Continue</button>
+    <button id="btn-cancel" type="button" class="cancel">Cancel</button>
+  </div>
+  <div id="hint" class="hint" hidden><span id="keys"></span></div>
+</div>
 <script>
   const card = document.getElementById("card");
+  const topRow = document.getElementById("top");
+  const phaseEl = document.getElementById("phase");
+  const obsEl = document.getElementById("obs");
+  const counterEl = document.getElementById("counter");
+  const detailEl = document.getElementById("detail");
   const msg = document.getElementById("msg");
+  const confirmedRow = document.getElementById("confirmed");
+  const confirmedText = document.getElementById("confirmed-text");
   const steps = document.getElementById("steps");
+  const actions = document.getElementById("actions");
+  const btnPause = document.getElementById("btn-pause");
+  const btnResume = document.getElementById("btn-resume");
+  const btnApprove = document.getElementById("btn-approve");
+  const btnCancel = document.getElementById("btn-cancel");
+  const hint = document.getElementById("hint");
   const keys = document.getElementById("keys");
+
+  btnPause.addEventListener("click", () => window.orbit && window.orbit.agentPause());
+  btnResume.addEventListener("click", () => window.orbit && window.orbit.agentResume());
+  btnApprove.addEventListener("click", () => window.orbit && window.orbit.agentApprove());
+  btnCancel.addEventListener("click", () => window.orbit && window.orbit.agentCancel());
+
+  const labels = new Map(window.__UI?.exact || []);
+  const translateLabel = (key) => labels.get(key) ?? key;
+  function addHint(items) {
+    keys.textContent = "";
+    items.forEach(([k, label], i) => {
+      const kbd = document.createElement("kbd");
+      kbd.textContent = k;
+      keys.appendChild(kbd);
+      keys.appendChild(document.createTextNode(" " + translateLabel(label) + (i < items.length - 1 ? "  " : "")));
+    });
+  }
 
   // One call per update; every value arrives as data and goes in through textContent.
   function set(o) {
     if (o.work) {
-      // Working: only the animation, no words. "done" stops it and draws a tick.
       card.className = "work" + (o.work === "done" ? " finished" : "");
       if (o.work === "run") { card.style.animation = "none"; void card.offsetWidth; card.style.animation = ""; }
       return;
     }
-    msg.textContent = o.text;
-    steps.textContent = "";
-    for (const s of o.steps) {
-      const li = document.createElement("li");
-      li.textContent = s;
-      steps.appendChild(li);
+
+    const phase = o.phase || (o.ask ? "confirm" : "running");
+    const paused = !!o.paused || phase === "paused";
+    const ask = !!o.ask;
+    const classes = [];
+    if (ask) classes.push("ask");
+    if (paused) classes.push("paused");
+    if (phase === "revalidate") classes.push("revalidate");
+    if (o.risky) classes.push("risky");
+    card.className = classes.join(" ");
+
+    const hasTop = !!(o.phaseLabel || o.observation || o.maxSteps);
+    topRow.hidden = !hasTop;
+    phaseEl.textContent = o.phaseLabel || "";
+    if (o.observation) {
+      obsEl.hidden = false;
+      obsEl.textContent = o.observation;
+    } else {
+      obsEl.hidden = true;
+      obsEl.textContent = "";
     }
-    keys.textContent = "";
-    if (o.ask) {
-      const parts = [["Enter", "go"], ["Esc", "stop"]];
-      parts.forEach(([k, label], i) => {
-        const kbd = document.createElement("kbd");
-        kbd.textContent = k;
-        keys.appendChild(kbd);
-        keys.appendChild(document.createTextNode(" " + label + (i < parts.length - 1 ? "  " : "")));
-      });
-    } else if (o.hint) keys.textContent = o.hint;
-    card.className = (o.ask ? "ask" : "") + (o.risky ? " risky" : "");
-    if (!o.ask && o.hint) card.classList.add("ask");
-    card.style.animation = "none"; // restart the entrance
+    if (o.maxSteps) {
+      counterEl.hidden = false;
+      counterEl.textContent = (o.step || 0) + " / " + o.maxSteps;
+    } else {
+      counterEl.hidden = true;
+      counterEl.textContent = "";
+    }
+
+    if (o.detail) {
+      detailEl.hidden = false;
+      detailEl.textContent = o.detail;
+    } else {
+      detailEl.hidden = true;
+      detailEl.textContent = "";
+    }
+
+    msg.textContent = paused ? translateLabel("Computer control paused.")
+      : phase === "revalidate" ? translateLabel(o.text || "") : o.text || "";
+
+    if (o.lastConfirmed && o.lastConfirmed.summary) {
+      confirmedRow.hidden = false;
+      confirmedText.textContent = "#" + o.lastConfirmed.step + " · " + o.lastConfirmed.summary;
+    } else {
+      confirmedRow.hidden = true;
+      confirmedText.textContent = "";
+    }
+
+    steps.textContent = "";
+    if (Array.isArray(o.stepItems) && o.stepItems.length) {
+      for (const item of o.stepItems) {
+        const li = document.createElement("li");
+        li.setAttribute("data-notr", "");
+        li.className = item.state || "";
+        li.textContent = item.label || "";
+        steps.appendChild(li);
+      }
+    } else if (Array.isArray(o.steps)) {
+      for (const s of o.steps) {
+        const li = document.createElement("li");
+        li.setAttribute("data-notr", "");
+        li.textContent = s;
+        steps.appendChild(li);
+      }
+    }
+
+    actions.hidden = false;
+    btnPause.hidden = ask || paused || phase === "done";
+    btnResume.hidden = ask || !paused;
+    btnApprove.hidden = !ask;
+    btnCancel.hidden = phase === "done";
+
+    if (ask) {
+      hint.hidden = false;
+      addHint([["Enter", "Continue"], ["Esc", "Cancel"]]);
+    } else if (paused) {
+      hint.hidden = false;
+      addHint([["Ctrl+Alt+P", "Resume"], ["Esc", "Cancel"]]);
+    } else if (phase !== "done") {
+      hint.hidden = false;
+      addHint([["Ctrl+Alt+P", "Pause"], ["Esc", "Cancel"]]);
+    } else if (o.hint) {
+      hint.hidden = false;
+      keys.textContent = o.hint;
+    } else {
+      hint.hidden = true;
+      keys.textContent = "";
+    }
+
+    card.style.animation = "none";
     void card.offsetWidth;
     card.style.animation = "";
   }

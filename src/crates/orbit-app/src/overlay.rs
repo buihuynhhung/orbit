@@ -272,10 +272,15 @@ impl Overlay {
 
     /// The window takes no mouse input; clicks go to the app underneath.
     pub fn click_through(&self) {
+        self.set_click_through(true);
+    }
+
+    /// Enables or disables click-through on this overlay without changing focus rules.
+    pub fn set_click_through(&self, on: bool) {
         // tao unwraps the GDK window, which a hidden GTK window does not have until it is realized (shown never).
         #[cfg(target_os = "linux")]
         gtk::prelude::WidgetExt::realize(self.window.gtk_window());
-        let _ = self.window.set_ignore_cursor_events(true);
+        let _ = self.window.set_ignore_cursor_events(on);
     }
 
     /// Shows the window and gives it the keyboard (the paste box).

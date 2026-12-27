@@ -36,7 +36,7 @@ pub(crate) fn validate_exclusions(
     Ok(apps)
 }
 
-fn excluded(apps: &[String], program: &str) -> bool {
+pub(crate) fn excluded(apps: &[String], program: &str) -> bool {
     let normalized = key(program);
     apps.iter().any(|app| key(app) == normalized)
 }

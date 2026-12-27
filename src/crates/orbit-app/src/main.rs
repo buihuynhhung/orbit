@@ -114,6 +114,7 @@ pub enum Ev {
     AgentRender(Value),
     AgentAsk(Value, tokio::sync::oneshot::Sender<bool>),
     AgentResolve,
+    AgentClickThrough(bool),
     AgentEnded(String, bool),
     /// Test builds only: a typed task, as if it had been spoken with the computer-control shortcut.
     #[cfg(debug_assertions)]
@@ -172,6 +173,7 @@ enum Target {
     Chat,
     TutorialNext,
     AgentEnter,
+    AgentPause,
     Speak,
     Translate,
     Voice,
@@ -3321,6 +3323,7 @@ fn main() {
             Ev::AgentRender(v) => app.agent_render(target, v),
             Ev::AgentAsk(v, tx) => app.agent_ask(target, v, tx),
             Ev::AgentResolve => app.agent_resolve(false),
+            Ev::AgentClickThrough(on) => app.agent_set_click_through(on),
             Ev::AgentEnded(msg, ok) => app.agent_ended(target, msg, ok),
             #[cfg(debug_assertions)]
             Ev::AgentTask(task) => app.on_voice_text(target, task, true, app.shared.store.load_settings(), None),
@@ -3338,7 +3341,11 @@ fn main() {
             Ev::UpdateOpen => app.update_open(),
             Ev::ApplyUpdate => app.apply_update(),
             Ev::Loaded(Win::Agent) => app.agent_chip_loaded(),
-            Ev::Ipc(Win::Agent, _) => {}
+            Ev::Ipc(Win::Agent, body) => {
+                if let Ok(v) = serde_json::from_str::<Value>(&body) {
+                    app.agent_ipc(target, &v);
+                }
+            }
             Ev::ShowRingWithText(t) => {
                 app.close_popup();
                 app.badge_hide();
@@ -3408,6 +3415,7 @@ fn main() {
                 Some(Target::Chat) => app.toggle_chat(target),
                 Some(Target::Companion) => app.companion_panel_key(target),
                 Some(Target::AgentEnter) => app.agent_resolve(true),
+                Some(Target::AgentPause) => app.agent_toggle_pause(target),
                 Some(Target::Speak) => app.speak_key(target, false),
                 Some(Target::Translate) => app.speak_key(target, true),
                 Some(Target::Voice) => {

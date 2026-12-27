@@ -2,4 +2,7 @@
 pub mod run;
 pub mod vision;
 
-pub use run::{run_agent, AgentDeps, AgentResult, AgentStatus, View};
+pub use run::{
+    run_agent, run_agent_with_control, AgentDeps, AgentResult, AgentStatus, PauseControl,
+    PauseReceiver, View,
+};

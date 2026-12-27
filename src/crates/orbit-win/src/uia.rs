@@ -22,6 +22,8 @@ enum Req {
     PasswordFocus(Sender<bool>),
     Controls(Sender<Vec<Control>>),
     WindowText(isize, Sender<Vec<Control>>),
+    FocusedInfo(Sender<Option<(String, String)>>),
+    VerifyTyped(String, Sender<Option<bool>>),
 }
 
 /// One control of the front window: what it is, its name, its rectangle in physical pixels. Never its value.
@@ -134,6 +136,13 @@ impl Uia {
                                     .unwrap_or_default(),
                             );
                         }
+                        Req::FocusedInfo(reply) => {
+                            let _ = reply.send(auto.as_ref().and_then(focused_info_of));
+                        }
+                        Req::VerifyTyped(expected, reply) => {
+                            let _ = reply
+                                .send(auto.as_ref().and_then(|a| verify_typed_of(a, &expected)));
+                        }
                     }
                 }
             })
@@ -208,6 +217,93 @@ impl Uia {
             return true;
         }
         rrx.recv_timeout(Duration::from_secs(8)).unwrap_or(true)
+    }
+
+    /// Non-sensitive `(kind, name)` of the focused control. Returns None for password fields or the desktop.
+    pub fn focused_info(&self, timeout: Duration) -> Option<(String, String)> {
+        let (rtx, rrx) = channel();
+        if self.tx.send(Req::FocusedInfo(rtx)).is_err() {
+            return None;
+        }
+        rrx.recv_timeout(timeout).ok().flatten()
+    }
+
+    /// Checks locally on the COM thread whether the focused non-password control contains `expected`.
+    /// Field contents never leave the COM thread; returns None if password status is true or unknown.
+    pub fn verify_typed(&self, expected: &str, timeout: Duration) -> Option<bool> {
+        let (rtx, rrx) = channel();
+        if self
+            .tx
+            .send(Req::VerifyTyped(expected.to_string(), rtx))
+            .is_err()
+        {
+            return None;
+        }
+        rrx.recv_timeout(timeout).ok().flatten()
+    }
+}
+
+fn focused_info_of(auto: &IUIAutomation) -> Option<(String, String)> {
+    // SAFETY: UIA calls on this thread's own objects.
+    unsafe {
+        let e = auto.GetFocusedElement().ok()?;
+        let class = e
+            .CurrentClassName()
+            .map(|c| c.to_string())
+            .unwrap_or_default();
+        if class == DESKTOP_CLASS {
+            return None;
+        }
+        let secret = e.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true);
+        if secret {
+            return None;
+        }
+        let kind = e
+            .CurrentControlType()
+            .ok()
+            .and_then(kind_of)
+            .unwrap_or("control")
+            .to_string();
+        let name = e.CurrentName().map(|n| n.to_string()).unwrap_or_default();
+        Some((kind, name))
+    }
+}
+
+fn normalize_newlines(s: &str) -> String {
+    s.replace("\r\n", "\n")
+}
+
+fn verify_typed_of(auto: &IUIAutomation, expected: &str) -> Option<bool> {
+    if expected.is_empty() {
+        return None;
+    }
+    // SAFETY: UIA calls on this thread's own objects. Password status is checked before any text read.
+    unsafe {
+        let e = auto.GetFocusedElement().ok()?;
+        let is_pw = e.CurrentIsPassword().ok()?.as_bool();
+        if is_pw {
+            return None;
+        }
+        let needle = normalize_newlines(expected);
+        if let Ok(p) = e.GetCurrentPattern(UIA_ValuePatternId) {
+            if let Ok(vp) = p.cast::<IUIAutomationValuePattern>() {
+                if let Ok(val) = vp.CurrentValue() {
+                    let hay = normalize_newlines(&val.to_string());
+                    return Some(hay.contains(&needle));
+                }
+            }
+        }
+        if let Ok(p) = e.GetCurrentPattern(UIA_TextPatternId) {
+            if let Ok(tp) = p.cast::<IUIAutomationTextPattern>() {
+                if let Ok(range) = tp.DocumentRange() {
+                    if let Ok(val) = range.GetText(4096) {
+                        let hay = normalize_newlines(&val.to_string());
+                        return Some(hay.contains(&needle));
+                    }
+                }
+            }
+        }
+        None
     }
 }
 
@@ -383,8 +479,10 @@ fn walk(auto: &IUIAutomation, h: HWND, text: bool) -> Vec<Control> {
             }
             seen += 1;
             let shown = !x.CurrentIsOffscreen().map(|b| b.as_bool()).unwrap_or(true);
-            let secret = x.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false);
-            if shown && !secret {
+            if x.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true) {
+                continue;
+            }
+            if shown {
                 let kind = x.CurrentControlType().ok().and_then(|id| {
                     kind_of(id).or_else(|| text.then(|| text_kind_of(id)).flatten())
                 });
