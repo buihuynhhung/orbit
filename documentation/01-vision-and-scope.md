@@ -42,6 +42,7 @@ Orbit stays what it is: a quiet glass instrument at the cursor. Select text anyw
 
 | Difference | Why it is fine |
 |---|---|
+| Voice Companion (1.6.0) adds single-turn and continuous voice controls inside the Companion panel. The user reviews recognition, chat and playback destinations before starting each session. | The microphone opens only after this choice. Continuous listening is session-only. Spoken turns use a separate temporary conversation without window capture, commands or saved history. Interrupt waits for playback to stop. Escape, closing the panel and changing destinations end the session. |
 | Installer technology and file name pattern | No electron-builder; the updater changes with it (ADR-007). The name `Orbit-Setup-<version>.exe` is kept |
 | Update mechanism internals | `latest.yml` is not required; behavior seen by the user is the same |
 | Rendering engine version | WebView2 (Chromium) instead of Electron's Chromium; the same HTML should render the same, differences get diffed in [07](07-testing-and-parity.md) |

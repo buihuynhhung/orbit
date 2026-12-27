@@ -30,6 +30,8 @@
     companionPanel: () => send("companion-panel"),
     companionPanelClose: () => send("companion-panel-close"),
     companionPanelSize: (h) => send("companion-panel-size", h),
+    companionVoice: (action, session, token) => send("companion-voice", action, session, token),
+    onCompanionVoice: on("companion-voice"),
     companionType: () => send("companion-type"),
     companionAsk: (id, messages, see, session, review = false) => send("companion-ask", id, messages, see, session, review),
     companionStop: (id) => send("companion-stop", id),
@@ -142,9 +144,11 @@
       const bin = atob(p.data);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      cb({ data: bytes, last: p.last, hz: p.hz });
+      cb({ data: bytes, last: p.last, hz: p.hz, job: p.job });
     }),
     onSpeechStop: on("speech-stop"),
+    speechStarted: (job) => send("speech-started", { job }),
+    speechStopped: (job) => send("speech-stopped", { job }),
     speechDone: (res) => send("speech-done", res),
     regionDone: (drag) => send("region-done", drag),
     regionCancel: () => send("region-cancel"),
@@ -339,6 +343,7 @@
     let live = null;
     let turn = 0;
     let session = 0;
+    let voice = null;
     let target = null; // the app the panel opened over: { app, blocked, browser, see }
     // FK-10: with "Let the companion see the window" on, each question carries a picture of that window. The chip says so;
     // its × keeps the picture back until the panel opens again.
@@ -346,7 +351,7 @@
     const seeChip = document.getElementById("p-see");
     const seeOn = () => !!(target && target.see) && !seeOff;
     const syncSee = () => {
-      seeChip.hidden = !seeOn();
+      seeChip.hidden = !!voice || !seeOn();
       if (target) document.getElementById("p-see-t").textContent = "Looking at " + target.app;
     };
     let typeBtn = null;
@@ -484,20 +489,21 @@
       if (!panelOpen) return;
       // The natural height: every shown part at full size (the log at its whole length), the gaps, the padding and the tail.
       const parts = [...panel.querySelector(".pin").children].filter((el) => !el.hidden);
-      const inner = parts.reduce((n, el) => n + (el === plog ? plog.scrollHeight : el.offsetHeight), 0);
+      const inner = parts.reduce((n, el) => n + (el === plog || el.id === "v-details" ? el.scrollHeight : el.offsetHeight), 0);
       window.orbit.companionPanelSize(inner + 6 * (parts.length - 1) + 20 + 18);
     };
     const toBottom = () => { plog.scrollTop = plog.scrollHeight; };
     const setBusy = (on) => {
+      document.getElementById("p-voice").hidden = on || !!voice;
       document.getElementById("p-send").hidden = on;
       document.getElementById("p-preview").hidden = on;
       document.getElementById("p-stop").hidden = !on;
     };
     const syncEmpty = () => {
       const empty = !history.length && !live;
-      hint.hidden = !empty;
-      plog.hidden = empty;
-      document.getElementById("p-more").hidden = empty || !!live;
+      hint.hidden = !!voice || !empty;
+      plog.hidden = !!voice || empty;
+      document.getElementById("p-more").hidden = !!voice || empty || !!live;
     };
     const finish = () => {
       live = null;
@@ -510,9 +516,104 @@
       typeBtn = spotBtn = null;
       plog.querySelectorAll(".typerow").forEach((row) => row.remove());
     };
+    // Voice has a separate, ephemeral transcript. It never enters history, command
+    // rendering, Continue in chat, or the window-sharing path of a typed question.
+    const v = (name) => document.getElementById("v-" + name);
+    const voiceButton = document.getElementById("p-voice");
+    const voiceLabels = {
+      requesting: "Waiting", preview: "Voice", waiting: "Waiting", listening: "Listening",
+      processing: "Thinking", speaking: "Speaking", muted: "Muted", idle: "Done",
+      error: "Voice session ended. Check your microphone, models and voice settings.",
+    };
+    const voiceCommand = (action) => window.orbit.companionVoice(action, session, voice.token);
+    const showVoice = () => {
+      const state = voice?.state;
+      const preview = state === "preview";
+      const done = state === "error" || state === "idle";
+      const active = voice && !preview && !done && state !== "requesting";
+      voiceButton.hidden = !!voice || !!live;
+      voiceButton.setAttribute("aria-expanded", String(!!voice));
+      document.getElementById("p-options").hidden = !!voice;
+      document.getElementById("p-form").hidden = !!voice;
+      syncSee();
+      syncEmpty();
+      v("status").hidden = v("details").hidden = v("controls").hidden = !voice;
+      v("mode").hidden = !active;
+      v("status").textContent = voice?.message || voiceLabels[state] || "";
+      v("status").classList.toggle("recording", state === "listening");
+      v("routes").hidden = v("start").hidden = !preview;
+      v("mute").hidden = !active;
+      v("mute").textContent = voice?.muted ? "Unmute" : "Mute";
+      v("interrupt").hidden = state !== "processing" && state !== "speaking";
+      v("end").textContent = done ? "Done" : active ? "End" : "Cancel";
+      measure();
+      // The translation observer may wrap controls onto a second line.
+      if (voice && ui.lang !== "en") window.requestAnimationFrame(measure);
+    };
+    const leaveVoice = () => {
+      voice = null;
+      for (const name of ["question", "answer", "recognition", "chat", "playback"]) v(name).textContent = "";
+      showVoice();
+    };
+    voiceButton.addEventListener("click", () => {
+      if (!panelOpen || live || voice) return;
+      clearActions();
+      voice = { state: "requesting", token: "" };
+      showVoice();
+      voiceCommand("preview");
+    });
+    for (const mode of ["single", "continuous"]) {
+      v(mode).addEventListener("click", () => {
+        if (voice?.state !== "preview" || voice.ending) return;
+        voice.state = "waiting";
+        v("mode").textContent = mode === "single" ? "Single turn" : "Continuous";
+        showVoice();
+        voiceCommand(mode);
+      });
+    }
+    v("mute").addEventListener("click", () => {
+      if (voice && !voice.ending && !v("mute").hidden) voiceCommand(voice.muted ? "unmute" : "mute");
+    });
+    v("interrupt").addEventListener("click", () => {
+      if (voice && !voice.ending && !v("interrupt").hidden) voiceCommand("interrupt");
+    });
+    v("end").addEventListener("click", () => {
+      if (!voice) return;
+      if (voice.state !== "idle" && voice.state !== "error") {
+        voiceCommand("end");
+        if (voice.token) {
+          // Keep the mic indicator visible until the host confirms shutdown.
+          voice.ending = true;
+          return;
+        }
+      }
+      leaveVoice();
+    });
+    window.orbit.onCompanionVoice((p) => {
+      if (!panelOpen || !voice || p?.session !== session || !Object.hasOwn(voiceLabels, p.state)) return;
+      if (voice.state === "error" || voice.state === "idle") return;
+      if (voice.state === "requesting") {
+        if (p.state === "preview") {
+          if (![p.token, p.recognition, p.chat, p.playback].every(s => typeof s === "string" && s.trim())) return;
+          voice.token = p.token;
+          for (const name of ["recognition", "chat", "playback"]) v(name).textContent = p[name];
+        } else if (p.state !== "error") return;
+      } else if (p.token !== voice.token || p.state === "preview" || p.state === "requesting") return;
+      if (voice.ending && p.state === "idle") return leaveVoice();
+      voice.state = p.state;
+      voice.message = p.state === "error" ? p.message : "";
+      voice.muted = p.state === "muted" || !!p.muted;
+      if (typeof p.question === "string") {
+        v("question").textContent = p.question;
+        v("answer").textContent = "";
+        v("details").scrollTop = 0;
+      }
+      if (typeof p.answer === "string") v("answer").textContent = p.answer;
+      showVoice();
+    });
     const ask = (review = false) => {
       const text = input.value.trim();
-      if (!text || live || !panelOpen) return;
+      if (!text || live || voice || !panelOpen) return;
       clearActions();
       plog.querySelectorAll(".pm.error").forEach((m) => m.remove());
       // Restore the oldest pair if the host rejects this turn (e.g. destination changed).
@@ -594,7 +695,8 @@
       measure();
     });
     window.orbit.onCompanionTyping((on) => {
-      if (on) input.focus();
+      if (on && voice) v("end").focus();
+      else if (on) input.focus();
       else input.blur();
     });
     window.orbit.onCompanionDelta((p) => {
@@ -666,6 +768,7 @@
         panel.classList.toggle("below", !!l.below);
       }
       if (p.target !== undefined) {
+        if (voice && session !== p.session) leaveVoice();
         session = p.session;
         turn = session;
         target = p.target;
@@ -676,6 +779,7 @@
         const was = panelOpen;
         panelOpen = !!p.panel;
         if (was && !panelOpen) {
+          if (voice) leaveVoice();
           clearActions();
           undo();
           finish();

@@ -149,6 +149,12 @@ Native Settings IPC and asynchronous replies carry the window generation. Reopen
 
 When Settings reopens during installation, it polls `settings-speech-model-status` every five seconds. The channel takes no arguments. During a download or removal it reports only that the store is busy. Once idle, a worker verifies the files and returns readiness by model ID. Polling never reads credentials, history or the settings file. Selecting a model refreshes the list from the action reply.
 
+## Voice Companion
+
+[companion_voice.rs](../src/crates/orbit-app/src/companion_voice.rs) translates panel commands, recorder events, recognition results, chat replies and playback acknowledgements into [session events](../src/crates/orbit-core/src/companion/voice_session.rs) on the Tao thread. One preview token binds the panel to three routes. Changes invalidate the token. Only the recorder can request microphone access. Each capture uses a fresh string ID, separate from numeric push-to-talk attempts. The recorder closes its tracks after 500 ms of silence and waits for the matching host request before sending a WAV. Each turn has a 30-second recording limit.
+
+The voice chat pipeline keeps at most five previous completed pairs in memory and sends no window data, files or typed history. Recognition and chat workers use cancellation tokens. Playback must finish or acknowledge cancellation before continuous capture restarts. System speech and cloud audio use the same job ID checks. A session ends on errors without provider fallback.
+
 ## Native services and storage
 
 | Concern | Windows | Linux |

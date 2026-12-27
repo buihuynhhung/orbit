@@ -45,7 +45,7 @@ pub struct CompanionState {
     /// That app's window, for a command or a link from the panel.
     pub target: Option<Target>,
     serial: u64,
-    session: u64,
+    pub(super) session: u64,
     turn: Option<Turn>,
     command: Option<String>,
     link: Option<String>,
@@ -517,6 +517,14 @@ impl App {
         let a = &v["a"];
         let current = self.companion.current(a[0].as_u64()).is_some();
         match v["ch"].as_str().unwrap_or("") {
+            "companion-voice" => self.vc_command(target, a),
+            "companion-ask"
+            | "companion-continue"
+            | "companion-insert"
+            | "companion-open-link"
+            | "companion-type-into"
+            | "companion-new"
+                if self.vc.busy() => {}
             "companion-open" => {
                 // The companion never takes focus, so the app the user is in keeps its selection for the capture. From the
                 // panel, the panel lets go of the keyboard first, so the capture reads that app.
@@ -681,6 +689,7 @@ impl App {
             return;
         }
         let cfg = self.shared.store.load_settings();
+        self.vc_end(false);
         self.cancel_companion();
         // The window a command from the panel is typed into. Kept on this machine: only its name goes to the page.
         let hwnd = sys::keys::grab_foreground();
@@ -811,6 +820,7 @@ impl App {
         if self.companion.panel.is_none() {
             return;
         }
+        self.vc_end(false);
         self.cancel_companion();
         self.companion.see_ok.store(REVOKED, Ordering::SeqCst);
         self.companion_type(false);

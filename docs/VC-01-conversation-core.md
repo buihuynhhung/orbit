@@ -1,5 +1,7 @@
 # VC-01 — Voice Companion Conversation Core (1.6.0 Pre-development)
 
+> Tài liệu này ghi lại thiết kế ban đầu của phần lõi. Phần tích hợp hiện tại nằm trong [companion_voice.rs](../src/crates/orbit-app/src/companion_voice.rs). Xem [trạng thái kiểm thử](PROJECT_STATUS.md#160-voice-companion) và [kiến trúc](ARCHITECTURE.md#voice-companion) để biết hành vi đã triển khai.
+
 ## 1. Mục tiêu và phạm vi
 
 Tài liệu này mô tả nền tảng quản lý hội thoại bằng giọng nói hai chiều cho **Orbit Companion 1.6.0 (Voice Companion)**, được triển khai độc lập trước trong `orbit-core` tại [`src/crates/orbit-core/src/companion/voice_session.rs`](../src/crates/orbit-core/src/companion/voice_session.rs) và export qua `pub mod voice_session;` trong [`src/crates/orbit-core/src/companion.rs`](../src/crates/orbit-core/src/companion.rs).

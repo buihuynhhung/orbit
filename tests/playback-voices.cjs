@@ -7,6 +7,138 @@ const vm = require("node:vm");
 const read = (file) => require("node:fs").readFileSync(require.resolve("../src/ui/" + file), "utf8");
 const html = read("settings/settings.html");
 
+// Exercise the embedded bridge and player without a real sound device or wall clock.
+function player(linux = false) {
+  const sent = [], timers = new Map(), spoken = [];
+  let next = 0, audio, context, release;
+  const closed = new Promise((resolve) => { release = resolve; });
+  const ctx = vm.createContext({
+    atob, Blob, URL, Event, EventTarget,
+    ipc: { postMessage: (json) => sent.push(JSON.parse(json)) },
+    document: { addEventListener() {}, getElementById: () => ({ style: {}, querySelectorAll: () => [] }) },
+    setTimeout(cb) { timers.set(++next, cb); return next; },
+    clearTimeout(id) { timers.delete(id); },
+    Audio: class {
+      constructor() { audio = this; this.paused = true; }
+      pause() { this.paused = true; }
+      removeAttribute() { this.src = ""; }
+      load() {}
+      async play() { this.paused = false; this.onplaying(); }
+    },
+    AudioContext: class {
+      constructor() { context = this; this.currentTime = 0; }
+      createBuffer() { return { copyToChannel() {}, duration: 1 }; }
+      createBufferSource() { return { connect() {}, start() {} }; }
+      resume() {}
+      close() { return closed; }
+    },
+  });
+  ctx.window = ctx;
+  vm.runInContext(read("bridge.js"), ctx);
+  if (linux) {
+    vm.runInContext(read("bridge-linux-speech.js"), ctx);
+    ctx.__ttsVoices([["Installed", "en-US"]]);
+  } else {
+    ctx.SpeechSynthesisUtterance = class {};
+    ctx.speechSynthesis = {
+      getVoices: () => [{ name: "Installed", lang: "en-US", localService: true }],
+      cancel() {},
+      speak(u) { spoken.push(u); u.onstart(); },
+    };
+  }
+  vm.runInContext(read("speech/speech.html").split("<script>")[1].split("</script>")[0], ctx);
+  const emit = ctx.__emit;
+  const play = (job, mode = "system", companion = true) =>
+    emit("speech-play", { job, mode, companion, chunks: ["synthetic", "second"], rate: 1, lang: "en" });
+  const tick = async () => {
+    await new Promise(setImmediate);
+    const callbacks = [...timers.values()];
+    timers.clear();
+    callbacks.forEach((fn) => fn());
+    await new Promise(setImmediate);
+  };
+  return { ctx, sent, spoken, play, emit, tick, release, audio, context: () => context };
+}
+
+test("Voice Companion waits for Linux Speech Dispatcher to confirm cancel", async () => {
+  const { ctx, play, emit, sent, tick } = player(true);
+  play("9007199254740993");
+  await tick();
+  const id = sent.find((m) => m.ch === "tts-speak").a[0];
+  emit("speech-stop", { job: "9" });
+  assert.equal(ctx.speechSynthesis.speaking, true);
+  emit("speech-stop", { job: "9007199254740993" });
+  await tick();
+  assert.equal(sent.at(-1).ch, "tts-cancel");
+  ctx.__ttsEnd(id + 1, "canceled");
+  await tick();
+  assert.equal(sent.at(-1).ch, "tts-cancel");
+  ctx.__ttsEnd(id, "canceled");
+  await tick();
+  await tick();
+  assert.deepEqual(sent.at(-1), { ch: "speech-stopped", a: [{ job: "9007199254740993" }] });
+  assert.equal(sent.filter((m) => m.ch === "tts-speak").length, 1);
+});
+
+test("Voice Companion stops queued system speech and ignores stale utterance callbacks", async () => {
+  const { play, emit, sent, spoken, tick } = player();
+  play("1");
+  await tick();
+  emit("speech-stop", { job: "1" });
+  spoken[0].onend();
+  await tick();
+  assert.deepEqual(sent.map((m) => m.ch), ["speech-started", "speech-stopped"]);
+  play("2");
+  await tick();
+  spoken[0].onend();
+  assert.equal(spoken.length, 2);
+  spoken[1].onend();
+  spoken[2].onend();
+  await tick();
+  assert.deepEqual(sent.at(-1), { ch: "speech-done", a: [{ job: "2", ok: true }] });
+  assert.equal(sent.filter((m) => m.ch === "speech-started").length, 2);
+});
+
+test("Voice Companion rejects stale audio and does not complete a suspended PCM stream", async () => {
+  const { play, emit, tick, sent, release, context } = player();
+  play("3", "pcm");
+  emit("speech-audio", { job: "1", data: "AAA=", last: true });
+  assert.equal(context(), undefined);
+  emit("speech-audio", { job: "3", data: "AAA=", last: true });
+  await tick();
+  assert.deepEqual(sent.map((m) => m.ch), ["speech-started"]);
+  context().currentTime = 2;
+  await tick();
+  emit("speech-stop", { job: "3" });
+  await tick();
+  assert.equal(sent.length, 1);
+  release();
+  await tick();
+  assert.deepEqual(sent.at(-1), { ch: "speech-stopped", a: [{ job: "3" }] });
+  assert.equal(sent.length, 2);
+});
+
+test("Voice Companion cancels media playback and regular read-aloud keeps its job ID", async () => {
+  const { play, emit, tick, sent, audio, spoken } = player();
+  play("4", "audio");
+  emit("speech-audio", { job: "4", data: "AAA=", last: true });
+  assert.equal(audio.paused, false);
+  emit("speech-stop", { job: "4" });
+  assert.equal(audio.paused, true);
+  assert.equal(audio.src, "");
+  // A queued mode switch belonging to the canceled stream must not restart the audio.
+  play("4", "audio");
+  emit("speech-audio", { job: "4", data: "AAA=", last: true });
+  assert.equal(audio.paused, true);
+  await tick();
+  assert.deepEqual(sent.at(-1), { ch: "speech-stopped", a: [{ job: "4" }] });
+  play("5", "system", false);
+  await tick();
+  spoken[0].onend();
+  spoken[1].onend();
+  assert.deepEqual(sent.at(-1), { ch: "speech-done", a: [{ job: "5", ok: true }] });
+});
+
 function harness(initialVoices = [], confirmFn = () => false) {
   const start = html.indexOf("const VIENEU_VOICES =");
   const end = html.indexOf("speechSynthesis.addEventListener(", start);

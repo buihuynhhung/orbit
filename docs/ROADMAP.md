@@ -590,6 +590,8 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 
 ### 16. Two-way voice conversations
 
+The [Windows implementation and automated checks](PROJECT_STATUS.md#160-voice-companion) cover the session, microphone, chat and playback paths. The checks below remain open for live desktop evidence.
+
 **Scope.** Connect [Companion](../src/crates/orbit-app/src/companion_win.rs) to speech recognition, voice activity detection and spoken replies. Show listening, thinking and speaking states. Offer explicit start, interrupt, mute and end controls. Continuous conversation requires an explicit choice each session.
 
 **Acceptance**

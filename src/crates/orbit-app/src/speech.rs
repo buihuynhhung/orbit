@@ -151,6 +151,15 @@ fn queued_answer_cannot_regain_permission_when_settings_revert() {
     }
 }
 
+/// Only Finished and Stopped mean that the output device has been released.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompanionPlayback {
+    Started,
+    Finished,
+    Failed,
+    Stopped,
+}
+
 #[derive(Default)]
 pub struct SpeechState {
     selections: Vec<Weak<PendingSelection>>,
@@ -160,6 +169,7 @@ pub struct SpeechState {
     pub hide_at: Option<Instant>,
     pub job: Option<CancellationToken>,
     pub job_id: u64,
+    companion: bool,
     /// A result card is open at the pointer, so the chip waits above it instead of covering it.
     pub above: bool,
 }
@@ -183,6 +193,29 @@ impl PendingSelection {
 }
 
 impl SpeechState {
+    // While stopping a Companion job the worker token is gone, but the chip still
+    // owns the device. Only an acknowledgement for that exact job may release it.
+    fn playback_event(&self, msg: &Value) -> Option<CompanionPlayback> {
+        let result = &msg["a"][0];
+        if !self.speaking || result["job"].as_str()? != self.job_id.to_string() {
+            return None;
+        }
+        match msg["ch"].as_str()? {
+            "speech-stopped" if self.companion && self.job.is_none() => {
+                Some(CompanionPlayback::Stopped)
+            }
+            "speech-started" if self.companion && self.job.is_some() => {
+                Some(CompanionPlayback::Started)
+            }
+            "speech-done" if self.job.is_some() => Some(if result["ok"].as_bool()? {
+                CompanionPlayback::Finished
+            } else {
+                CompanionPlayback::Failed
+            }),
+            _ => None,
+        }
+    }
+
     fn revoke_if_changed(&mut self, cfg: &Settings) {
         if let Some((provider, permission)) = &self.answer_permission {
             if !cfg.voice_read_answer || *provider != cfg.tts_provider {
@@ -235,6 +268,48 @@ impl SpeechState {
             false
         });
     }
+}
+
+#[test]
+fn companion_playback_requires_matching_chip_job_and_stop_ack() {
+    use CompanionPlayback::*;
+    let mut state = SpeechState {
+        speaking: true,
+        companion: true,
+        job: Some(CancellationToken::new()),
+        job_id: u64::MAX,
+        ..Default::default()
+    };
+    let event = |ch: &str, job: Value, ok: Value| json!({"ch":ch,"a":[{"job":job,"ok":ok}]});
+    let current = json!(state.job_id.to_string());
+    let started = event("speech-started", current.clone(), Value::Null);
+    let finished = event("speech-done", current.clone(), json!(true));
+    let failed = event("speech-done", current.clone(), json!(false));
+    let stopped = event("speech-stopped", current.clone(), Value::Null);
+    assert_eq!(state.playback_event(&started), Some(Started));
+    assert_eq!(state.playback_event(&finished), Some(Finished));
+    assert_eq!(state.playback_event(&failed), Some(Failed));
+    assert_eq!(state.playback_event(&stopped), None);
+    for malformed in [
+        event("speech-done", current, json!("true")),
+        event("speech-done", json!(state.job_id), json!(true)),
+        event("speech-done", json!("1"), json!(true)),
+        json!({"ch":"speech-done","a":[{"ok":true}]}),
+    ] {
+        assert_eq!(state.playback_event(&malformed), None);
+    }
+    state.job = None;
+    for late in [
+        started,
+        finished,
+        failed,
+        event("speech-stopped", json!("1"), Value::Null),
+    ] {
+        assert_eq!(state.playback_event(&late), None);
+    }
+    assert_eq!(state.playback_event(&stopped), Some(Stopped));
+    state.speaking = false;
+    assert_eq!(state.playback_event(&stopped), None);
 }
 
 impl App {
@@ -292,14 +367,17 @@ impl App {
         self.speech.speaking
     }
 
-    /// Starts a read-aloud session on the chip: registers Esc, claims the job and returns its token.
-    fn speech_open(&mut self) -> (u64, CancellationToken) {
+    /// Ordinary read-aloud owns Esc. A Companion session already owns it.
+    fn speech_open(&mut self, companion: bool) -> (u64, CancellationToken) {
         self.speech.hide_at = None;
         if let Some(j) = self.speech.job.take() {
             j.cancel();
         }
         self.speech.speaking = true;
-        self.claim_escape(EscOwner::Speech);
+        self.speech.companion = companion;
+        if !companion {
+            self.claim_escape(EscOwner::Speech);
+        }
         self.chip_place();
         let ctl = CancellationToken::new();
         self.speech.job = Some(ctl.clone());
@@ -307,7 +385,11 @@ impl App {
         (self.speech.job_id, ctl)
     }
 
-    fn chip_emit(&mut self, payload: Value) {
+    fn chip_emit(&mut self, mut payload: Value) {
+        if self.speech.speaking {
+            payload["job"] = json!(self.speech.job_id.to_string());
+            payload["companion"] = json!(self.speech.companion);
+        }
         if let Some(c) = self.speech.win.as_mut() {
             c.emit("speech-play", &payload);
         }
@@ -363,14 +445,56 @@ impl App {
         playback: Playback,
         above: bool,
     ) {
-        if chunk_text(text, &[]).is_empty() {
+        if self.vc.busy()
+            || self.speech.companion && self.speech.speaking
+            || chunk_text(text, &[]).is_empty()
+        {
             return;
         }
         self.speech.above = above;
         self.ensure_chip(target);
-        let (job, ctl) = self.speech_open();
+        let (job, ctl) = self.speech_open(false);
         self.chip_reveal();
         self.speech_play(job, &ctl, text, playback);
+    }
+
+    /// Voice Companion owns Esc throughout the session. The chip only plays the
+    /// already consented route and reports its job ID back to that session.
+    pub(crate) fn speak_companion(
+        &mut self,
+        target: &EventLoopWindowTarget<Ev>,
+        text: &str,
+        playback: Playback,
+    ) -> Option<u64> {
+        if self.is_speaking() || chunk_text(text, &[]).is_empty() {
+            return None;
+        }
+        self.speech.above = false;
+        self.ensure_chip(target);
+        let (job, ctl) = self.speech_open(true);
+        self.chip_reveal();
+        if !self.speech_play(job, &ctl, text, playback) {
+            self.speech.job = None;
+            self.speech.speaking = false;
+            self.chip_hide_now();
+            return None;
+        }
+        Some(job)
+    }
+
+    pub(crate) fn stop_companion_speech(&mut self, job: u64) {
+        if !self.speech.companion || self.speech.job_id != job {
+            return;
+        }
+        if !self.speech.speaking {
+            // The chip finished before a queued interrupt reached the event loop.
+            self.companion_speech_event(job, CompanionPlayback::Stopped);
+        } else if let Some(worker) = self.speech.job.take() {
+            worker.cancel();
+            if let Some(c) = self.speech.win.as_mut() {
+                c.emit("speech-stop", &json!({"job": job.to_string()}));
+            }
+        }
     }
 
     /// Translates first (the chip says so), then reads the translation. Esc cancels at either stage.
@@ -380,9 +504,12 @@ impl App {
         text: String,
         cfg: Settings,
     ) {
+        if self.vc.busy() || self.speech.companion && self.speech.speaking {
+            return;
+        }
         self.speech.above = false;
         self.ensure_chip(target);
-        let (job, ctl) = self.speech_open();
+        let (job, ctl) = self.speech_open(false);
         self.chip_reveal();
         self.chip_emit(json!({"mode": "status", "label": "Translating", "audio": true}));
         let shared = self.shared.clone();
@@ -415,10 +542,12 @@ impl App {
     }
 
     /// A message from a cloud-voice task, ignored if that job is no longer the current one.
-    pub(crate) fn speech_message(&mut self, job: u64, channel: &'static str, payload: Value) {
-        if job != self.speech.job_id || !self.speech.speaking {
+    pub(crate) fn speech_message(&mut self, job: u64, channel: &'static str, mut payload: Value) {
+        if job != self.speech.job_id || !self.speech.speaking || self.speech.job.is_none() {
             return;
         }
+        payload["job"] = json!(job.to_string());
+        payload["companion"] = json!(self.speech.companion);
         if let Some(c) = self.speech.win.as_mut() {
             c.emit(channel, &payload);
         }
@@ -426,6 +555,14 @@ impl App {
 
     pub(crate) fn stop_speaking(&mut self) {
         if !self.speech.speaking {
+            return;
+        }
+        if self.speech.companion {
+            let job = self.speech.job_id;
+            if self.speech.job.is_some() {
+                self.companion_speech_event(job, CompanionPlayback::Failed);
+                self.stop_companion_speech(job);
+            }
             return;
         }
         self.speech.speaking = false;
@@ -441,6 +578,9 @@ impl App {
 
     /// The chip, lent to voice commands: shown at the pointer without a read-aloud job. A read in progress is stopped first.
     pub(crate) fn chip_show(&mut self, target: &EventLoopWindowTarget<Ev>, payload: Value) {
+        if self.vc.busy() || self.speech.companion && self.speech.speaking {
+            return;
+        }
         if self.speech.speaking {
             self.stop_speaking();
         }
@@ -468,13 +608,27 @@ impl App {
     }
 
     pub(crate) fn speech_ipc(&mut self, msg: &Value) {
-        if msg["ch"] != "speech-done" || !self.speech.speaking {
+        let Some(event) = self.speech.playback_event(msg) else {
+            return;
+        };
+        if self.speech.companion {
+            let job = self.speech.job_id;
+            match event {
+                CompanionPlayback::Started => {}
+                CompanionPlayback::Failed => self.stop_companion_speech(job),
+                CompanionPlayback::Finished | CompanionPlayback::Stopped => {
+                    self.speech.speaking = false;
+                    self.speech.job = None;
+                    self.chip_hide_now();
+                }
+            }
+            self.companion_speech_event(job, event);
             return;
         }
         self.speech.speaking = false;
         self.release_escape(EscOwner::Speech);
         // On failure the chip shows the reason for a moment before it goes away.
-        if msg["a"][0]["ok"] == Value::Bool(true) {
+        if event == CompanionPlayback::Finished {
             self.chip_hide_now();
         } else {
             self.speech.hide_at = Some(Instant::now() + Duration::from_millis(ERROR_MS));

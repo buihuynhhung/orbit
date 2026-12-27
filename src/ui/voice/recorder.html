@@ -54,6 +54,48 @@
   const MAX_MS = 30500; // main ends a recording at 30 s; this only backs it up if main goes quiet
   let live = null; // the open microphone: { stream, ctx, src, node, chunks, timer }
   let attempt = 0; // bumped by every start and stop, so a start still waiting for the device can tell it was cancelled
+  let current = null; // numeric for push-to-talk and dictation, string for Companion
+  let pending = null; // a completed Companion utterance awaiting the host's decision
+
+  // Use the sample clock, not WebView timers, for the same pause threshold as
+  // TurnDetectionConfig. Require sustained energy to avoid clicks and keep a
+  // short pre-roll so the first syllable is not clipped.
+  function detectSpeech(id, rate, chunks) {
+    let samples = 0, onset = null, speaking = false, ended = null, heard = false;
+    return (data, level) => {
+      const at = Math.floor(samples * 1000 / rate);
+      samples += data.length;
+      const now = Math.floor(samples * 1000 / rate);
+      if (!heard && chunks.length > Math.ceil(rate * 0.35 / data.length)) chunks.shift();
+      if (level >= (speaking ? 0.16 : 0.24)) {
+        if (onset === null) onset = at;
+        if (!speaking && now - onset >= 100) {
+          heard = speaking = true;
+          ended = null;
+          window.rec.speechStart(id, onset);
+        }
+        return;
+      }
+      onset = null;
+      if (speaking) {
+        speaking = false;
+        ended = at;
+        window.rec.speechEnd(id, ended);
+      }
+      if (ended !== null && now - ended >= 500) {
+        // Stop hardware immediately. Only a matching explicit host decision
+        // may hand this WAV to the recognition pipeline.
+        pending = shut();
+        const owner = attempt;
+        pending.timer = setTimeout(() => {
+          if (owner !== attempt || !pending) return;
+          end(false, id);
+          window.rec.fail(id, "timeout");
+        }, 3000);
+        window.rec.silence(id, ended, now - ended);
+      }
+    };
+  }
 
   // Closes everything. The tracks are stopped first: that is what turns the microphone off.
   function shut() {
@@ -71,7 +113,10 @@
 
   function end(send, id) {
     attempt++;
-    const got = shut();
+    current = null;
+    const got = pending || shut();
+    if (pending) clearTimeout(pending.timer);
+    pending = null;
     if (!send || !got) return;
     let n = 0;
     for (const c of got.chunks) n += c.length;
@@ -83,12 +128,21 @@
 
   async function begin(id) {
     shut();
+    current = id;
+    if (pending) clearTimeout(pending.timer);
+    pending = null;
     const my = ++attempt;
+    const companion = typeof id === "string";
+    const fail = (reason) => {
+      if (my !== attempt || pending) return;
+      end(false, id);
+      window.rec.fail(id, reason);
+    };
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     } catch (e) {
-      if (my === attempt) window.rec.fail(id, e && e.name === "NotFoundError" ? "nomic" : e && (e.name === "NotAllowedError" || e.name === "NotReadableError") ? "blocked" : "error");
+      fail(e && e.name === "NotFoundError" ? "nomic" : e && (e.name === "NotAllowedError" || e.name === "NotReadableError") ? "blocked" : "error");
       return;
     }
     if (my !== attempt) { stream.getTracks().forEach((t) => t.stop()); return; } // stopped while the device was opening
@@ -97,28 +151,51 @@
       const src = ctx.createMediaStreamSource(stream);
       const node = ctx.createScriptProcessor(1024, 1, 1);
       const chunks = [];
+      const detect = companion && detectSpeech(id, ctx.sampleRate, chunks);
+      let ready = !companion;
       node.onaudioprocess = (e) => {
+        if (my !== attempt || !ready || pending) return;
         const data = new Float32Array(e.inputBuffer.getChannelData(0)); // a copy: the engine reuses its buffer
         chunks.push(data);
-        window.rec.level(id, wav.levelOf(data));
+        if (companion) detect(data, wav.levelOf(data));
+        else window.rec.level(id, wav.levelOf(data));
       };
       src.connect(node);
       node.connect(ctx.destination); // needed for the callback to run; the output stays silent
-      live = { stream, ctx, src, node, chunks, timer: setTimeout(() => end(true, id), MAX_MS) };
+      live = { stream, ctx, src, node, chunks, timer: setTimeout(() => {
+        if (my !== attempt) return;
+        if (companion) fail("timeout");
+        else end(true, id);
+      }, MAX_MS) };
+      if (companion) {
+        const tracks = stream.getTracks();
+        for (const track of tracks) track.onended = track.onmute = () => fail("blocked");
+        if (!tracks.length || tracks.some(t => t.readyState === "ended" || t.muted)) return fail("blocked");
+      }
       await ctx.resume();
-      if (my === attempt) window.rec.ready(id);
+      if (my === attempt) {
+        ready = true;
+        window.rec.ready(id);
+      }
     } catch (e) {
       // A cancelled resume may reject after another recording has taken over.
       if (my !== attempt) return;
       stream.getTracks().forEach((t) => t.stop());
-      shut();
-      window.rec.fail(id, "error");
+      fail("error");
     }
   }
 
-  let current = 0;
-  window.rec.onStart((id) => { current = id; begin(id); });
-  window.rec.onStop((send) => end(send, current));
+  window.rec.onStart(begin);
+  window.rec.onStop((request) => {
+    if (typeof current === "string") {
+      if (!request || request.id !== current) return;
+      const id = current;
+      end(request.send === true && !!pending, id);
+      window.rec.stopped(id);
+    } else if (typeof current === "number" && typeof request === "boolean") {
+      end(request, current);
+    }
+  });
 </script>
 </body>
 </html>

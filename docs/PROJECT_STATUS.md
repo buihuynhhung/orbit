@@ -1,5 +1,13 @@
 # Orbit Companion project status
 
+## 1.6.0 Voice Companion
+
+Development branch based on 1.5.1. The [session adapter](../src/crates/orbit-app/src/companion_voice.rs) connects the panel to the existing recorder, recognition, chat review and playback services. Single-turn and continuous sessions require a fresh choice. A destination change ends the session. No new settings or stored conversation files are involved.
+
+On Windows x64, 513 filtered workspace tests and the separate Whisper fixture passed. Formatting, Clippy, 108 JavaScript tests, 14 Python release tests and both locked release builds passed. The Windows run retains the existing orbit-linux unused dependency warning. The manifests remain at 1.5.1 until the release workflow applies the tested 1.6.0 automatic version.
+
+Windows checks cover synthetic capture, interruption, muting, cancellation, stale callbacks, private endpoint changes and a loopback chat request. Headless Edge checked the panel in all eight interface languages and exercised recorder start and stop with a fake audio device. Each of two synthetic Web Audio utterances produced exactly one WAV. These tests do not establish speaker echo suppression, OS permission revocation, native focus, shortcut or clipboard behavior, Linux playback, or the absence of external traffic on a fully local desktop. See the [live acceptance checklist](ROADMAP.md#16-two-way-voice-conversations). No release has been published from this branch.
+
 ## 1.5.0 Offline Voice and follow-up checks
 
 [v1.5.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.5.0) shipped at `b6ebbc8` after PR #45. The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/52084234164) built `a346a0f`. The follow-up fixes below target the next patch. `UPDATES_ENABLED` remains `false`.
