@@ -1,5 +1,40 @@
 # Orbit Companion project status
 
+## 1.8.0 Multi-model Agent
+
+The 1.8.0 candidate is on `antigravity/multi-model-agent-1.8.0` based on `575cfda`. Computer control now selects its provider and model independently under Settings → Voice behind the shared `ControlModel` adapter contract ([control.rs](../src/crates/orbit-agent/src/control.rs)), keeping Gemini (`gemini-flash-lite-latest`) as the default.
+
+- **Adapters & route binding:** Added [control_model.rs](../src/crates/orbit-core/src/control_model.rs) and `agentProvider` / `agentModel` settings in [settings.rs](../src/crates/orbit-core/src/settings.rs). Implemented Gemini ([vision.rs](../src/crates/orbit-agent/src/vision.rs)), OpenAI/Custom ([openai.rs](../src/crates/orbit-agent/src/openai.rs)), Anthropic ([anthropic.rs](../src/crates/orbit-agent/src/anthropic.rs)) and Ollama ([ollama.rs](../src/crates/orbit-agent/src/ollama.rs)) adapters, plus `ollama::capabilities` (`/api/show` vision probe) in [orbit-providers](../src/crates/orbit-providers/src/ollama.rs). `BoundControl` pins the route. The host checks the route and key before each request and action. Saving a different route or updating the active key cancels pending work. Provider failures never redirect.
+- **UI & localization:** Added the destination/scope row to [agent.html](../src/ui/agent/agent.html) and the `Control model` editor to [settings.html](../src/ui/settings/settings.html). Added 14 keys and updated the `agentctl` description across all seven translation tables (`ar/de/es/fr=626`, `fa/zh=645`, `tr=646`; `patterns=39`).
+- **Release floor:** Bumped the automatic release floor in [set_version.py](../scripts/set_version.py) to `1.8.0` with tests added first in [test_release_workflow.py](../tests/test_release_workflow.py).
+
+### Local checks on Windows x64, 2026-12-28
+
+- `cargo fmt --all -- --check`: **PASS**.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`: **PASS** (only the pre-existing `orbit-linux` unused `orbit-core` warning on Windows).
+- The [filtered workspace suite](DEVELOPMENT.md#verification) passed 544 tests with 2 ignored and 2 desktop probes excluded. The local Whisper fixture passed separately. The interactive covered-window test remains ignored. The excluded-app privacy test timed out once on IPv4, passed in isolation and passed in the workspace after adopting the existing IPv6-first loopback fixture with IPv4 fallback.
+- Embedded JS tests (`node --test tests/*.cjs`): **116/116 PASS** (15 files, including `agent-hud.cjs` and `control-model-settings.cjs`).
+- Release Python tests (`python -B -m unittest discover -s tests -p "test_release*.py" -v`): **15/15 PASS**.
+- `git diff --check`: **PASS**. `src/Cargo.lock`: **unchanged**.
+- Windows checks used VS Build Tools 18, Ninja and the existing `libclang.dll` in `results/tmp/ov01/venv/Lib/site-packages/clang/native`.
+- Locked release builds succeeded for `orbit-app` followed by `orbit-setup`. Local manifests still carry 1.7.0 until the release workflow assigns the next version.
+- Offline headless Edge measured the Settings editor at 780 px in both text directions and the approval card at 460 × 340 with destination labels in all eight languages. The default Gemini host fit without clipping.
+- **Linux target:** `x86_64-unknown-linux-gnu` is not installed locally (`x86_64-pc-windows-msvc` only); Linux compilation was not checked here.
+
+### Conformance summary (loopback mocks)
+
+- `adapter=gemini success=true click_err_px=0 mock_ms=48 request_bytes=12744`
+- `adapter=openai success=true click_err_px=0 mock_ms=36 request_bytes=12615`
+- `adapter=anthropic success=true click_err_px=0 mock_ms=35 request_bytes=12504`
+- `adapter=ollama success=true click_err_px=0 mock_ms=35 request_bytes=12456`
+- `adapter=custom success=true click_err_px=0 mock_ms=36 request_bytes=12333`
+
+### Open items
+
+- Run Linux CI and the release dry run before publishing. The automatic version preview selected `1.8.0`.
+- Live provider benchmarks (real targeting accuracy, latency and cost) and live desktop checks on Windows, X11 and GNOME Wayland remain open.
+- The README privacy notices cover Custom’s accessibility-only limit. Website updates are deferred to the post-release docs PR.
+
 ## 1.7.0 Smarter Computer Use
 
 [v1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) shipped on 2026-12-27 at `03933ce` from [PR #49](https://github.com/buihuynhhung/orbit/pull/49), merged at `e4996a6`. The [Windows](https://github.com/buihuynhhung/orbit/actions/runs/52118485313) and [Linux](https://github.com/buihuynhhung/orbit/actions/runs/52118485329) checks passed on the merge commit.

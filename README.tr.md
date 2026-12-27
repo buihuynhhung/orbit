@@ -149,7 +149,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 | **API anahtarınız** | Bilgisayarınızda şifreli olarak saklanır. Yalnızca ait olduğu sağlayıcıya gönderilir. |
 | **Ekran metni ve ekran görüntüsü** | Bu işlemlerde görüntü gönderilmez. Orbit yazıları bilgisayarınızda okur. |
 | **Sesiniz** | Sesli komutlar varsayılan olarak kapalıdır. **Ayarlar → Ses** tanıma ve sesli okumayı ayırır. Varsayılan Gemini kalır; **Local (`whisper.cpp`)** seçeneği, açık indirme sonrasında `ggml-small-q5_1.bin` (`181.3 MiB`, MIT) modelini otomatik bulut geri dönüşü olmadan cihazınızda çalıştırır. Okuma; çevrimdışı sistem seslerini (`localService === true`) ve ayrı anahtarlı, onay istemli Gemini, OpenAI, ElevenLabs, Fish Audio ve VieNeu seslerini destekler. |
-| **Bilgisayar denetimi** | Deneyseldir ve varsayılan olarak kapalıdır. Çalışırken Google Gemini’ye ekran görüntüleri gönderir. |
+| **Bilgisayar denetimi** | Deneyseldir ve varsayılan olarak kapalıdır. 1.8.0 sürümünde denetim modelini **Ayarlar → Ses** bölümünde ayrı seçebilirsiniz. Varsayılan model Gemini’dir. Seçtiğiniz sağlayıcı görevi ve gerektiğinde denetim adlarını veya ekran görüntüsünü alır. Özel sunucuya ekran görüntüsü gönderilmez. Ollama yalnızca model görsel desteği bildirirse ekran görüntüsü alır. |
 | **Üzerinde çalıştığınız şey** | Varsayılan olarak kapalıdır. Share what I am working in açıksa öndeki uygulamanın adı ve pencere başlığı uygulamayı hariç tutmadığınız veya önizlemede bu bilgileri kaldırmadığınız sürece yapay zekânıza gönderilebilir. |
 | **Sohbette ekranınız** | Yalnızca Show my screen ve ardından Send düğmesine bastığınızda. Görüntü seçtiğiniz yapay zekâya gönderilir. |
 | **İzleme** | Yok. Bu çatal güncelleme denetimi yapmaz. |
@@ -167,7 +167,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 
 ## Sürümler
 
-GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. Smarter Computer Use ile otomatik sürümler 1.7.0’dan başlar ve ardından son sayı artar. Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
+GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. Multi-model Agent ile otomatik sürümler 1.8.0’dan başlar ve ardından son sayı artar. Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
 
 Bu çatal kendini güncellemez. Güncellemek için yeni sürümü eskisinin üzerine kurun veya taşınabilir klasördeki `orbit.exe` dosyasını değiştirin.
 

@@ -1,6 +1,6 @@
 # Engineering roadmap
 
-The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0). The next proposed milestone is 1.8.0 · [Multi-model Agent](#18-independent-control-model-selection). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
+The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0). The current development milestone is 1.8.0 · [Multi-model Agent](#18-independent-control-model-selection). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
 
 ## P0 · Address before the next release
 
@@ -103,7 +103,7 @@ Each release targets one complete user workflow. Versions through 1.7.0 have shi
 | 1.5.1 | Offline voice fixes | Use only system voices identified as local. |
 | [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0) | Voice Companion | Speak once or continue a conversation. Mute the microphone or interrupt a reply. |
 | [1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) | Smarter Computer Use | Review, pause and recover multi-step desktop tasks. |
-| 1.8.0 | Multi-model Agent | Choose a compatible control model independently of chat. |
+| 1.8.0 | Multi-model Agent | Choose a compatible control model independently of chat (in progress on branch). |
 | 1.9.0 | MCP Integration | Connect tools and control their permissions. |
 | 2.0.0 | Intelligent Companion | Coordinate voice, context and approved tools in one task. |
 
@@ -625,13 +625,21 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 
 ### 18. Independent control model selection
 
-**Scope.** Separate control model selection from chat and per-action settings. Extend the [current Gemini integration](../src/crates/orbit-agent/src/vision.rs) behind a common adapter contract. Evaluate Gemini, OpenAI, Claude and local vision models against the same tasks. Publish supported capabilities and measured trade-offs for the adapters that qualify.
+**Scope.** Separate control model selection from chat and per-action settings. Extend the [current Gemini integration](../src/crates/orbit-agent/src/vision.rs) behind a common adapter contract ([`control.rs`](../src/crates/orbit-agent/src/control.rs)). Evaluate Gemini, OpenAI, Claude and local vision models against the same tasks. Publish supported capabilities and measured trade-offs for the adapters that qualify.
+
+**Implemented on branch**
+
+- [x] Add independent `agentProvider` (default `gemini`) and `agentModel` settings in [settings.rs](../src/crates/orbit-core/src/settings.rs) and route/capability helpers in [control_model.rs](../src/crates/orbit-core/src/control_model.rs).
+- [x] Implement the shared `ControlModel` trait and `BoundControl` in [control.rs](../src/crates/orbit-agent/src/control.rs) with Gemini, OpenAI/Custom, Anthropic and Ollama adapters plus Ollama `/api/show` vision probing.
+- [x] Wire route binding, key-change checks and destination display into [agent_run.rs](../src/crates/orbit-app/src/agent_run.rs), [agent.html](../src/ui/agent/agent.html) and [settings.html](../src/ui/settings/settings.html), with 14 new keys across all seven translation tables.
+- [x] Pass automated loopback conformance, safety, route-switch, HUD, settings and release-floor checks (see [project status](PROJECT_STATUS.md#180-multi-model-agent)).
 
 **Acceptance**
 
-- [ ] Complete the same synthetic task with at least two supported adapters. Record task success, targeting accuracy, latency and cost where measurable. Changing the control model leaves chat and action settings unchanged.
-- [ ] Reject unsupported inputs, malformed steps and unavailable models before execution. Every adapter passes the same approval, password, cancellation and action-limit tests.
-- [ ] Switch endpoints during an active task using two loopback receivers. Verify the new endpoint receives no prior screenshots, control data or task history without preview and fresh consent. A provider failure never silently redirects a task.
+- [x] Complete the same synthetic task with at least two supported adapters (automated loopback suite covers Gemini, OpenAI, Anthropic, Ollama and Custom with click error 0 px; changing the control model leaves chat and action settings unchanged). Live provider accuracy, latency and cost benchmarks remain open below.
+- [x] Reject unsupported inputs, malformed steps and unavailable models before execution. Every adapter passes the same approval, password, cancellation and action-limit tests.
+- [x] Switch endpoints during an active task using two loopback receivers. Verify the new endpoint receives no prior screenshots, control data or task history without preview and fresh consent. A provider failure never silently redirects a task.
+- [ ] Run live provider benchmarks and desktop acceptance checks on Windows, Linux X11 and GNOME Wayland to record real targeting accuracy, latency and cost per qualifying adapter.
 
 ## 1.9.0 · MCP Integration
 

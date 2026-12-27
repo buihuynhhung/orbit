@@ -8,6 +8,7 @@ pub mod chat_route;
 pub mod clipboard;
 pub mod companion;
 pub mod context;
+pub mod control_model;
 pub mod crash;
 pub mod destination;
 pub mod first_run;

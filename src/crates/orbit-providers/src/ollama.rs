@@ -174,6 +174,28 @@ pub async fn installed(base: &str) -> Option<Vec<String>> {
     )
 }
 
+/// The capabilities reported by Ollama's `/api/show` for `model` (for example `["completion", "vision"]`).
+/// Returns `None` if Ollama fails to answer or omits the field.
+pub async fn capabilities(base: &str, model: &str) -> Option<Vec<String>> {
+    let res = client()
+        .post(format!("{}/api/show", base.trim_end_matches('/')))
+        .json(&json!({ "model": model }))
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?;
+    if !res.status().is_success() {
+        return None;
+    }
+    let v: Value = res.json().await.ok()?;
+    let caps = v["capabilities"].as_array()?;
+    Some(
+        caps.iter()
+            .filter_map(|c| c.as_str().map(str::to_string))
+            .collect(),
+    )
+}
+
 /// `llama3.2` means `llama3.2:latest`.
 fn with_tag(model: &str) -> String {
     let name = model.rsplit('/').next().unwrap_or(model);
@@ -673,5 +695,30 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(e.message, "Ollama must run on this PC (localhost only).");
+    }
+
+    #[tokio::test]
+    async fn capabilities_posts_to_api_show_and_reads_array() {
+        let (base, seen) = serve_capture(
+            "200 OK",
+            br#"{"capabilities":["completion","vision"]}"#.to_vec(),
+        )
+        .await;
+        let caps = capabilities(&base, "qwen3-vl:4b").await.unwrap();
+        assert_eq!(caps, vec!["completion", "vision"]);
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1);
+            assert!(seen[0].starts_with("POST /api/show "), "{}", seen[0]);
+            let body: Value =
+                serde_json::from_str(seen[0].split("\r\n\r\n").nth(1).unwrap()).unwrap();
+            assert_eq!(body, json!({ "model": "qwen3-vl:4b" }));
+        }
+
+        let (base_missing, _) = serve_capture("200 OK", br#"{}"#.to_vec()).await;
+        assert!(capabilities(&base_missing, "m").await.is_none());
+
+        let (base_err, _) = serve_capture("404 Not Found", vec![]).await;
+        assert!(capabilities(&base_err, "m").await.is_none());
     }
 }

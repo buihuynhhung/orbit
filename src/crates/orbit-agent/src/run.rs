@@ -92,6 +92,14 @@ pub trait AgentDeps: Send {
     async fn observe(&mut self, _expected_typed: Option<&str>) -> UiObservation {
         UiObservation::default()
     }
+    /// Whether the selected control model accepts screenshots.
+    fn can_see_screen(&self) -> bool {
+        true
+    }
+    /// A response or approval may arrive after the control route was revoked.
+    fn route_is_current(&self) -> bool {
+        true
+    }
     /// Whether falling back to a screen capture is allowed right now.
     async fn capture_allowed(&mut self) -> bool {
         true
@@ -486,6 +494,13 @@ pub async fn run_agent_with_control(
         }
 
         if look == 2 || (look == 1 && listed.is_none()) {
+            if !deps.can_see_screen() {
+                return result_with_last(
+                    AgentStatus::Refused,
+                    orbit_core::control_model::NO_VISION,
+                    confirmed.last(),
+                );
+            }
             let fg_now = deps.foreground().await;
             check!();
             let Some(fg_now) = fg_now else {
@@ -961,6 +976,14 @@ pub async fn run_agent_with_control(
             );
             deps.status(&summary);
             let t = Instant::now();
+            check!();
+            if !deps.route_is_current() {
+                return result_with_last(
+                    AgentStatus::Stopped,
+                    orbit_core::control_model::ROUTE_CHANGED,
+                    confirmed.last(),
+                );
+            }
             check!();
             let why = deps.exec(&a, at).await;
             // Durations only, never the text or the picture.
@@ -2411,5 +2434,59 @@ mod tests {
             run(&mut m).await,
             result(AgentStatus::Failed, "Could not capture the screen.")
         );
+    }
+
+    #[tokio::test]
+    async fn non_vision_model_refuses_screenshot_without_capturing() {
+        struct BlindMock {
+            inner: Mock,
+            shoots: usize,
+        }
+        #[async_trait]
+        impl AgentDeps for BlindMock {
+            fn can_see_screen(&self) -> bool {
+                false
+            }
+            async fn shoot(&mut self) -> Option<(Vec<u8>, Rect)> {
+                self.shoots += 1;
+                self.inner.shoot().await
+            }
+            async fn next(&mut self, view: View<'_>, history: &[String]) -> Result<Answer, String> {
+                self.inner.next(view, history).await
+            }
+            async fn foreground(&mut self) -> Option<Foreground> {
+                self.inner.foreground().await
+            }
+            async fn password_at(&mut self, x: i32, y: i32) -> bool {
+                self.inner.password_at(x, y).await
+            }
+            async fn password_focused(&mut self) -> bool {
+                self.inner.password_focused().await
+            }
+            async fn approve_plan(&mut self, first: &[Step]) -> bool {
+                self.inner.approve_plan(first).await
+            }
+            async fn confirm(&mut self, text: &str, risky: bool) -> bool {
+                self.inner.confirm(text, risky).await
+            }
+            async fn exec(&mut self, action: &AgentAction, at: Option<(i32, i32)>) -> String {
+                self.inner.exec(action, at).await
+            }
+            fn status(&mut self, text: &str) {
+                self.inner.status(text);
+            }
+        }
+        let look = Answer {
+            steps: vec![],
+            look: true,
+        };
+        let mut inner = mock(vec![]);
+        inner.controls = Some("- button \"Save\" at 500,500".into());
+        inner.answers = vec![look.clone(), look].into();
+        let mut bm = BlindMock { inner, shoots: 0 };
+        let res = run_agent(&mut bm, &CancellationToken::new(), Duration::ZERO).await;
+        assert_eq!(res.status, AgentStatus::Refused);
+        assert_eq!(res.message, orbit_core::control_model::NO_VISION);
+        assert_eq!(bm.shoots, 0);
     }
 }

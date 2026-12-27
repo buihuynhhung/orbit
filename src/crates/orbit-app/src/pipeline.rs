@@ -2662,8 +2662,8 @@ mod privacy8 {
     #[tokio::test]
     async fn pc03_excluded_app_drops_cached_metadata_and_files_but_keeps_explicit_input() {
         let _fixture = LOOPBACK.lock().await;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let mut cfg = custom(listener.local_addr().unwrap().port());
+        let listener = loopback().await;
+        let mut cfg = fixture_config(&listener);
         cfg.share_context = true;
         cfg.companion_see_window = true;
         let ctx = WindowContext::new("PRIVATE_APP", "PRIVATE_TITLE");

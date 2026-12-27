@@ -82,6 +82,8 @@
   .row .name small { display: block; margin-top: 1px; font-weight: 400; font-size: 12px; color: var(--ink-2); }
   .row .name small[hidden] { display: none; }
   .ctl { display: flex; align-items: center; gap: 8px; flex: none; }
+  #agentmodelrow .ctl { flex-direction: column; width: min(280px, 58%); }
+  #agentprovider, #agentmodel { width: 100%; }
   .note { margin: 8px 6px 0; font-size: 12px; color: var(--ink-2); }
 
   input[type="text"], input[type="password"], input[type="number"], input:not([type]), select {
@@ -472,9 +474,14 @@
           <div class="ctl"><input id="voiceread" class="switch" type="checkbox" role="switch" /></div>
         </div>
         <div class="row">
-          <label class="name" for="agentctl">Computer control (experimental)<small>Type a task in the chat and press Do it, or say "computer, ..." after a voice command. Opening one app ("open Notepad") works even when this is off. When it needs to look, sends a screenshot of your screen, or the names of the buttons and fields in the app in front, to Google Gemini. Uses your real mouse and keyboard. Off by default</small></label>
+          <label class="name" for="agentctl">Computer control (experimental)<small>Type a task in the chat and press Do it, or say "computer, ..." after a voice command. Opening one app ("open Notepad") works even when this is off. When it needs to look, sends a screenshot of your screen, or the names of the buttons and fields in the app in front, to the control model you choose below. Uses your real mouse and keyboard. Off by default</small></label>
           <div class="ctl"><input id="agentctl" class="switch" type="checkbox" role="switch" /></div>
         </div>
+        <div class="row" id="agentmodelrow">
+          <label class="name" for="agentprovider">Control model<small>Computer control sends its requests to this model. Chat and actions keep their own models.</small></label>
+          <div class="ctl"><select id="agentprovider"></select><input id="agentmodel" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Control model" /></div>
+        </div>
+        <div class="row" id="agentmodelnoterow" hidden><small id="agentmodelnote" class="state"></small></div>
         <div class="row" id="voicekeyrow">
           <span class="name" id="l-voicekey">Hold to speak<small>Hold, speak, then let go. Esc cancels</small></span>
           <div class="ctl"><button id="voiceShortcut" class="keys" type="button" aria-labelledby="l-voicekey"></button><button id="voice-reset" class="link" type="button">Reset</button></div>
@@ -896,6 +903,7 @@
   }
 
   function refreshKeyState() {
+    refreshControlModel();
     const info = providers.find((x) => x.id === provider) || {};
     const custom = provider === "custom";
     $("provname").textContent = info.label || "";
@@ -1740,6 +1748,46 @@
     select.onchange = changeProvider;
     render();
   }
+  function controlModelEditor({ settings, providers, hasKey }) {
+    const select = $("agentprovider"), model = $("agentmodel"), noteRow = $("agentmodelnoterow"), note = $("agentmodelnote");
+    const list = Array.isArray(providers) ? providers : [];
+    const keys = hasKey || {};
+    select.replaceChildren(...list.map((p) => {
+      const o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.label;
+      return o;
+    }));
+    select.value = settings.agentProvider || "gemini";
+    model.value = settings.agentModel || "";
+    function update() {
+      const id = select.value;
+      const info = list.find((p) => p.id === id) || {};
+      const custom = id === "custom";
+      const ollama = id === "ollama";
+      model.placeholder = custom ? "Load models, or type a name" : (info.defaultModel || "");
+      let text = "";
+      if (custom) {
+        text = "Uses the Custom server address under AI provider. Reads app controls only, never screenshots.";
+      } else if (ollama) {
+        text = "Runs on this computer. Screenshots are sent only if the model supports images.";
+      } else if (!info.keyless && !keys[id]) {
+        text = "No API key for this provider yet. Add it under AI provider.";
+      }
+      noteRow.hidden = !text;
+      note.textContent = text;
+    }
+    select.onchange = () => {
+      model.value = "";
+      update();
+      save();
+    };
+    model.oninput = later;
+    update();
+    return { update, values: () => ({ agentProvider: select.value, agentModel: model.value }) };
+  }
+  let getControlModel = () => ({});
+  let refreshControlModel = () => {};
   async function load() {
     const d = await window.orbit.getSettings();
     providers = d.providers;
@@ -1807,6 +1855,9 @@
     ttsVoices = { ...(d.settings.ttsVoices || {}) };
     if (savedVoice && !ttsVoices[savedTtsProvider]) ttsVoices[savedTtsProvider] = savedVoice;
     recognitionEditor(d);
+    const controlEditor = controlModelEditor(d);
+    getControlModel = controlEditor.values;
+    refreshControlModel = controlEditor.update;
     $("tts").value = d.settings.ttsProvider;
     fillVoices();
     $("rate").value = d.settings.rate;
@@ -2229,6 +2280,7 @@
       voiceCommands: $("voicecmd").checked,
       voiceReadAnswer: $("voiceread").checked,
       agentControl: $("agentctl").checked,
+      ...getControlModel(),
       checkUpdates: $("updates").checked,
       popupAutoCloseSeconds: $("popupclose").value.trim() === "" ? NaN : Number($("popupclose").value),
       ttsProvider: $("tts").value,
