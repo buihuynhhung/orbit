@@ -122,6 +122,8 @@ Danh sách đầy đủ kèm lý do có trong [documentation/01-vision-and-scope
 
 ### Windows 10 hoặc 11
 
+Nếu Orbit báo thiếu MSVCP140.dll, VCRUNTIME140.dll hoặc VCRUNTIME140_1.dll, hãy cài [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) mới nhất rồi mở lại Orbit. Cả bản cài đặt và bản portable đều cần thư viện này.
+
 1. **[Tải Orbit Companion](../../releases/latest/download/Orbit-Companion-Setup.exe)** rồi mở file. Dưới 8 MB.
 2. Nếu Windows báo "Windows protected your PC", bấm **More info**, rồi **Run anyway**. Bộ cài chưa được ký số.
 3. Bấm đúp biểu tượng Orbit cạnh đồng hồ, mở **AI provider** và kết nối một AI:

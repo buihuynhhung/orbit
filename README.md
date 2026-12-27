@@ -124,6 +124,8 @@ The full list, with the reasons, is in [documentation/01-vision-and-scope.md](do
 
 ### Windows 10 or 11
 
+If Orbit reports a missing MSVCP140.dll, VCRUNTIME140.dll or VCRUNTIME140_1.dll, install the latest [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) and reopen Orbit. This applies to both the installed and portable versions.
+
 1. **[Download Orbit Companion](../../releases/latest/download/Orbit-Companion-Setup.exe)** and open the file. It is under 8 MB.
 2. If Windows says it "protected your PC", click **More info**, then **Run anyway**. The installer is not signed yet.
 3. Double-click the Orbit icon next to the clock, open **AI provider**, and connect an AI:

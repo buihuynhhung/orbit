@@ -94,6 +94,8 @@ Gerekçeleriyle tam liste [documentation/01-vision-and-scope.md](documentation/0
 
 ### Windows 10 veya 11
 
+Orbit MSVCP140.dll, VCRUNTIME140.dll veya VCRUNTIME140_1.dll dosyasının eksik olduğunu bildirirse en güncel [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) paketini kurup Orbit’i yeniden açın. Bu paket hem kurulu hem de taşınabilir sürüm için gereklidir.
+
 1. **[Orbit Companion’ı indirin](../../releases/latest/download/Orbit-Companion-Setup.exe)** ve dosyayı açın. Dosya boyutu 8 MB’tan küçüktür.
 2. Yükleyici henüz dijital olarak imzalanmadığı için Windows “Windows bilgisayarınızı korudu” uyarısı gösterebilir. **Ek bilgi** seçeneğine, ardından **Yine de çalıştır** düğmesine tıklayın.
 3. Saatin yanındaki Orbit simgesine çift tıklayın. **Yapay zekâ sağlayıcısı** (AI provider) bölümünü açıp bir sağlayıcı seçin.

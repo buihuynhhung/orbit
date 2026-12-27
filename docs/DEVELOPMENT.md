@@ -15,6 +15,8 @@ cargo metadata --manifest-path src/Cargo.toml --locked --no-deps --format-versio
 
 **Windows 10/11 x64.** Use Rust's MSVC toolchain, Visual Studio C++ Build Tools with a Windows SDK and resource compiler, `cmake` (with Ninja when building under VS 2026 Build Tools), `libclang` (set `LIBCLANG_PATH` to its DLL directory for `whisper-rs-sys` bindings), and the WebView2 runtime. Check that `rustc -Vv` reports `x86_64-pc-windows-msvc`. Both [app](../src/crates/orbit-app/build.rs) and [installer](../src/crates/orbit-setup/build.rs) compile icon resources. Source and portable runs need WebView2 available before launch.
 
+The published Windows x64 1.5.0 executable imports `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll`. Setup checks WebView2 only. For a clean system, use the [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170). Check both the installed and portable executable on a machine without developer tools.
+
 **Linux.** The [Linux workflow](../.github/workflows/linux.yml) uses Ubuntu 22.04. For Ubuntu or Debian, install the [build prerequisites](../CONTRIBUTING.md#set-up), including `cmake` and `libclang-dev` for `whisper-rs`.
 
 ```sh
