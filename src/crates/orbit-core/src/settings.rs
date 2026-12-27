@@ -256,6 +256,8 @@ pub struct Settings {
     pub builtin_overrides: BuiltinOverrides,
     #[serde(default)]
     pub context_profiles: ContextProfiles,
+    #[serde(default)]
+    pub mcp: crate::mcp::McpSettings,
     pub theme: Theme,
     pub popup_follow_pointer: bool,
     pub popup_auto_close_seconds: i64,
@@ -334,6 +336,7 @@ impl Default for Settings {
             custom_actions: vec![],
             builtin_overrides: BuiltinOverrides::new(),
             context_profiles: ContextProfiles::default(),
+            mcp: crate::mcp::McpSettings::default(),
             theme: Theme::System,
             popup_follow_pointer: true,
             popup_auto_close_seconds: 10,
@@ -1037,6 +1040,8 @@ fn validate(
     };
     context_profiles.validate(&custom, previous_actions)?;
 
+    let mcp = crate::mcp::validate_mcp_settings(o.get("mcp"))?;
+
     let secs = match o.get("popupAutoCloseSeconds") {
         None => d.popup_auto_close_seconds,
         Some(v) => match v
@@ -1217,6 +1222,7 @@ fn validate(
         custom_actions: custom,
         builtin_overrides: builtins,
         context_profiles,
+        mcp,
         theme,
         popup_follow_pointer: flag("popupFollowPointer", d.popup_follow_pointer),
         popup_auto_close_seconds: secs,
@@ -1333,7 +1339,7 @@ pub fn validate_settings_with_current_and_models(
         if pair.is_some_and(|(x, y)| !patch.contains_key(x) || !patch.contains_key(y)) {
             continue;
         }
-        if key == "contextProfiles" || key == "ttsVoices" {
+        if key == "contextProfiles" || key == "ttsVoices" || key == "mcp" {
             if let Some(fields) = value.as_object() {
                 merged[key].as_object_mut().unwrap().extend(fields.clone());
                 continue;
@@ -1388,6 +1394,16 @@ pub fn settings_for_disk(next: &Settings, previous: &Value) -> Value {
         for profile in profiles["profiles"].as_array_mut().unwrap() {
             if let Some(src) = old.iter().find(|p| p["id"] == profile["id"]) {
                 retain_extra(profile, src, &[]);
+            }
+        }
+    }
+    let mcp_out = &mut out["mcp"];
+    let mcp_stored = &previous["mcp"];
+    retain_extra(mcp_out, mcp_stored, &[]);
+    if let Some(old) = mcp_stored["servers"].as_array() {
+        for server in mcp_out["servers"].as_array_mut().unwrap() {
+            if let Some(src) = old.iter().find(|s| s["id"] == server["id"]) {
+                retain_extra(server, src, &["toolPermissions"]);
             }
         }
     }
@@ -2688,5 +2704,61 @@ mod tests {
                 .unwrap_err(),
             "Control model name has invalid characters."
         );
+    }
+
+    #[test]
+    fn mcp_settings_migrate_round_trip_and_preserve_unknown_fields() {
+        let old = json!({
+            "provider": "gemini",
+            "agentProvider": "openai",
+            "agentModel": "gpt-6-luna"
+        });
+        let migrated = try_migrate_settings(&old).unwrap();
+        assert!(migrated.mcp.servers.is_empty());
+
+        let patched = validate_settings_with_current(
+            &json!({
+                "mcp": {
+                    "servers": [{
+                        "id": "notes-a",
+                        "name": "Notes A",
+                        "url": "http://127.0.0.1:9001/mcp/",
+                        "enabled": true,
+                        "timeoutSecs": 45,
+                        "toolPermissions": { "write_note": "ask", "read_note": "allow", "blocked": "deny" }
+                    }]
+                }
+            }),
+            &migrated,
+        )
+        .unwrap();
+        assert_eq!(patched.mcp.servers.len(), 1);
+        assert_eq!(patched.mcp.servers[0].url, "http://127.0.0.1:9001/mcp");
+        assert_eq!(
+            patched.mcp.permission_for("notes-a", "blocked"),
+            crate::mcp::ToolPermission::Deny
+        );
+        assert!(!patched.mcp.servers[0]
+            .tool_permissions
+            .contains_key("blocked"));
+
+        let disk_prev = json!({
+            "mcp": {
+                "futureTop": true,
+                "servers": [{
+                    "id": "notes-a",
+                    "futureServer": "kept"
+                }]
+            }
+        });
+        let saved = settings_for_disk(&patched, &disk_prev);
+        assert_eq!(saved["mcp"]["futureTop"], true);
+        assert_eq!(saved["mcp"]["servers"][0]["futureServer"], "kept");
+
+        assert!(validate_settings_with_current(
+            &json!({ "mcp": { "servers": [{ "id": "bad!", "name": "X", "url": "http://127.0.0.1:9001" }] } }),
+            &patched
+        )
+        .is_err());
     }
 }

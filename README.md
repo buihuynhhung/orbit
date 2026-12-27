@@ -116,6 +116,7 @@ Ask the panel for a command while a terminal is open and it shows a **Type into 
 | **Share what I am working in** | Off by default. When on, the name of the app and the title of the window in front can accompany requests unless you exclude the app or remove those details in preview. |
 | **Do it** | Open one app even with computer control off. For longer tasks, enable **Computer control** in **Settings → Voice**, choose a **Control model** and review the plan before Orbit acts. |
 | **Busy model retry** | When the provider is overloaded (503 and similar), Orbit asks again after 2 s and 5 s and then tells you plainly that the model is busy. |
+| **MCP tools (1.9.0)** | Connect Model Context Protocol servers in **Settings → MCP** with per-server, per-tool permissions (`Blocked`, `Ask before running`, `Allow`), mandatory destination and argument previews for changes, timeout uncertainty reporting without replay, and untrusted output framing in Chat's **Tools** drawer. |
 | **No silent updates** | The upstream installers are unsigned and installed silently, so the update check is off here. You install each release yourself. |
 
 The full list, with the reasons, is in [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (section 1.5) and [the parity spec](documentation/02-feature-parity-spec.md) (FK-01 to FK-10).

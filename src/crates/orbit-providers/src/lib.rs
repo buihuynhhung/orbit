@@ -5,6 +5,7 @@ pub use tokio_util::sync::CancellationToken;
 
 pub mod anthropic;
 pub mod gemini;
+pub mod mcp;
 pub mod ollama;
 pub mod openai;
 pub mod stream;

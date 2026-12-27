@@ -7,6 +7,7 @@ mod chat_win;
 mod companion_voice;
 mod companion_win;
 mod keymap;
+mod mcp_host;
 #[cfg(test)]
 mod menu_tests;
 mod model_catalog;
@@ -91,6 +92,19 @@ pub enum Ev {
     OpenSettings,
     ToggleChat,
     ChatModels(u64, chat_models::RefreshResult),
+    McpConnectDone(
+        Option<settings_ipc::Reply>,
+        String,
+        u64,
+        Result<
+            (
+                orbit_providers::mcp::McpSession,
+                Vec<orbit_core::mcp::McpToolInfo>,
+            ),
+            orbit_providers::mcp::McpError,
+        >,
+    ),
+    McpCallDone(u64, u64, u64, Result<Value, orbit_providers::mcp::McpError>),
     Startup,
     Speech(u64, &'static str, Value),
     SpeechText(u64, Result<String, String>, speech::Playback),
@@ -395,6 +409,7 @@ struct App {
     // While removal owns the store, defer Settings reads until its final scan.
     model_removal: Option<Vec<settings_ipc::Reply>>,
     agent: agent_run::AgentState,
+    mcp: mcp_host::McpHost,
     upd: updater::UpdState,
     tray_menu: tray_icon::menu::Menu,
     tray_update: tray_icon::menu::MenuItem,
@@ -2546,8 +2561,190 @@ impl App {
             "chat-dictate-cancel" if a[0].as_u64() == Some(self.voice.dict_id) => {
                 self.cancel_dictation()
             }
+            "mcp-chat-status" => {
+                if let Some(id) = msg["id"].as_u64() {
+                    let cfg = self.shared.store.load_settings();
+                    let payload = self.mcp_status_payload(&cfg);
+                    if let Some(c) = self.chat.as_ref() {
+                        c.resolve(id, &payload);
+                    }
+                }
+            }
+            "mcp-call" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                let server_id = a[0].as_str().unwrap_or("");
+                let tool_name = a[1].as_str().unwrap_or("");
+                let arguments = a[2].clone();
+                let cfg = self.shared.store.load_settings();
+                let has_auth = self.mcp_has_key(server_id);
+                let token = self.mcp_token(server_id);
+                let res = self.mcp.request_call(
+                    &cfg,
+                    has_auth,
+                    || token,
+                    server_id,
+                    tool_name,
+                    arguments,
+                );
+                let reply = match res {
+                    Ok(mcp_host::CallDecision::NeedsApproval(preview)) => {
+                        json!({"ok": true, "needsApproval": true, "preview": preview})
+                    }
+                    Ok(mcp_host::CallDecision::ExecuteNow(dispatch)) => {
+                        let call_id = dispatch.call_id;
+                        self.mcp_dispatch_call(dispatch);
+                        json!({"ok": true, "needsApproval": false, "callId": call_id})
+                    }
+                    Err(error) => json!({"ok": false, "error": error}),
+                };
+                if let Some(c) = self.chat.as_ref() {
+                    c.resolve(id, &reply);
+                }
+            }
+            "mcp-call-decide" => {
+                let Some(id) = msg["id"].as_u64() else { return };
+                let call_id = a[0].as_u64().unwrap_or(0);
+                let approval_token = a[1].as_str().unwrap_or("");
+                let approve = a[2].as_bool().unwrap_or(false);
+                let server_id = a[3].as_str().unwrap_or("");
+                let tool_name = a[4].as_str().unwrap_or("");
+                let arguments = a[5].clone();
+                let cfg = self.shared.store.load_settings();
+                let has_auth = self.mcp_has_key(server_id);
+                let token = self.mcp_token(server_id);
+                let reply = match self.mcp.decide_call(
+                    &cfg,
+                    has_auth,
+                    || token,
+                    call_id,
+                    approval_token,
+                    approve,
+                    server_id,
+                    tool_name,
+                    &arguments,
+                ) {
+                    Ok(Some(dispatch)) => {
+                        let cid = dispatch.call_id;
+                        self.mcp_dispatch_call(dispatch);
+                        json!({"ok": true, "approved": true, "callId": cid})
+                    }
+                    Ok(None) => json!({"ok": true, "approved": false}),
+                    Err(error) => json!({"ok": false, "error": error}),
+                };
+                if let Some(c) = self.chat.as_ref() {
+                    c.resolve(id, &reply);
+                }
+            }
+            "mcp-call-cancel" => {
+                if let Some(call_id) = a[0].as_u64() {
+                    self.mcp.cancel_call(call_id);
+                }
+                if let Some(id) = msg["id"].as_u64() {
+                    if let Some(c) = self.chat.as_ref() {
+                        c.resolve(id, &json!({"ok": true}));
+                    }
+                }
+            }
             _ => {}
         }
+    }
+
+    // ---- MCP runtime helpers -------------------------------------------------------------------
+
+    pub(crate) fn mcp_has_key(&self, server_id: &str) -> bool {
+        orbit_core::mcp::secret_account(server_id)
+            .is_some_and(|acc| self.shared.store.secrets().has(&acc))
+    }
+
+    pub(crate) fn mcp_token(&self, server_id: &str) -> Option<String> {
+        orbit_core::mcp::secret_account(server_id)
+            .and_then(|acc| self.shared.store.secrets().get(&acc))
+    }
+
+    pub(crate) fn mcp_status_payload(&self, cfg: &Settings) -> Value {
+        self.mcp.status_payload(cfg, |id| self.mcp_has_key(id))
+    }
+
+    pub(crate) fn mcp_emit_state(&mut self, cfg: &Settings) {
+        let payload = self.mcp_status_payload(cfg);
+        if let Some(c) = self.chat.as_mut() {
+            c.emit("mcp-state", &payload);
+        }
+    }
+
+    pub(crate) fn mcp_settings_saved(&mut self, next: &Settings) {
+        let secrets = self.shared.store.secrets();
+        let old = self.mcp.on_config_changed(next, |id| {
+            orbit_core::mcp::secret_account(id).is_some_and(|acc| secrets.has(&acc))
+        });
+        for (id, sess) in old {
+            let token = self.mcp_token(&id);
+            self.rt.spawn(async move {
+                orbit_providers::mcp::McpHttpClient::new()
+                    .disconnect(&sess, token.as_deref())
+                    .await;
+            });
+        }
+        self.mcp_emit_state(next);
+    }
+
+    pub(crate) fn mcp_connect_server(
+        &mut self,
+        reply: Option<settings_ipc::Reply>,
+        server_id: &str,
+    ) -> Result<(), String> {
+        let cfg = self.shared.store.load_settings();
+        let has_auth = self.mcp_has_key(server_id);
+        let token = self.mcp_token(server_id);
+        let (url, epoch, timeout, cancel) = self.mcp.begin_connect(&cfg, has_auth, server_id)?;
+        self.mcp_emit_state(&cfg);
+        let sid = server_id.to_string();
+        let proxy = self.proxy.clone();
+        self.rt.spawn(async move {
+            let client = orbit_providers::mcp::McpHttpClient::new();
+            let res = client
+                .connect_and_discover(&url, token.as_deref(), timeout, &cancel)
+                .await;
+            let _ = proxy.send_event(Ev::McpConnectDone(reply, sid, epoch, res));
+        });
+        Ok(())
+    }
+
+    pub(crate) fn mcp_disconnect_server(&mut self, server_id: &str) {
+        if let Some(sess) = self.mcp.disconnect(server_id) {
+            let token = self.mcp_token(server_id);
+            self.rt.spawn(async move {
+                orbit_providers::mcp::McpHttpClient::new()
+                    .disconnect(&sess, token.as_deref())
+                    .await;
+            });
+        }
+        let cfg = self.shared.store.load_settings();
+        self.mcp_emit_state(&cfg);
+    }
+
+    fn mcp_dispatch_call(&self, dispatch: mcp_host::PreparedDispatch) {
+        let proxy = self.proxy.clone();
+        self.rt.spawn(async move {
+            let client = orbit_providers::mcp::McpHttpClient::new();
+            let res = client
+                .call_tool(
+                    &dispatch.session,
+                    dispatch.token.as_deref(),
+                    dispatch.call_id,
+                    &dispatch.tool_name,
+                    &dispatch.arguments,
+                    dispatch.timeout,
+                    &dispatch.cancel,
+                )
+                .await;
+            let _ = proxy.send_event(Ev::McpCallDone(
+                dispatch.call_id,
+                dispatch.session_epoch,
+                dispatch.permission_epoch,
+                res,
+            ));
+        });
     }
 
     // ---- settings window and theme --------------------------------------------------------------
@@ -2985,6 +3182,7 @@ fn main() {
         model_download: None,
         model_removal: None,
         agent: Default::default(),
+        mcp: mcp_host::McpHost::new(),
         upd: Default::default(),
         tray_menu: tray_menu.clone(),
         tray_update: update_item,
@@ -3269,6 +3467,43 @@ fn main() {
                 let value = app.chat_models.finish_refresh(&cfg, result);
                 if let Some(c) = app.chat.as_ref() {
                     c.resolve(id, &value);
+                }
+            }
+            Ev::McpConnectDone(reply, server_id, epoch, result) => {
+                let applied = app.mcp.finish_connect(&server_id, epoch, result);
+                let cfg = app.shared.store.load_settings();
+                let status = app.mcp_status_payload(&cfg);
+                if applied {
+                    if let Some(c) = app.chat.as_mut() {
+                        c.emit("mcp-state", &status);
+                    }
+                }
+                if let Some(r) = reply {
+                    app.settings_resolve(
+                        settings_ipc::reply_id(r, app.settings_generation),
+                        json!({"ok": true, "mcpStatus": status}),
+                    );
+                }
+            }
+            Ev::McpCallDone(call_id, session_epoch, permission_epoch, result) => {
+                let mut secret_vals = Vec::new();
+                let cfg = app.shared.store.load_settings();
+                for srv in &cfg.mcp.servers {
+                    if let Some(tok) = app.mcp_token(&srv.id) {
+                        secret_vals.push(tok);
+                    }
+                }
+                let secret_refs: Vec<&str> = secret_vals.iter().map(String::as_str).collect();
+                if let Some(payload) = app.mcp.finish_call(
+                    call_id,
+                    session_epoch,
+                    permission_epoch,
+                    result,
+                    &secret_refs,
+                ) {
+                    if let Some(c) = app.chat.as_mut() {
+                        c.emit("mcp-call-done", &payload);
+                    }
                 }
             }
             Ev::Loaded(Win::Chat) => {
