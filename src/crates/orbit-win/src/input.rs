@@ -10,7 +10,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
-    IsWindowVisible, SetCursorPos,
+    IsHungAppWindow, IsWindowVisible, SetCursorPos,
 };
 
 fn key_event(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
@@ -49,14 +49,17 @@ fn send(events: &[INPUT]) {
 }
 
 /// Moves the real pointer in an eased glide the user can watch: 350-900 ms by distance.
-pub fn glide(x: i32, y: i32) {
+pub fn glide(x: i32, y: i32, current: impl Fn() -> bool) {
     let mut p = POINT::default();
     // SAFETY: writes into a local POINT.
     let _ = unsafe { GetCursorPos(&mut p) };
-    let (dx, dy) = ((x - p.x) as f64, (y - p.y) as f64);
+    let (dx, dy) = (f64::from(x) - f64::from(p.x), f64::from(y) - f64::from(p.y));
     let ms = (120.0 + (dx * dx + dy * dy).sqrt() * 0.2).clamp(150.0, 350.0); // seen, not slow (#77)
     let start = Instant::now();
     while (start.elapsed().as_millis() as f64) < ms {
+        if !current() {
+            return;
+        }
         let t = start.elapsed().as_millis() as f64 / ms;
         let e = if t < 0.5 {
             4.0 * t * t * t
@@ -67,13 +70,21 @@ pub fn glide(x: i32, y: i32) {
         let _ = unsafe { SetCursorPos((p.x as f64 + dx * e) as i32, (p.y as f64 + dy * e) as i32) };
         std::thread::sleep(Duration::from_millis(8));
     }
+    if !current() {
+        return;
+    }
     // SAFETY: as above.
     let _ = unsafe { SetCursorPos(x, y) };
 }
 
-pub fn click(x: i32, y: i32, right: bool, count: u32) {
+pub fn click(x: i32, y: i32, right: bool, count: u32, current: impl Fn() -> bool) -> bool {
+    if !current() {
+        return false;
+    }
     // SAFETY: moves the pointer; no memory is touched.
-    let _ = unsafe { SetCursorPos(x, y) };
+    if unsafe { SetCursorPos(x, y) }.is_err() {
+        return false;
+    }
     std::thread::sleep(Duration::from_millis(40));
     let (down, up) = if right {
         (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
@@ -81,11 +92,15 @@ pub fn click(x: i32, y: i32, right: bool, count: u32) {
         (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
     };
     for i in 0..count {
+        if !current() {
+            return false;
+        }
         send(&[mouse_event(down, 0), mouse_event(up, 0)]);
         if i + 1 < count {
             std::thread::sleep(Duration::from_millis(60));
         }
     }
+    true
 }
 
 /// Mouse wheel; positive scrolls down.
@@ -329,6 +344,15 @@ pub fn foreground_title() -> String {
         let mut buf = [0u16; 512];
         let n = GetWindowTextW(h, &mut buf);
         String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+}
+
+/// Whether Windows reports the foreground window as hung (not responding to messages).
+pub fn foreground_hung() -> bool {
+    // SAFETY: queries responsiveness of the current foreground HWND.
+    unsafe {
+        let h = GetForegroundWindow();
+        !h.0.is_null() && IsHungAppWindow(h).as_bool()
     }
 }
 

@@ -13,6 +13,8 @@ pub const MAX_PLAN_STEPS: usize = 12;
 pub const COORD_SCALE: f64 = 1000.0;
 /// Most steps one answer may carry. Each still passes every check before it runs.
 pub const MAX_BATCH: usize = 6;
+/// A target whose center shifted by more than this (in physical pixels) is treated as moved.
+pub const MOVE_TOLERANCE_PX: f64 = 12.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentAction {
@@ -363,6 +365,136 @@ pub fn controls_text(controls: &[UiControl], screen: Rect) -> Option<String> {
     (named >= MIN_CONTROLS).then(|| lines.join("\n"))
 }
 
+fn control_center(c: &UiControl) -> (i32, i32) {
+    (
+        (c.rect.x + c.rect.width / 2.0).round() as i32,
+        (c.rect.y + c.rect.height / 2.0).round() as i32,
+    )
+}
+
+fn fnv1a_update(mut h: u64, bytes: &[u8]) -> u64 {
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// A structured snapshot of the foreground window's accessible controls over a display rectangle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ControlSnapshot {
+    pub controls: Vec<UiControl>,
+    pub screen: Rect,
+}
+
+impl ControlSnapshot {
+    /// Formatted lines for the model, or None when too few controls are named.
+    pub fn text(&self) -> Option<String> {
+        controls_text(&self.controls, self.screen)
+    }
+
+    /// Deterministic hash over control kinds, names and quantized rectangles (no field values).
+    pub fn fingerprint(&self) -> u64 {
+        let mut h = 0xcbf29ce484222325u64;
+        for c in self.controls.iter().take(MAX_CONTROLS) {
+            h = fnv1a_update(h, c.kind.as_bytes());
+            h = fnv1a_update(h, &[0]);
+            h = fnv1a_update(h, c.name.as_bytes());
+            h = fnv1a_update(h, &[0]);
+            let q = |v: f64| ((v / 4.0).round() as i32).to_le_bytes();
+            h = fnv1a_update(h, &q(c.rect.x));
+            h = fnv1a_update(h, &q(c.rect.y));
+            h = fnv1a_update(h, &q(c.rect.width));
+            h = fnv1a_update(h, &q(c.rect.height));
+            h = fnv1a_update(h, &[0xff]);
+        }
+        h
+    }
+
+    /// Finds the smallest control containing the grid point, or the nearest center within `MOVE_TOLERANCE_PX`.
+    pub fn control_at(&self, gx: f64, gy: f64) -> Option<UiControl> {
+        let (px, py) = grid_to_screen(gx, gy, self.screen);
+        let (pf_x, pf_y) = (px as f64, py as f64);
+        let containing = self
+            .controls
+            .iter()
+            .filter(|c| {
+                c.rect.width > 0.0
+                    && c.rect.height > 0.0
+                    && pf_x >= c.rect.x
+                    && pf_x <= c.rect.x + c.rect.width
+                    && pf_y >= c.rect.y
+                    && pf_y <= c.rect.y + c.rect.height
+            })
+            .min_by(|a, b| {
+                let area_a = a.rect.width * a.rect.height;
+                let area_b = b.rect.width * b.rect.height;
+                area_a.total_cmp(&area_b)
+            });
+        if let Some(c) = containing {
+            return Some(c.clone());
+        }
+        self.controls
+            .iter()
+            .filter_map(|c| {
+                let (cx, cy) = control_center(c);
+                let dist = (f64::from(cx) - f64::from(px)).hypot(f64::from(cy) - f64::from(py));
+                (dist <= MOVE_TOLERANCE_PX).then_some((dist, c))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, c)| c.clone())
+    }
+}
+
+/// Result of reconciling a planned control against a live snapshot before clicking.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TargetMatch {
+    Stationary((i32, i32)),
+    Moved {
+        name: String,
+        from: (i32, i32),
+        to: (i32, i32),
+    },
+    Missing {
+        name: String,
+    },
+}
+
+/// Checks whether a planned control is still at the expected position, moved, or missing.
+pub fn reconcile_target(
+    planned: &UiControl,
+    planned_at: (i32, i32),
+    live: &ControlSnapshot,
+) -> TargetMatch {
+    let candidate = live
+        .controls
+        .iter()
+        .filter(|c| c.kind == planned.kind && c.name == planned.name)
+        .min_by_key(|c| {
+            let (cx, cy) = control_center(c);
+            let dx = i128::from(cx) - i128::from(planned_at.0);
+            let dy = i128::from(cy) - i128::from(planned_at.1);
+            dx * dx + dy * dy
+        });
+    let Some(found) = candidate else {
+        return TargetMatch::Missing {
+            name: planned.name.clone(),
+        };
+    };
+    let to = control_center(found);
+    if f64::from(to.0.abs_diff(planned_at.0)) <= MOVE_TOLERANCE_PX
+        && f64::from(to.1.abs_diff(planned_at.1)) <= MOVE_TOLERANCE_PX
+    {
+        TargetMatch::Stationary(to)
+    } else {
+        TargetMatch::Moved {
+            name: planned.name.clone(),
+            from: planned_at,
+            to,
+        }
+    }
+}
+
 /// Size to shrink a capture to before sending: longest side capped, aspect ratio kept. The model never sees more than this.
 pub fn shot_size(width: u32, height: u32, max_side: u32) -> (u32, u32) {
     let k = (max_side as f64 / width.max(height) as f64).min(1.0);
@@ -441,6 +573,233 @@ pub fn guard(fg: Option<&Foreground>, password: bool, action: &AgentAction) -> R
         return Err("That is a password field. Orbit never touches those.".into());
     }
     Ok(())
+}
+
+/// True when focus moved to a different program.
+pub fn foreground_changed(before: &Foreground, after: &Foreground) -> bool {
+    !before.process.eq_ignore_ascii_case(&after.process)
+}
+
+/// True when the foreground program is listed in Privacy excluded applications.
+pub fn foreground_excluded(fg: &Foreground, excluded_apps: &[String]) -> bool {
+    crate::privacy::excluded(excluded_apps, &fg.process)
+}
+
+/// Applies privacy exclusions on top of the standard foreground, readability and password guard.
+pub fn guard_with_exclusions(
+    fg: Option<&Foreground>,
+    excluded_apps: &[String],
+    password: bool,
+    action: &AgentAction,
+) -> Result<(), String> {
+    if let Some(fg) = fg {
+        if foreground_excluded(fg, excluded_apps) {
+            return Err(
+                "That app is excluded in Privacy settings; Orbit cannot control or capture it."
+                    .into(),
+            );
+        }
+    }
+    guard(fg, password, action)
+}
+
+/// Non-sensitive metadata about the currently focused control (never its value).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FocusedInfo {
+    pub kind: String,
+    pub name: String,
+}
+
+/// Lightweight accessibility and responsiveness snapshot captured before or after a step.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct UiObservation {
+    pub foreground: Option<Foreground>,
+    pub window_id: isize,
+    pub focused: Option<FocusedInfo>,
+    pub controls_fingerprint: Option<u64>,
+    pub controls_count: usize,
+    pub stalled: bool,
+    pub typed_verified: Option<bool>,
+    pub screen_changed: Option<bool>,
+}
+
+/// Result of checking whether a step actually had its intended effect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerifyOutcome {
+    Confirmed,
+    Unverified,
+    NoEffect(String),
+}
+
+/// Compares pre- and post-step observations to verify whether the action took effect.
+pub fn verify_step(
+    action: &AgentAction,
+    before: &UiObservation,
+    after: &UiObservation,
+) -> VerifyOutcome {
+    if after.stalled {
+        return VerifyOutcome::NoEffect("The window did not respond after the step.".into());
+    }
+    let fg_changed =
+        match (&before.foreground, &after.foreground) {
+            (Some(b), Some(a)) => foreground_changed(b, a),
+            _ => false,
+        } || (before.window_id != 0 && after.window_id != 0 && before.window_id != after.window_id);
+    let focus_changed =
+        (before.focused.is_some() || after.focused.is_some()) && before.focused != after.focused;
+    let tree_changed = matches!(
+        (before.controls_fingerprint, after.controls_fingerprint),
+        (Some(b), Some(a)) if b != a
+    );
+    let screen_changed = after.screen_changed == Some(true);
+    let any_change = fg_changed || focus_changed || tree_changed || screen_changed;
+    let any_observable = (before.controls_fingerprint.is_some()
+        && after.controls_fingerprint.is_some())
+        || before.focused.is_some()
+        || after.focused.is_some()
+        || after.screen_changed.is_some();
+
+    match action {
+        AgentAction::Type { .. } => match after.typed_verified {
+            Some(true) => VerifyOutcome::Confirmed,
+            Some(false) => VerifyOutcome::NoEffect(
+                "The typed text did not appear in the focused field.".into(),
+            ),
+            // Focus or layout changes alone cannot verify the text.
+            None => VerifyOutcome::Unverified,
+        },
+        AgentAction::Click { .. } => {
+            if any_change {
+                VerifyOutcome::Confirmed
+            } else if any_observable {
+                VerifyOutcome::NoEffect("Nothing changed after clicking.".into())
+            } else {
+                VerifyOutcome::Unverified
+            }
+        }
+        AgentAction::Key { .. } | AgentAction::Scroll { .. } => {
+            if any_change {
+                VerifyOutcome::Confirmed
+            } else if any_observable {
+                VerifyOutcome::NoEffect("Nothing changed after the action.".into())
+            } else {
+                VerifyOutcome::Unverified
+            }
+        }
+        AgentAction::OpenApp { .. } | AgentAction::OpenUrl { .. } => {
+            if fg_changed || tree_changed || screen_changed {
+                VerifyOutcome::Confirmed
+            } else if before.foreground.is_some()
+                && after.foreground.is_some()
+                && before.controls_fingerprint.is_some()
+                && after.controls_fingerprint.is_some()
+            {
+                VerifyOutcome::NoEffect("The target did not appear to open.".into())
+            } else {
+                VerifyOutcome::Unverified
+            }
+        }
+        AgentAction::Done { .. } | AgentAction::Fail { .. } => VerifyOutcome::Confirmed,
+    }
+}
+
+/// Record of the most recent verified step, safe to display (never holds raw typed text).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfirmedStep {
+    pub step: usize,
+    pub kind: String,
+    pub summary: String,
+}
+
+/// Safe single-line summary for a step; never exposes raw typed text.
+pub fn step_summary(step: &Step) -> String {
+    if !step.say.is_empty()
+        && !matches!(
+            step.action,
+            AgentAction::Type { .. } | AgentAction::OpenUrl { .. }
+        )
+    {
+        return step.say.clone();
+    }
+    match &step.action {
+        AgentAction::Click { right, double, .. } => {
+            if *double {
+                "Double-click".into()
+            } else if *right {
+                "Right-click".into()
+            } else {
+                "Click".into()
+            }
+        }
+        AgentAction::Type { .. } => "Type text".into(),
+        AgentAction::Key { combo } => format!("Press {combo}"),
+        AgentAction::Scroll { amount } => {
+            format!("Scroll {}", if *amount > 0 { "down" } else { "up" })
+        }
+        AgentAction::OpenApp { name } => format!("Open {name}"),
+        AgentAction::OpenUrl { .. } => "Open website".into(),
+        AgentAction::Done { summary } => summary.clone(),
+        AgentAction::Fail { reason } => reason.clone(),
+    }
+}
+
+/// Stable identifier for side-effecting steps that must not be silently repeated once confirmed.
+pub fn side_effect_key(action: &AgentAction) -> Option<String> {
+    match action {
+        AgentAction::OpenApp { name } => Some(format!("open_app:{}", name.to_lowercase())),
+        AgentAction::OpenUrl { url } => Some(format!("open_url:{url}")),
+        _ => None,
+    }
+}
+
+/// Appends the last confirmed step to an error, refusal, or stop message.
+pub fn format_with_last_confirmed(message: &str, last: Option<&ConfirmedStep>) -> String {
+    match last {
+        Some(c) => format!(
+            "{message} Last confirmed step: Step {} ({}) — {}.",
+            c.step, c.kind, c.summary
+        ),
+        None => message.to_string(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunPhase {
+    Running,
+    Paused,
+    Rechecking,
+    ReviewPlan,
+    ConfirmStep,
+    RevalidateFocus,
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObservationMode {
+    None,
+    Accessibility,
+    Screen,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepProgress {
+    pub index: usize,
+    pub label: String,
+    pub state: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentProgress {
+    pub phase: RunPhase,
+    pub task: String,
+    pub current_step: usize,
+    pub max_steps: usize,
+    pub observation: ObservationMode,
+    pub active_app: Option<String>,
+    pub detail: Option<String>,
+    pub last_confirmed: Option<ConfirmedStep>,
+    pub steps: Vec<StepProgress>,
+    pub risky: bool,
 }
 
 #[cfg(test)]
@@ -783,6 +1142,286 @@ mod tests {
             None,
             "too few named controls"
         );
+    }
+
+    #[test]
+    fn snapshot_finds_smallest_control_and_reconciles_moved_or_missing_targets() {
+        let screen = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 1001.0,
+            height: 1001.0,
+        };
+        let outer = UiControl {
+            kind: "group".into(),
+            name: "Panel".into(),
+            rect: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 400.0,
+                height: 300.0,
+            },
+        };
+        let save = UiControl {
+            kind: "button".into(),
+            name: "Save".into(),
+            rect: Rect {
+                x: 100.0,
+                y: 100.0,
+                width: 80.0,
+                height: 40.0,
+            },
+        };
+        let cancel = UiControl {
+            kind: "button".into(),
+            name: "Cancel".into(),
+            rect: Rect {
+                x: 220.0,
+                y: 100.0,
+                width: 80.0,
+                height: 40.0,
+            },
+        };
+        let snap = ControlSnapshot {
+            controls: vec![outer.clone(), save.clone(), cancel.clone()],
+            screen,
+        };
+        assert_eq!(snap.control_at(140.0, 120.0), Some(save.clone()));
+        assert_eq!(snap.control_at(900.0, 900.0), None);
+        assert_eq!(
+            reconcile_target(&save, (140, 120), &snap),
+            TargetMatch::Stationary((140, 120))
+        );
+
+        let moved_save = UiControl {
+            rect: Rect {
+                x: 260.0,
+                y: 220.0,
+                width: 80.0,
+                height: 40.0,
+            },
+            ..save.clone()
+        };
+        let moved_snap = ControlSnapshot {
+            controls: vec![outer.clone(), moved_save.clone(), cancel],
+            screen,
+        };
+        assert_ne!(snap.fingerprint(), moved_snap.fingerprint());
+        assert_eq!(
+            reconcile_target(&save, (140, 120), &moved_snap),
+            TargetMatch::Moved {
+                name: "Save".into(),
+                from: (140, 120),
+                to: (300, 240),
+            }
+        );
+
+        // Duplicate controls disambiguate by nearest center.
+        let near = UiControl {
+            rect: Rect {
+                x: 104.0,
+                y: 102.0,
+                width: 80.0,
+                height: 40.0,
+            },
+            ..save.clone()
+        };
+        let dup_snap = ControlSnapshot {
+            controls: vec![moved_save, near],
+            screen,
+        };
+        assert_eq!(
+            reconcile_target(&save, (140, 120), &dup_snap),
+            TargetMatch::Stationary((144, 122))
+        );
+
+        let missing_snap = ControlSnapshot {
+            controls: vec![outer],
+            screen,
+        };
+        assert_eq!(
+            reconcile_target(&save, (140, 120), &missing_snap),
+            TargetMatch::Missing {
+                name: "Save".into()
+            }
+        );
+    }
+
+    #[test]
+    fn exclusion_guard_and_foreground_change_work() {
+        let a = Foreground {
+            process: "Notepad".into(),
+            unreadable: false,
+        };
+        let a_lower = Foreground {
+            process: "notepad".into(),
+            unreadable: false,
+        };
+        let b = Foreground {
+            process: "calc".into(),
+            unreadable: false,
+        };
+        assert!(!foreground_changed(&a, &a_lower));
+        assert!(foreground_changed(&a, &b));
+        let excluded = vec!["notepad".into()];
+        let click = AgentAction::Click {
+            x: 1.0,
+            y: 1.0,
+            right: false,
+            double: false,
+        };
+        assert!(guard_with_exclusions(Some(&a), &excluded, false, &click)
+            .unwrap_err()
+            .contains("excluded"));
+        assert!(guard_with_exclusions(Some(&b), &excluded, false, &click).is_ok());
+    }
+
+    #[test]
+    fn verify_step_checks_stalled_typed_click_and_open_app() {
+        let fg_a = Some(Foreground {
+            process: "notepad".into(),
+            unreadable: false,
+        });
+        let fg_b = Some(Foreground {
+            process: "calc".into(),
+            unreadable: false,
+        });
+        let before = UiObservation {
+            foreground: fg_a.clone(),
+            window_id: 1,
+            controls_fingerprint: Some(10),
+            ..Default::default()
+        };
+        let stalled = UiObservation {
+            stalled: true,
+            ..before.clone()
+        };
+        let typ = AgentAction::Type {
+            text: "secret-marker".into(),
+        };
+        assert!(matches!(
+            verify_step(&typ, &before, &stalled),
+            VerifyOutcome::NoEffect(_)
+        ));
+        assert_eq!(
+            verify_step(
+                &typ,
+                &before,
+                &UiObservation {
+                    typed_verified: Some(true),
+                    ..before.clone()
+                }
+            ),
+            VerifyOutcome::Confirmed
+        );
+        assert!(matches!(
+            verify_step(
+                &typ,
+                &before,
+                &UiObservation {
+                    typed_verified: Some(false),
+                    ..before.clone()
+                }
+            ),
+            VerifyOutcome::NoEffect(_)
+        ));
+        assert_eq!(
+            verify_step(&typ, &before, &before),
+            VerifyOutcome::Unverified
+        );
+
+        let click = AgentAction::Click {
+            x: 10.0,
+            y: 10.0,
+            right: false,
+            double: false,
+        };
+        assert!(matches!(
+            verify_step(&click, &before, &before),
+            VerifyOutcome::NoEffect(_)
+        ));
+        assert_eq!(
+            verify_step(
+                &click,
+                &before,
+                &UiObservation {
+                    controls_fingerprint: Some(11),
+                    ..before.clone()
+                }
+            ),
+            VerifyOutcome::Confirmed
+        );
+        assert_eq!(
+            verify_step(&click, &UiObservation::default(), &UiObservation::default()),
+            VerifyOutcome::Unverified
+        );
+
+        let open = AgentAction::OpenApp {
+            name: "Calculator".into(),
+        };
+        assert_eq!(
+            verify_step(&open, &UiObservation::default(), &UiObservation::default()),
+            VerifyOutcome::Unverified
+        );
+        assert_eq!(
+            verify_step(
+                &typ,
+                &before,
+                &UiObservation {
+                    window_id: 2,
+                    ..before.clone()
+                }
+            ),
+            VerifyOutcome::Unverified
+        );
+        assert!(matches!(
+            verify_step(&open, &before, &before),
+            VerifyOutcome::NoEffect(_)
+        ));
+        assert_eq!(
+            verify_step(
+                &open,
+                &before,
+                &UiObservation {
+                    foreground: fg_b,
+                    window_id: 2,
+                    controls_fingerprint: Some(20),
+                    ..Default::default()
+                }
+            ),
+            VerifyOutcome::Confirmed
+        );
+    }
+
+    #[test]
+    fn summaries_and_side_effect_keys_hide_typed_text() {
+        let typ_step = Step {
+            action: AgentAction::Type {
+                text: "TOP_SECRET_VALUE".into(),
+            },
+            say: "Typing TOP_SECRET_VALUE".into(),
+            risky: false,
+        };
+        assert_eq!(step_summary(&typ_step), "Type text");
+        assert!(!step_summary(&typ_step).contains("TOP_SECRET_VALUE"));
+        assert_eq!(side_effect_key(&typ_step.action), None);
+        assert_eq!(
+            side_effect_key(&AgentAction::OpenApp {
+                name: "Notepad".into()
+            })
+            .as_deref(),
+            Some("open_app:notepad")
+        );
+        let c = ConfirmedStep {
+            step: 2,
+            kind: "open app".into(),
+            summary: "Opening Notepad".into(),
+        };
+        assert_eq!(
+            format_with_last_confirmed("Stopped.", Some(&c)),
+            "Stopped. Last confirmed step: Step 2 (open app) — Opening Notepad."
+        );
+        assert_eq!(format_with_last_confirmed("Stopped.", None), "Stopped.");
     }
 }
 

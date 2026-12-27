@@ -45,7 +45,7 @@ fn move_to(r: &Option<Session>, px: i32, py: i32) -> bool {
 }
 
 /// Moves the real pointer in an eased glide the user can watch: 350-900 ms by distance.
-pub fn glide(px: i32, py: i32) {
+pub fn glide(px: i32, py: i32, current: impl Fn() -> bool) {
     let r = remote();
     let (sx, sy) = r
         .as_ref()
@@ -55,6 +55,9 @@ pub fn glide(px: i32, py: i32) {
     let ms = (120.0 + (dx * dx + dy * dy).sqrt() * 0.2).clamp(150.0, 350.0); // seen, not slow (#77)
     let start = Instant::now();
     while (start.elapsed().as_millis() as f64) < ms {
+        if !current() {
+            return;
+        }
         let t = start.elapsed().as_millis() as f64 / ms;
         let e = if t < 0.5 {
             4.0 * t * t * t
@@ -64,17 +67,25 @@ pub fn glide(px: i32, py: i32) {
         let _ = move_to(&r, (sx + dx * e) as i32, (sy + dy * e) as i32);
         std::thread::sleep(Duration::from_millis(8));
     }
-    let _ = move_to(&r, px, py);
+    if current() {
+        let _ = move_to(&r, px, py);
+    }
 }
 
-pub fn click(px: i32, py: i32, right: bool, count: u32) {
+pub fn click(px: i32, py: i32, right: bool, count: u32, current: impl Fn() -> bool) -> bool {
+    if !current() {
+        return false;
+    }
     let r = remote();
-    if !move_to(&r, px, py) {
-        return; // never click wherever the pointer happens to be
+    if !current() || !move_to(&r, px, py) {
+        return false; // never click wherever the pointer happens to be
     }
     std::thread::sleep(Duration::from_millis(40));
     let button = if right { 3 } else { 1 };
     for i in 0..count {
+        if !current() {
+            return false;
+        }
         if let Some(s) = &r {
             s.button(right, true);
             s.button(right, false);
@@ -87,6 +98,7 @@ pub fn click(px: i32, py: i32, right: bool, count: u32) {
             std::thread::sleep(Duration::from_millis(60));
         }
     }
+    true
 }
 
 /// Positive `n` scrolls down (toward the user), as on Windows: X button 5 per notch, 4 for up.
@@ -346,6 +358,11 @@ fn window_pid(win: u32) -> Option<u32> {
         .ok()?
         .value32()
         .and_then(|mut v| v.next())
+}
+
+/// Whether the foreground window is reported hung. Linux has no direct Win32 equivalent here.
+pub fn foreground_hung() -> bool {
+    false
 }
 
 /// Fork: the title of the window in front (empty on Wayland or when there is none).

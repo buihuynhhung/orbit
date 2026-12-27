@@ -4,17 +4,38 @@ use gio::prelude::*;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+const ROLE_CHECK_BOX: u32 = 7;
+const ROLE_CHECK_MENU_ITEM: u32 = 8;
+const ROLE_COMBO_BOX: u32 = 11;
+const ROLE_LIST_ITEM: u32 = 32;
+const ROLE_MENU_ITEM: u32 = 35;
+const ROLE_PAGE_TAB: u32 = 37;
 const ROLE_PASSWORD_TEXT: u32 = 40;
+const ROLE_PUSH_BUTTON: u32 = 43;
+const ROLE_RADIO_BUTTON: u32 = 44;
+const ROLE_RADIO_MENU_ITEM: u32 = 45;
+const ROLE_SLIDER: u32 = 51;
+const ROLE_TABLE_CELL: u32 = 56;
+const ROLE_TEXT: u32 = 61;
+const ROLE_TOGGLE_BUTTON: u32 = 62;
+const ROLE_ENTRY: u32 = 79;
+const ROLE_DOCUMENT_FRAME: u32 = 82;
+const ROLE_LINK: u32 = 88;
+const ROLE_TREE_ITEM: u32 = 91;
 const ROLE_DOCUMENT_WEB: u32 = 95;
 const STATE_ACTIVE: u32 = 1;
 const STATE_FOCUSED: u32 = 12;
 const STATE_SHOWING: u32 = 25;
+const STATE_DEFUNCT: u32 = 6;
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const COMPONENT: &str = "org.a11y.atspi.Component";
 const COLLECTION: &str = "org.a11y.atspi.Collection";
+const TEXT_IFACE: &str = "org.a11y.atspi.Text";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const A11Y_STATUS: &str = "org.a11y.Status";
 const NULL_PATH: &str = "/org/a11y/atspi/null";
+const CONTROL_NODES: usize = 1500;
+const CONTROL_BUDGET: Duration = Duration::from_millis(700);
 /// Screen coordinates, the only kind the agent has.
 const SCREEN: u32 = 0;
 
@@ -387,10 +408,98 @@ impl Uia {
             .unwrap_or(true)
     }
 
-    /// The front window's controls as text for the model. Not built on Linux yet: empty, so computer control looks at
-    /// a screenshot instead, as before.
-    pub fn controls(&self, _timeout: Duration) -> Vec<Control> {
-        vec![]
+    /// The front window's interactive controls over AT-SPI within a node and time budget.
+    pub fn controls(&self, timeout: Duration) -> Vec<Control> {
+        let Some(win) = active_window(windows(), true) else {
+            return vec![];
+        };
+        let budget = timeout.min(CONTROL_BUDGET);
+        let started = std::time::Instant::now();
+        let mut out = Vec::new();
+        let mut queue = std::collections::VecDeque::from([win]);
+        let mut seen = 0usize;
+        while let Some(node) = queue.pop_front() {
+            if seen >= CONTROL_NODES || started.elapsed() >= budget {
+                break;
+            }
+            seen += 1;
+            let st = states(&node);
+            if !visible_control_state(st) {
+                continue;
+            }
+            let r = role(&node);
+            if r.is_none() || r == Some(ROLE_PASSWORD_TEXT) {
+                continue;
+            }
+            if let Some(kind) = r.and_then(atspi_kind_of) {
+                if let Some(ext) = call(
+                    &node,
+                    COMPONENT,
+                    "GetExtents",
+                    Some((SCREEN,).to_variant()),
+                    "((iiii))",
+                ) {
+                    let tuple = ext.child_value(0);
+                    let (x, y, w, h) = (
+                        tuple.child_value(0).get::<i32>().unwrap_or(0),
+                        tuple.child_value(1).get::<i32>().unwrap_or(0),
+                        tuple.child_value(2).get::<i32>().unwrap_or(0),
+                        tuple.child_value(3).get::<i32>().unwrap_or(0),
+                    );
+                    if let Some(rect) = extents_to_rect(x, y, w, h) {
+                        out.push(Control {
+                            kind,
+                            name: name(&node).unwrap_or_default(),
+                            rect,
+                        });
+                    }
+                }
+            }
+            for child in children(&node) {
+                queue.push_back(child);
+            }
+        }
+        out
+    }
+
+    /// Non-sensitive `(kind, name)` of the focused AT-SPI control. Returns None for password fields or unknown state.
+    pub fn focused_info(&self, _timeout: Duration) -> Option<(String, String)> {
+        let win = active_window(windows(), true)?;
+        let path = focused_in(&win)?;
+        let end = path.last()?.clone();
+        if any_password(path) != Some(false) {
+            return None;
+        }
+        let kind = role(&end)
+            .and_then(atspi_kind_of)
+            .unwrap_or("control")
+            .to_string();
+        let label = name(&end).unwrap_or_default();
+        Some((kind, label))
+    }
+
+    /// Checks whether the focused non-password AT-SPI text control contains `expected`.
+    /// Field contents stay inside this function; returns None if password status is true or unknown.
+    pub fn verify_typed(&self, expected: &str, _timeout: Duration) -> Option<bool> {
+        if expected.is_empty() {
+            return None;
+        }
+        let win = active_window(windows(), true)?;
+        let path = focused_in(&win)?;
+        let end = path.last()?.clone();
+        if any_password(path) != Some(false) {
+            return None;
+        }
+        let val = call(
+            &end,
+            TEXT_IFACE,
+            "GetText",
+            Some((0i32, -1i32).to_variant()),
+            "(s)",
+        )?
+        .child_value(0)
+        .get::<String>()?;
+        Some(text_contains_expected(&val, expected))
     }
 
     /// FK-10: a window's controls and text for the companion panel. Not built on Linux yet (no AT-SPI walk): empty, so the
@@ -398,6 +507,38 @@ impl Uia {
     pub fn window_text(&self, _window: isize, _timeout: Duration) -> Vec<Control> {
         vec![]
     }
+}
+
+fn atspi_kind_of(role: u32) -> Option<&'static str> {
+    Some(match role {
+        ROLE_PUSH_BUTTON | ROLE_TOGGLE_BUTTON => "button",
+        ROLE_CHECK_BOX => "checkbox",
+        ROLE_RADIO_BUTTON => "radio button",
+        ROLE_COMBO_BOX => "dropdown",
+        ROLE_TEXT | ROLE_ENTRY => "text box",
+        ROLE_DOCUMENT_WEB | ROLE_DOCUMENT_FRAME => "document",
+        ROLE_LINK => "link",
+        ROLE_LIST_ITEM | ROLE_TABLE_CELL => "list item",
+        ROLE_MENU_ITEM | ROLE_CHECK_MENU_ITEM | ROLE_RADIO_MENU_ITEM => "menu item",
+        ROLE_PAGE_TAB => "tab",
+        ROLE_TREE_ITEM => "tree item",
+        ROLE_SLIDER => "slider",
+        _ => return None,
+    })
+}
+
+fn extents_to_rect(x: i32, y: i32, w: i32, h: i32) -> Option<(i32, i32, i32, i32)> {
+    (w > 0 && h > 0).then_some((x, y, x.saturating_add(w), y.saturating_add(h)))
+}
+
+fn visible_control_state(st: u64) -> bool {
+    has(st, STATE_SHOWING) && !has(st, STATE_DEFUNCT)
+}
+
+fn text_contains_expected(haystack: &str, expected: &str) -> bool {
+    haystack
+        .replace("\r\n", "\n")
+        .contains(&expected.replace("\r\n", "\n"))
 }
 
 /// Same shape as on Windows: what a control is, its name and its rectangle in physical pixels.
@@ -446,5 +587,40 @@ mod tests {
         );
         assert_eq!(obj_of(&v(":1.5", NULL_PATH)), None);
         assert_eq!(obj_of(&v("", "/a")), None);
+    }
+
+    #[test]
+    fn atspi_wire_values_keep_visible_entries_and_reject_defunct_controls() {
+        assert!(visible_control_state((1 << 25) | (1 << 30)));
+        assert!(!visible_control_state((1 << 25) | (1 << 6)));
+        for (role, kind) in [
+            (32, "list item"),
+            (35, "menu item"),
+            (56, "list item"),
+            (61, "text box"),
+            (79, "text box"),
+            (91, "tree item"),
+        ] {
+            assert_eq!(atspi_kind_of(role), Some(kind));
+        }
+        assert_eq!(atspi_kind_of(60), None); // Terminal
+    }
+
+    #[test]
+    fn atspi_helpers_filter_controls_and_verify_text() {
+        assert_eq!(atspi_kind_of(ROLE_PUSH_BUTTON), Some("button"));
+        assert_eq!(atspi_kind_of(ROLE_ENTRY), Some("text box"));
+        assert_eq!(atspi_kind_of(ROLE_PASSWORD_TEXT), None);
+        assert_eq!(extents_to_rect(10, 20, 80, 30), Some((10, 20, 90, 50)));
+        assert_eq!(extents_to_rect(10, 20, 0, 30), None);
+        assert!(visible_control_state(1u64 << STATE_SHOWING));
+        assert!(!visible_control_state(
+            (1u64 << STATE_SHOWING) | (1u64 << STATE_DEFUNCT)
+        ));
+        assert!(text_contains_expected(
+            "line1\r\nhello world",
+            "line1\nhello"
+        ));
+        assert!(!text_contains_expected("goodbye", "hello"));
     }
 }

@@ -1,6 +1,6 @@
 # Engineering roadmap
 
-The [project status](PROJECT_STATUS.md) records releases and test evidence through [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0). The next proposed milestone is [Smarter Computer Use](#17-desktop-control-and-multi-step-recovery). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
+The [project status](PROJECT_STATUS.md) records releases and test evidence through [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0). The next proposed milestone is [Smarter Computer Use](#170--smarter-computer-use). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
 
 ## P0 · Address before the next release
 
@@ -610,11 +610,13 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 
 **Scope.** Improve the existing [control loop](../src/crates/orbit-agent/src/run.rs) and [desktop adapter](../src/crates/orbit-app/src/agent_run.rs). Prefer Windows UI Automation and Linux AT-SPI controls when available. Check the result of each action before continuing. Allow users to inspect progress, pause, resume or cancel. Preserve [action limits and safety checks](../src/crates/orbit-core/src/agent.rs).
 
-**Acceptance**
+**Implementation status (automated coverage ready, live desktop checks open).** Pure core targeting/verification rules live in `orbit-core/src/agent.rs`, pause/resume and recovery in `orbit-agent/src/run.rs`, Windows UIA and Linux AT-SPI helpers in `orbit-win/src/uia.rs` and `orbit-linux/src/uia.rs`, and the interactive non-activating HUD in `src/ui/agent/agent.html` (tested by `tests/agent-hud.cjs`).
 
-- [ ] In a disposable test app, find a control, enter synthetic text and verify the result. With sufficient accessibility data, complete the task without screenshots. Unavailable controls never broaden capture permissions.
-- [ ] Simulate a moved target, a stalled window and repeated failed steps. Recheck state before retrying, stop within existing limits and report the last confirmed step without repeating a completed side effect.
-- [ ] Pause before a step, change the foreground app and resume. Revalidate focus and the plan before continuing. Password fields remain blocked, risky steps require approval and Esc prevents further input.
+**Live acceptance checks still open**
+
+- [ ] In a disposable test app on Windows, X11 and GNOME Wayland, find a control, enter synthetic text and verify the result without screenshots. Confirm unavailable controls never broaden capture permissions.
+- [ ] Simulate a moved target, a stalled window and repeated failed steps on live desktops. Confirm state rechecks, stopping within existing limits, and reporting the last confirmed step without repeating a completed side effect.
+- [ ] Pause before a step (`Ctrl+Alt+P` or Pause button), change the foreground app and resume. Confirm focus and plan revalidation, password blocking, risky-step approval and `Esc` preventing further input.
 
 ## 1.8.0 · Multi-model Agent
 

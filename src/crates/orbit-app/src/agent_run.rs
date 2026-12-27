@@ -1,15 +1,16 @@
-//! Computer control (experimental). The plan is approved first, then risky steps are confirmed; Esc stops at any moment.
-//! Screenshots go to Gemini on each step, which is why this only runs when the user switched Computer control on.
-//! Nothing is logged or stored. Ported from `agent/run.ts` and `agent/ui.ts`.
+//! Computer control (experimental). The plan is approved first, then risky steps are confirmed; Pause/Resume and Esc
+//! keep the user in control at any moment. Screenshots go to Gemini only when accessibility controls are insufficient
+//! and capture is permitted. Nothing is logged or stored. Ported from `agent/run.ts` and `agent/ui.ts`.
 use crate::overlay::{Overlay, Win};
 use crate::pipeline::{Popup, Shared};
-use crate::sys::{input, screen, shots};
+use crate::sys::{input, keys, screen, shots};
 use crate::{App, EscOwner, Ev, Target};
 use async_trait::async_trait;
 use orbit_agent::vision::{next_step, StepOpts, DEFAULT_BASE};
-use orbit_agent::{run_agent, AgentDeps, AgentStatus, View};
+use orbit_agent::{run_agent_with_control, AgentDeps, AgentStatus, PauseControl, View};
 use orbit_core::agent::{
-    controls_text, describe, AgentAction, Answer, Foreground, Rect, Step, UiControl,
+    describe, AgentAction, AgentProgress, Answer, ControlSnapshot, FocusedInfo, Foreground,
+    ObservationMode, Rect, RunPhase, Step, UiControl, UiObservation, MAX_STEPS,
 };
 use orbit_providers::{CancellationToken, ErrorKind, ProviderError};
 use serde_json::{json, Value};
@@ -28,25 +29,143 @@ const SETTLE: Duration = Duration::from_millis(1500);
 const SETTLE_MIN: Duration = Duration::from_millis(120);
 /// Longest wait for the list of the front app's controls; slower than that and a screenshot goes instead.
 const CONTROLS_WAIT: Duration = Duration::from_millis(900);
+const OBSERVE_WAIT: Duration = Duration::from_millis(500);
 const W: f64 = 460.0;
-const H: f64 = 260.0;
+const H: f64 = 340.0;
 const MAX_STEPS_SHOWN: usize = 12;
 
 #[derive(Default)]
 pub struct AgentState {
     chip: Option<Overlay>,
     ctrl: Option<CancellationToken>,
+    pause: Option<PauseControl>,
+    pause_id: Option<u32>,
     ask: Option<oneshot::Sender<bool>>,
     enter_id: Option<u32>,
     finish_at: Option<Instant>,
+    paused: bool,
+    last_task: String,
+    last_view: Option<Value>,
+}
+
+fn phase_key(phase: RunPhase) -> &'static str {
+    match phase {
+        RunPhase::Running => "running",
+        RunPhase::Paused => "paused",
+        RunPhase::Rechecking => "rechecking",
+        RunPhase::ReviewPlan => "review",
+        RunPhase::ConfirmStep => "confirm",
+        RunPhase::RevalidateFocus => "revalidate",
+        RunPhase::Done => "done",
+    }
+}
+
+fn phase_label(phase: RunPhase) -> &'static str {
+    match phase {
+        RunPhase::Running => "Running",
+        RunPhase::Paused => "Paused",
+        RunPhase::Rechecking => "Rechecking",
+        RunPhase::ReviewPlan => "Review plan",
+        RunPhase::ConfirmStep => "Confirm step",
+        RunPhase::RevalidateFocus => "Focus changed",
+        RunPhase::Done => "Done",
+    }
+}
+
+fn obs_label(obs: ObservationMode) -> &'static str {
+    match obs {
+        ObservationMode::None => "",
+        ObservationMode::Accessibility => "Accessibility",
+        ObservationMode::Screen => "Screen",
+    }
 }
 
 fn view(text: &str, steps: Vec<String>, ask: bool, risky: bool, work: Option<&str>) -> Value {
-    let mut v = json!({"text": text, "steps": steps, "hint": "", "ask": ask, "risky": risky});
+    let mut v = json!({
+        "text": text,
+        "steps": steps,
+        "hint": "",
+        "ask": ask,
+        "risky": risky,
+    });
     if let Some(w) = work {
         v["work"] = json!(w);
     }
     v
+}
+
+fn progress_view(p: &AgentProgress, task: &str, paused: bool) -> Value {
+    let phase = if paused && matches!(p.phase, RunPhase::Running | RunPhase::Rechecking) {
+        RunPhase::Paused
+    } else {
+        p.phase
+    };
+    let steps: Vec<Value> = p
+        .steps
+        .iter()
+        .take(MAX_STEPS_SHOWN)
+        .map(|s| json!({"index": s.index, "label": s.label, "state": s.state}))
+        .collect();
+    let last_confirmed = p.last_confirmed.as_ref().map(|c| {
+        json!({
+            "step": c.step,
+            "kind": c.kind,
+            "summary": c.summary,
+        })
+    });
+    let text = p.detail.as_deref().unwrap_or(task);
+    json!({
+        "phase": phase_key(phase),
+        "phaseLabel": phase_label(phase),
+        "paused": phase == RunPhase::Paused,
+        "text": text,
+        "task": task,
+        "step": p.current_step,
+        "maxSteps": p.max_steps,
+        "observation": obs_label(p.observation),
+        "activeApp": p.active_app.as_deref().unwrap_or(""),
+        "lastConfirmed": last_confirmed,
+        "stepItems": steps,
+        "steps": [],
+        "ask": matches!(phase, RunPhase::ReviewPlan | RunPhase::ConfirmStep | RunPhase::RevalidateFocus),
+        "risky": p.risky,
+        "hint": "",
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AgentCmd {
+    Pause,
+    Resume,
+    Approve,
+    Cancel,
+}
+
+fn parse_agent_cmd(v: &Value) -> Option<AgentCmd> {
+    match v["ch"].as_str()? {
+        "agent-pause" => Some(AgentCmd::Pause),
+        "agent-resume" => Some(AgentCmd::Resume),
+        "agent-approve" => Some(AgentCmd::Approve),
+        "agent-cancel" => Some(AgentCmd::Cancel),
+        _ => None,
+    }
+}
+
+struct ClickThroughGuard {
+    shared: Arc<Shared>,
+}
+
+impl ClickThroughGuard {
+    fn new(shared: Arc<Shared>) -> Self {
+        shared.send(Ev::AgentClickThrough(true));
+        Self { shared }
+    }
+}
+
+impl Drop for ClickThroughGuard {
+    fn drop(&mut self) {
+        self.shared.send(Ev::AgentClickThrough(false));
+    }
 }
 
 impl AgentState {
@@ -75,7 +194,7 @@ impl App {
             let shared = self.shared.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(250)); // the chat steps aside first
-                let err = open_app(&name);
+                let err = open_app(&name, || true);
                 if !err.is_empty() {
                     shared.send(Ev::ShowPopup(
                         Popup::Notice {
@@ -125,9 +244,36 @@ impl App {
             );
         };
         let ctrl = CancellationToken::new();
+        let (pause_ctrl, mut pause_rx) = PauseControl::new();
         self.agent.ctrl = Some(ctrl.clone());
+        self.agent.pause = Some(pause_ctrl.clone());
+        self.agent.paused = false;
+        self.agent.last_task = task.clone();
+        self.agent.last_view = None;
+        if let Some(id) = self.reg("Control+Alt+P", Target::AgentPause) {
+            self.agent.pause_id = Some(id);
+        }
         self.claim_escape(EscOwner::Agent);
-        self.agent_render(target, view("", vec![], false, false, Some("run")));
+        self.agent_render(
+            target,
+            json!({
+                "phase": "running",
+                "phaseLabel": "Running",
+                "paused": false,
+                "text": task,
+                "task": task,
+                "step": 0,
+                "maxSteps": MAX_STEPS,
+                "observation": "",
+                "activeApp": "",
+                "lastConfirmed": Value::Null,
+                "stepItems": [],
+                "steps": [],
+                "ask": false,
+                "risky": false,
+                "hint": "",
+            }),
+        );
         let shared = self.shared.clone();
         self.rt.spawn(async move {
             let cap = ctrl.clone();
@@ -138,6 +284,7 @@ impl App {
             let mut deps = RealDeps {
                 shared: shared.clone(),
                 ctrl: ctrl.clone(),
+                pause: pause_ctrl,
                 key,
                 task: task.clone(),
                 client: reqwest::Client::new(),
@@ -145,7 +292,7 @@ impl App {
             #[cfg(target_os = "linux")]
             let _awake = crate::sys::uia::Awake::new(); // until the run ends: apps describe their fields
             let t = Instant::now();
-            let res = run_agent(&mut deps, &ctrl, SETTLE).await;
+            let res = run_agent_with_control(&mut deps, &ctrl, Some(&mut pause_rx), SETTLE).await;
             println!(
                 "agent run_ms={} status={:?}",
                 t.elapsed().as_millis(),
@@ -164,7 +311,15 @@ impl App {
         ok: bool,
     ) {
         self.agent_finish(target, ok);
+        if let Some(id) = self.agent.pause_id.take() {
+            self.unregister(id);
+        }
+        self.agent.pause = None;
+        self.agent.paused = false;
         self.agent.ctrl = None;
+        self.agent.last_view = None;
+        self.agent.last_task.clear();
+        self.agent_set_click_through(false);
         self.release_escape(EscOwner::Agent);
         self.show_popup(
             target,
@@ -184,6 +339,56 @@ impl App {
     pub(crate) fn agent_escape(&mut self) {
         if let Some(c) = &self.agent.ctrl {
             c.cancel();
+        }
+    }
+
+    pub(crate) fn agent_toggle_pause(&mut self, target: &EventLoopWindowTarget<Ev>) {
+        if !self.agent_busy() {
+            return;
+        }
+        let next = !self.agent.paused;
+        self.agent_set_paused(target, next);
+    }
+
+    pub(crate) fn agent_set_paused(&mut self, target: &EventLoopWindowTarget<Ev>, paused: bool) {
+        if self.agent.ask.is_some() || self.agent.paused == paused {
+            return;
+        }
+        let Some(p) = &self.agent.pause else {
+            return;
+        };
+        if paused {
+            p.pause();
+        } else {
+            p.resume();
+        }
+        self.agent.paused = paused;
+        if let Some(mut v) = self.agent.last_view.clone() {
+            v["paused"] = json!(paused);
+            v["phase"] = json!(if paused { "paused" } else { "running" });
+            v["phaseLabel"] = json!(if paused { "Paused" } else { "Running" });
+            v["ask"] = json!(false);
+            v["text"] = json!(self.agent.last_task);
+            self.agent_render(target, v);
+        }
+    }
+
+    pub(crate) fn agent_set_click_through(&self, on: bool) {
+        if let Some(c) = self.agent.chip.as_ref() {
+            c.set_click_through(on);
+        }
+    }
+
+    pub(crate) fn agent_ipc(&mut self, target: &EventLoopWindowTarget<Ev>, v: &Value) {
+        match parse_agent_cmd(v) {
+            Some(AgentCmd::Pause) => self.agent_set_paused(target, true),
+            Some(AgentCmd::Resume) => self.agent_set_paused(target, false),
+            Some(AgentCmd::Approve) => self.agent_resolve(true),
+            Some(AgentCmd::Cancel) => {
+                self.agent_resolve(false);
+                self.agent_escape();
+            }
+            None => {}
         }
     }
 
@@ -213,10 +418,13 @@ impl App {
                 html,
                 (W, H),
             );
-            c.click_through();
+            // Interactive non-activating overlay so Pause/Resume/Continue/Cancel stay clickable without stealing focus.
             self.agent.chip = Some(c);
         }
         self.agent.finish_at = None;
+        if v.get("work").is_none() {
+            self.agent.last_view = Some(v.clone());
+        }
         self.agent_place();
         if let Some(c) = self.agent.chip.as_mut() {
             c.show();
@@ -231,7 +439,7 @@ impl App {
         }
     }
 
-    /// Waits for Enter (true) or Esc (false). Enter is held only while this is open; every way out releases both keys.
+    /// Waits for Enter / Continue (true) or Esc / Cancel (false). Enter is held only while this is open.
     pub(crate) fn agent_ask(
         &mut self,
         target: &EventLoopWindowTarget<Ev>,
@@ -272,6 +480,12 @@ impl App {
     pub(crate) fn agent_hide(&mut self) {
         self.agent.finish_at = None;
         self.agent_resolve(false);
+        if let Some(id) = self.agent.pause_id.take() {
+            self.unregister(id);
+        }
+        self.agent.pause = None;
+        self.agent.paused = false;
+        self.agent_set_click_through(false);
         if let Some(c) = self.agent.chip.as_mut() {
             c.hide();
         }
@@ -289,6 +503,7 @@ impl App {
 struct RealDeps {
     shared: Arc<Shared>,
     ctrl: CancellationToken,
+    pause: PauseControl,
     key: String,
     task: String,
     client: reqwest::Client,
@@ -310,14 +525,80 @@ impl RealDeps {
     }
 
     fn working(&self) {
-        self.shared
-            .send(Ev::AgentRender(view("", vec![], false, false, Some("run"))));
+        self.shared.send(Ev::AgentRender(json!({
+            "phase": "running",
+            "phaseLabel": "Running",
+            "paused": false,
+            "text": self.task,
+            "task": self.task,
+            "step": 0,
+            "maxSteps": MAX_STEPS,
+            "observation": "",
+            "activeApp": "",
+            "lastConfirmed": Value::Null,
+            "stepItems": [],
+            "steps": [],
+            "ask": false,
+            "risky": false,
+            "hint": "",
+        })));
     }
+}
+
+fn foreground_now() -> Option<Foreground> {
+    input::profile_foreground().map(|(process, unreadable)| Foreground {
+        // Test builds only: ORBIT_AGENT_DENY lists apps a timed run must never act on (the terminal running it).
+        #[cfg(debug_assertions)]
+        unreadable: unreadable
+            || std::env::var("ORBIT_AGENT_DENY").is_ok_and(|d| {
+                d.split(',')
+                    .any(|n| n.trim().eq_ignore_ascii_case(&process))
+            }),
+        #[cfg(not(debug_assertions))]
+        unreadable,
+        process,
+    })
+}
+
+fn controls_from_uia(shared: &Shared, timeout: Duration) -> Option<ControlSnapshot> {
+    let (area, _) = screen::primary();
+    let screen = Rect {
+        x: area.x,
+        y: area.y,
+        width: area.w,
+        height: area.h,
+    };
+    let list: Vec<UiControl> = shared
+        .capture
+        .uia
+        .controls(timeout)
+        .into_iter()
+        .map(|c| UiControl {
+            kind: c.kind.into(),
+            name: c.name,
+            rect: Rect {
+                x: c.rect.0 as f64,
+                y: c.rect.1 as f64,
+                width: f64::from(c.rect.2) - f64::from(c.rect.0),
+                height: f64::from(c.rect.3) - f64::from(c.rect.1),
+            },
+        })
+        .collect();
+    if list.is_empty() {
+        return None;
+    }
+    Some(ControlSnapshot {
+        controls: list,
+        screen,
+    })
 }
 
 #[async_trait]
 impl AgentDeps for RealDeps {
     async fn shoot(&mut self) -> Option<(Vec<u8>, Rect)> {
+        if !self.capture_allowed().await {
+            return None;
+        }
         tokio::task::spawn_blocking(|| {
             let full = shots::capture_primary()?;
             let bounds = Rect {
@@ -335,6 +616,9 @@ impl AgentDeps for RealDeps {
     }
 
     async fn next(&mut self, view: View<'_>, history: &[String]) -> Result<Answer, String> {
+        if !self.shared.store.load_settings().agent_control {
+            return Err("Computer control is off.".into());
+        }
         next_step(StepOpts {
             client: &self.client,
             base: DEFAULT_BASE,
@@ -349,37 +633,115 @@ impl AgentDeps for RealDeps {
         .map_err(|e| e.message)
     }
 
-    async fn controls(&mut self) -> Option<(String, Rect)> {
+    async fn controls_snapshot(&mut self) -> Option<ControlSnapshot> {
+        let fg = self.foreground().await?;
+        if fg.unreadable || self.is_excluded(&fg).await {
+            return None;
+        }
         let s = self.shared.clone();
+        tokio::task::spawn_blocking(move || controls_from_uia(&s, CONTROLS_WAIT))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn observe(&mut self, expected_typed: Option<&str>) -> UiObservation {
+        let s = self.shared.clone();
+        let expected = expected_typed.map(str::to_string);
         tokio::task::spawn_blocking(move || {
-            let (area, _) = screen::primary();
-            let screen = Rect {
-                x: area.x,
-                y: area.y,
-                width: area.w,
-                height: area.h,
-            };
-            let list: Vec<UiControl> = s
+            let foreground = foreground_now();
+            let window_id = keys::grab_foreground();
+            let settings = s.store.load_settings();
+            let excluded = !settings.agent_control
+                || foreground
+                    .as_ref()
+                    .is_some_and(|fg| settings.excludes(&fg.process));
+            let unreadable = foreground.as_ref().is_none_or(|fg| fg.unreadable);
+            if excluded || unreadable {
+                return UiObservation {
+                    foreground,
+                    window_id,
+                    stalled: input::foreground_hung(),
+                    ..Default::default()
+                };
+            }
+            let stalled = input::foreground_hung();
+            let focused = s
                 .capture
                 .uia
-                .controls(CONTROLS_WAIT)
-                .into_iter()
-                .map(|c| UiControl {
-                    kind: c.kind.into(),
-                    name: c.name,
-                    rect: Rect {
-                        x: c.rect.0 as f64,
-                        y: c.rect.1 as f64,
-                        width: (c.rect.2 - c.rect.0) as f64,
-                        height: (c.rect.3 - c.rect.1) as f64,
-                    },
-                })
-                .collect();
-            controls_text(&list, screen).map(|t| (t, screen))
+                .focused_info(OBSERVE_WAIT)
+                .map(|(kind, name)| FocusedInfo { kind, name });
+            let snap = controls_from_uia(&s, OBSERVE_WAIT);
+            let controls_fingerprint = snap.as_ref().map(ControlSnapshot::fingerprint);
+            let controls_count = snap.as_ref().map_or(0, |c| c.controls.len());
+            let typed_verified = expected
+                .as_deref()
+                .and_then(|e| s.capture.uia.verify_typed(e, OBSERVE_WAIT));
+            UiObservation {
+                foreground,
+                window_id,
+                focused,
+                controls_fingerprint,
+                controls_count,
+                stalled,
+                typed_verified,
+                screen_changed: None,
+            }
         })
         .await
-        .ok()
-        .flatten()
+        .unwrap_or_default()
+    }
+
+    async fn capture_allowed(&mut self) -> bool {
+        if !self.shared.store.load_settings().agent_control {
+            return false;
+        }
+        let Some(fg) = self.foreground().await else {
+            return false;
+        };
+        !fg.unreadable && !self.is_excluded(&fg).await
+    }
+
+    async fn is_excluded(&mut self, fg: &Foreground) -> bool {
+        let settings = self.shared.store.load_settings();
+        !settings.agent_control || settings.excludes(&fg.process)
+    }
+
+    /// Waits until two small snapshots in a row settle. When `used_screen` is false, polls accessibility only
+    /// so screenshot capture is never broadened when controls suffice.
+    async fn settle_for(&mut self, max: Duration, used_screen: bool) {
+        if !used_screen {
+            let t = Instant::now();
+            tokio::time::sleep(SETTLE_MIN).await;
+            let mut last: Option<(isize, Option<u64>)> = None;
+            while t.elapsed() < max {
+                let s = self.shared.clone();
+                let now = tokio::task::spawn_blocking(move || {
+                    let fg = foreground_now()?;
+                    let settings = s.store.load_settings();
+                    if fg.unreadable || !settings.agent_control || settings.excludes(&fg.process) {
+                        return None;
+                    }
+                    let wid = keys::grab_foreground();
+                    let fp =
+                        controls_from_uia(&s, Duration::from_millis(250)).map(|c| c.fingerprint());
+                    Some((wid, fp))
+                })
+                .await
+                .ok()
+                .flatten();
+                if let (Some(a), Some(b)) = (&now, &last) {
+                    if a == b {
+                        break;
+                    }
+                }
+                last = now;
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+            println!("agent settle_ms={} mode=a11y", t.elapsed().as_millis());
+            return;
+        }
+        self.settle(max).await;
     }
 
     /// Waits until two small pictures of the screen in a row look the same (a blinking caret is let through), at most `max`.
@@ -388,6 +750,9 @@ impl AgentDeps for RealDeps {
         tokio::time::sleep(SETTLE_MIN).await; // the app reacts to the step first
         let mut last: Option<Vec<u8>> = None;
         while t.elapsed() < max {
+            if !self.capture_allowed().await {
+                break;
+            }
             let now = tokio::task::spawn_blocking(|| {
                 shots::capture_primary().map(|s| s.shrink(160).rgba)
             })
@@ -405,26 +770,14 @@ impl AgentDeps for RealDeps {
             last = now;
             tokio::time::sleep(Duration::from_millis(60)).await;
         }
-        println!("agent settle_ms={}", t.elapsed().as_millis());
+        println!("agent settle_ms={} mode=screen", t.elapsed().as_millis());
     }
 
     async fn foreground(&mut self) -> Option<Foreground> {
-        tokio::task::spawn_blocking(input::foreground)
+        tokio::task::spawn_blocking(foreground_now)
             .await
             .ok()
             .flatten()
-            .map(|(process, unreadable)| Foreground {
-                // Test builds only: ORBIT_AGENT_DENY lists apps a timed run must never act on (the terminal running it).
-                #[cfg(debug_assertions)]
-                unreadable: unreadable
-                    || std::env::var("ORBIT_AGENT_DENY").is_ok_and(|d| {
-                        d.split(',')
-                            .any(|n| n.trim().eq_ignore_ascii_case(&process))
-                    }),
-                #[cfg(not(debug_assertions))]
-                unreadable,
-                process,
-            })
     }
 
     // A password box, a field that cannot be read, or a silent helper all count as "password": the guard then refuses.
@@ -455,9 +808,44 @@ impl AgentDeps for RealDeps {
             .take(MAX_STEPS_SHOWN - 1)
             .collect();
         shown.push("Then it carries on by itself. Esc stops it at any time.".to_string());
-        let ok = self
-            .ask(view(&self.task, shown, true, false, None), Some(PLAN_WAIT))
-            .await;
+        let mut v = view(&self.task, shown, true, false, None);
+        v["phase"] = json!("review");
+        v["phaseLabel"] = json!("Review plan");
+        let ok = self.ask(v, Some(PLAN_WAIT)).await;
+        if ok {
+            self.working();
+        }
+        ok
+    }
+
+    async fn approve_resume(
+        &mut self,
+        previous_app: &str,
+        current_app: &str,
+        next_steps: &[Step],
+    ) -> bool {
+        let shown: Vec<String> = next_steps
+            .iter()
+            .map(|s| {
+                if s.say.is_empty() {
+                    describe(s)
+                } else {
+                    s.say.clone()
+                }
+            })
+            .take(MAX_STEPS_SHOWN)
+            .collect();
+        let v = json!({
+            "phase": "revalidate",
+            "phaseLabel": "Focus changed",
+            "text": "Focus changed. Review the updated plan before continuing.",
+            "detail": format!("{previous_app} → {current_app}"),
+            "steps": shown,
+            "ask": true,
+            "risky": false,
+            "hint": "",
+        });
+        let ok = self.ask(v, Some(PLAN_WAIT)).await;
         if ok {
             self.working();
         }
@@ -465,7 +853,10 @@ impl AgentDeps for RealDeps {
     }
 
     async fn confirm(&mut self, text: &str, risky: bool) -> bool {
-        let ok = self.ask(view(text, vec![], true, risky, None), None).await;
+        let mut v = view(text, vec![], true, risky, None);
+        v["phase"] = json!("confirm");
+        v["phaseLabel"] = json!("Confirm step");
+        let ok = self.ask(v, None).await;
         if ok {
             self.working();
         }
@@ -473,38 +864,87 @@ impl AgentDeps for RealDeps {
     }
 
     async fn exec(&mut self, a: &AgentAction, at: Option<(i32, i32)>) -> String {
+        let ctrl = self.ctrl.clone();
+        let pause = self.pause.clone();
+        let running = move || !ctrl.is_cancelled() && !pause.is_paused();
+        if !running() {
+            return "Input interrupted.".into();
+        }
         match a {
             AgentAction::Click { right, double, .. } => {
                 let Some((x, y)) = at else {
                     return "No target point.".into();
                 };
-                let _ = tokio::task::spawn_blocking(move || input::glide(x, y)).await;
+                // Temporarily make the HUD click-through so a click near the top never hits Orbit's own card.
+                let _ct = ClickThroughGuard::new(self.shared.clone());
+                let window = keys::grab_foreground();
+                let source = self.foreground().await;
+                let glide = running.clone();
+                if tokio::task::spawn_blocking(move || input::glide(x, y, glide))
+                    .await
+                    .is_err()
+                    || !running()
+                {
+                    return "Input interrupted.".into();
+                }
                 self.shared.send(Ev::FlashPointer); // brackets around the target, so the user sees where it will click
                 tokio::time::sleep(Duration::from_millis(200)).await;
+                if !running()
+                    || self.password_at(x, y).await
+                    || !self.capture_allowed().await
+                    || self.foreground().await != source
+                {
+                    return "The click target could not be rechecked.".into();
+                }
                 let (right, count) = (*right, if *double { 2 } else { 1 });
-                let _ = tokio::task::spawn_blocking(move || input::click(x, y, right, count)).await;
-                String::new()
+                input_result(
+                    tokio::task::spawn_blocking(move || {
+                        input::click(x, y, right, count, || {
+                            running() && keys::grab_foreground() == window
+                        })
+                    })
+                    .await,
+                )
             }
             AgentAction::Type { text } => {
                 let t = text.clone();
-                let _ = tokio::task::spawn_blocking(move || input::type_text(&t)).await;
-                String::new()
+                let window = keys::grab_foreground();
+                input_result(
+                    tokio::task::spawn_blocking(move || {
+                        input::type_text_if(&t, || running() && keys::grab_foreground() == window)
+                    })
+                    .await,
+                )
             }
             AgentAction::Key { combo } => {
                 let c = combo.clone();
-                tokio::task::spawn_blocking(move || input::press_key(&c))
-                    .await
-                    .map(|r| r.err().unwrap_or_default())
-                    .unwrap_or_else(|_| "The input helper failed.".into())
+                tokio::task::spawn_blocking(move || {
+                    if running() {
+                        input::press_key(&c)
+                    } else {
+                        Err("Input interrupted.".into())
+                    }
+                })
+                .await
+                .map(|r| r.err().unwrap_or_default())
+                .unwrap_or_else(|_| "The input helper failed.".into())
             }
             AgentAction::Scroll { amount } => {
                 let n = *amount;
-                let _ = tokio::task::spawn_blocking(move || input::scroll(n)).await;
-                String::new()
+                input_result(
+                    tokio::task::spawn_blocking(move || {
+                        if !running() {
+                            return false;
+                        }
+                        input::scroll(n);
+                        true
+                    })
+                    .await,
+                )
             }
             AgentAction::OpenApp { name } => {
                 let name = name.clone();
-                tokio::task::spawn_blocking(move || open_app(&name))
+                tokio::task::spawn_blocking(move || open_app(&name, running))
                     .await
                     .unwrap_or_else(|_| "The input helper failed.".into())
             }
@@ -519,7 +959,15 @@ impl AgentDeps for RealDeps {
         }
     }
 
-    fn status(&mut self, _text: &str) {} // the chip shows an animation only, no words
+    fn status(&mut self, _text: &str) {}
+
+    fn progress(&mut self, p: &AgentProgress) {
+        self.shared.send(Ev::AgentRender(progress_view(
+            p,
+            &self.task,
+            self.pause.is_paused(),
+        )));
+    }
 }
 
 /// Start or the search panel, which takes the keyboard while it is open.
@@ -551,7 +999,10 @@ fn wait_for(limit: Duration, ok: impl Fn() -> bool) -> bool {
 }
 
 /// Opens an app the way a person does: Start, its name, Enter. "" when another app came to the front.
-fn open_app(name: &str) -> String {
+fn open_app(name: &str, running: impl Fn() -> bool) -> String {
+    if !running() {
+        return "Input interrupted.".into();
+    }
     if let Err(e) = input::press_key("win") {
         return e;
     }
@@ -562,8 +1013,13 @@ fn open_app(name: &str) -> String {
     if cfg!(not(windows)) {
         std::thread::sleep(Duration::from_millis(700)); // the GNOME overview reports no app of its own
     }
-    input::type_text(name);
+    if !input::type_text_if(name, || running() && (!cfg!(windows) || launcher(&front()))) {
+        return "Input interrupted.".into();
+    }
     std::thread::sleep(Duration::from_millis(600)); // search results
+    if !running() || (cfg!(windows) && !launcher(&front())) {
+        return "Input interrupted.".into();
+    }
     if let Err(e) = input::press_key("enter") {
         return e;
     }
@@ -571,6 +1027,14 @@ fn open_app(name: &str) -> String {
         return "The app did not open.".into();
     }
     String::new()
+}
+
+fn input_result(result: Result<bool, tokio::task::JoinError>) -> String {
+    match result {
+        Ok(true) => String::new(),
+        Ok(false) => "Input interrupted.".into(),
+        Err(_) => "The input helper failed.".into(),
+    }
 }
 
 /// Mean difference per byte under 1: a blinking caret or a cursor moves less than that on a 160 px picture.
@@ -581,7 +1045,7 @@ fn same_picture(a: &[u8], b: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::same_picture;
+    use super::*;
 
     #[test]
     fn a_caret_blink_counts_as_settled_and_a_new_window_does_not() {
@@ -591,5 +1055,60 @@ mod tests {
         assert!(same_picture(&still, &caret));
         let other = vec![30u8; still.len()];
         assert!(!same_picture(&still, &other));
+    }
+
+    #[test]
+    fn ipc_command_parser_accepts_only_known_agent_channels() {
+        assert_eq!(
+            parse_agent_cmd(&json!({"ch": "agent-pause"})),
+            Some(AgentCmd::Pause)
+        );
+        assert_eq!(
+            parse_agent_cmd(&json!({"ch": "agent-resume"})),
+            Some(AgentCmd::Resume)
+        );
+        assert_eq!(
+            parse_agent_cmd(&json!({"ch": "agent-approve"})),
+            Some(AgentCmd::Approve)
+        );
+        assert_eq!(
+            parse_agent_cmd(&json!({"ch": "agent-cancel"})),
+            Some(AgentCmd::Cancel)
+        );
+        assert_eq!(parse_agent_cmd(&json!({"ch": "agent-exec"})), None);
+        assert_eq!(parse_agent_cmd(&json!({})), None);
+    }
+
+    #[test]
+    fn progress_view_serializes_phase_and_last_confirmed_safely() {
+        let p = AgentProgress {
+            phase: RunPhase::Running,
+            task: "Open Notepad".into(),
+            current_step: 2,
+            max_steps: MAX_STEPS,
+            observation: ObservationMode::Accessibility,
+            active_app: Some("notepad".into()),
+            detail: Some("Type text".into()),
+            last_confirmed: Some(orbit_core::agent::ConfirmedStep {
+                step: 1,
+                kind: "open app".into(),
+                summary: "Opening Notepad".into(),
+            }),
+            steps: vec![orbit_core::agent::StepProgress {
+                index: 1,
+                label: "Opening Notepad".into(),
+                state: "confirmed",
+            }],
+            risky: false,
+        };
+        let v = progress_view(&p, "Open Notepad", true);
+        assert_eq!(v["phase"], "paused");
+        assert_eq!(v["phaseLabel"], "Paused");
+        assert_eq!(v["paused"], true);
+        assert_eq!(v["observation"], "Accessibility");
+        assert_eq!(v["step"], 2);
+        assert_eq!(v["maxSteps"], MAX_STEPS);
+        assert_eq!(v["lastConfirmed"]["step"], 1);
+        assert_eq!(v["stepItems"][0]["state"], "confirmed");
     }
 }
