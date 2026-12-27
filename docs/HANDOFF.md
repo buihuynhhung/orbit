@@ -1,6 +1,10 @@
-# Orbit Companion engineering handoff after 1.7.0
+# Orbit Companion engineering handoff after 1.8.0
 
-[Smarter Computer Use 1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) is the released baseline. See the [release evidence](PROJECT_STATUS.md#170-smarter-computer-use) and [remaining desktop checks](ROADMAP.md#17-desktop-control-and-multi-step-recovery). The current development milestone is [Multi-model Agent 1.8.0](ROADMAP.md#18-independent-control-model-selection).
+[v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) is the released baseline at `2df5acc`. [PR #51](https://github.com/buihuynhhung/orbit/pull/51) merged at `490f54a`. See [release evidence](PROJECT_STATUS.md#180-multi-model-agent) and [open desktop and provider checks](ROADMAP.md#18-independent-control-model-selection).
+
+The next proposal is [MCP Integration 1.9.0](ROADMAP.md#19-model-context-protocol-client-and-tool-permissions). Start with two mock servers that expose the same tool name. Verify that discovery runs neither tool and permission on one server grants nothing on the other. Keep tool approval separate from computer control.
+
+Trace `agentProvider` and `agentModel` from [Settings](../src/ui/settings/settings.html) through [save and key updates](../src/crates/orbit-app/src/settings_ipc.rs) to [task cancellation](../src/crates/orbit-app/src/agent_run.rs). Preserve the route and key checks before each action, including after approval. Custom never receives screenshots. Ollama requires `vision` from `/api/show`.
 
 For control model changes, start with the common adapter contract in [control.rs](../src/crates/orbit-agent/src/control.rs) and the loopback [conformance suite](../src/crates/orbit-agent/src/conformance.rs), alongside the [Gemini](../src/crates/orbit-agent/src/vision.rs), [OpenAI/Custom](../src/crates/orbit-agent/src/openai.rs), [Anthropic](../src/crates/orbit-agent/src/anthropic.rs) and [Ollama](../src/crates/orbit-agent/src/ollama.rs) adapters. Keep approval, cancellation, target checks and recovery in the [shared control loop](../src/crates/orbit-agent/src/run.rs).
 

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0">1.6.0 · Voice Companion</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#voice-companion">Orbit ile konuşun ve sesli yanıtları durdurun (İngilizce)</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0">1.8.0 · Multi-model Agent</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#multi-model-agent">Bilgisayar denetimi için model seçin (İngilizce)</a>
 </p>
 
 <p align="center">
@@ -84,7 +84,7 @@ Orbit uygulamayı yerel olarak eşleştirir. Eşleşme yoksa genel menüyü gös
 |---|---|
 | **Show my screen** | Sohbetteki bir düğme ekranınızın resmini bir sonraki mesaja ekler; göndermeden önce kaldırabilirsiniz. |
 | **Share what I am working in** | Varsayılan olarak kapalıdır. Açıkken öndeki uygulamanın adı ve pencere başlığı uygulamayı hariç tutmadığınız veya önizlemede bu bilgileri kaldırmadığınız sürece gönderilebilir. |
-| **Do it** | Sohbetten bir uygulamayı açmasını isteyin, Başlat’tan açar. |
+| **Do it** | Bilgisayar denetimi kapalıyken de tek bir uygulamayı açabilirsiniz. Daha uzun görevlerde **Ayarlar → Ses** bölümünde bilgisayar denetimini açın, denetim modelini seçin ve Orbit harekete geçmeden önce planı inceleyin. |
 | **Meşgul modelde yeniden deneme** | Sağlayıcı aşırı yüklendiğinde (503 vb.) Orbit 2 ve 5 saniye sonra yeniden sorar, sonra modelin meşgul olduğunu açıkça söyler. |
 | **Sessiz güncelleme yok** | Asıl projenin yükleyicileri imzasız ve sessizce kurulduğu için güncelleme denetimi burada kapalıdır. Her sürümü kendiniz kurarsınız. |
 
@@ -133,7 +133,7 @@ Kısayolları Ayarlar’dan değiştirebilirsiniz.
 
 **Voice Companion · [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0)** — Companion panelinde **Voice** düğmesine basın. Sesin, sohbetin ve yanıtların nereye gideceğini kontrol edip **Single turn** veya **Continuous** seçin. Soruyu bitirmek için yarım saniye duraklayın. **Interrupt** yanıtı durdurduktan sonra mikrofonu açar. **Mute** mikrofonu siz açana kadar kapalı tutar. **End**, Esc veya paneli kapatmak oturumu bitirir. Pencereler paylaşılmaz ve sesli sohbetler geçmişe kaydedilmez. Çevrimdışı kullanım için yerel tanıma, yerel sohbet sunucusu ve çevrimdışı sistem sesi seçin.
 
-**Smarter Computer Use · 1.7.0** — Bilgisayar kontrolü ekran görüntüsü yerine Windows UI Automation ve Linux AT-SPI denetimlerini tercih eder, yer değiştiren hedefleri ve adım sonrası etkileri parola veya alan içeriğini dışarı çıkarmadan doğrular, Gizlilik dışlamalarına uyar, onaylanan yan etkileri sessizce tekrarlamaz ve odak çalmayan ilerleme kartında Duraklat/Devam et (`Ctrl+Alt+P`), odak değişiminde yeniden doğrulama ve İptal sunar.
+**Smarter Computer Use · [1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0)** — Bilgisayar kontrolü ekran görüntüsü yerine Windows UI Automation ve Linux AT-SPI denetimlerini tercih eder, yer değiştiren hedefleri ve adım sonrası etkileri parola veya alan içeriğini dışarı çıkarmadan doğrular, Gizlilik dışlamalarına uyar, onaylanan yan etkileri sessizce tekrarlamaz ve odak çalmayan ilerleme kartında Duraklat/Devam et (`Ctrl+Alt+P`), odak değişiminde yeniden doğrulama ve İptal sunar.
 
 **Offline Voice · 1.5.0 (Yerel dikte ve okuma sesleri).** **Ayarlar → Ses** bölümünde mikrofon tanıması yanıt işleme ve sesli okumadan ayrıdır. Yerel tanıma, SHA-256 doğrulamalı iki yuvalı depolamada `whisper.cpp` ve `whisper-small-q5-1` (`ggml-small-q5_1.bin`, `181.3 MiB`, MIT) paketini açık **Download**, **Cancel**, **Retry**, **Select** ve **Remove** işlemleriyle kullanır. Ayarları açmak indirme başlatmaz ve Local seçili veya eksik olduğunda otomatik bulut geri dönüşü yapılmaz. Sesli okuma yalnızca yerel olarak işaretlenmiş sistem seslerini (`localService === true`) ve her biri ayrı ses kimliği ile DPAPI/Secret Service anahtarına sahip Gemini, OpenAI, ElevenLabs, Fish Audio ve VieNeu sağlayıcılarını listeler. Bulut ses listeleri yalnızca açık yenilemede yüklenir; **Translate and read** çeviri rotasını ayrı onaylar ve bulut önizleme veya sesli yanıt öncesinde sağlayıcıyı, metin kapsamını ve olası ücretleri belirten onay istemi gösterilir. Linux’ta Orbit, Speech Dispatcher seslerini yerel kabul eder. Hassas metinleri seslendirmeden önce yapılandırdığınız konuşma motorunun çevrimdışı çalıştığını doğrulayın.
 

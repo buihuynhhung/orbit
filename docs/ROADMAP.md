@@ -1,6 +1,6 @@
 # Engineering roadmap
 
-The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0). The current development milestone is 1.8.0 · [Multi-model Agent](#18-independent-control-model-selection). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
+The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0). The next proposed milestone is [MCP Integration 1.9.0](#19-model-context-protocol-client-and-tool-permissions). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
 
 ## P0 · Address before the next release
 
@@ -90,7 +90,7 @@ The [project status](PROJECT_STATUS.md) records releases and test evidence throu
 
 ## Release sequence · 1.1.0 to 2.0.0
 
-Each release targets one complete user workflow. Versions through 1.7.0 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
+Each release targets one complete user workflow. Versions through 1.8.0 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
 
 | Version | Milestone | User outcome |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ Each release targets one complete user workflow. Versions through 1.7.0 have shi
 | 1.5.1 | Offline voice fixes | Use only system voices identified as local. |
 | [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0) | Voice Companion | Speak once or continue a conversation. Mute the microphone or interrupt a reply. |
 | [1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) | Smarter Computer Use | Review, pause and recover multi-step desktop tasks. |
-| 1.8.0 | Multi-model Agent | Choose a compatible control model independently of chat (in progress on branch). |
+| [1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) | Multi-model Agent | Choose a control model independently of Chat and text actions. |
 | 1.9.0 | MCP Integration | Connect tools and control their permissions. |
 | 2.0.0 | Intelligent Companion | Coordinate voice, context and approved tools in one task. |
 
@@ -625,9 +625,9 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 
 ### 18. Independent control model selection
 
-**Scope.** Separate control model selection from chat and per-action settings. Extend the [current Gemini integration](../src/crates/orbit-agent/src/vision.rs) behind a common adapter contract ([`control.rs`](../src/crates/orbit-agent/src/control.rs)). Evaluate Gemini, OpenAI, Claude and local vision models against the same tasks. Publish supported capabilities and measured trade-offs for the adapters that qualify.
+**Released on 2026-12-27 UTC** in [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) via [PR #51](https://github.com/buihuynhhung/orbit/pull/51). See [CI and package verification](PROJECT_STATUS.md#180-multi-model-agent) and [provider capabilities](ARCHITECTURE.md#control-model-adapters-180).
 
-**Implemented on branch**
+**Shipped**
 
 - [x] Add independent `agentProvider` (default `gemini`) and `agentModel` settings in [settings.rs](../src/crates/orbit-core/src/settings.rs) and route/capability helpers in [control_model.rs](../src/crates/orbit-core/src/control_model.rs).
 - [x] Implement the shared `ControlModel` trait and `BoundControl` in [control.rs](../src/crates/orbit-agent/src/control.rs) with Gemini, OpenAI/Custom, Anthropic and Ollama adapters plus Ollama `/api/show` vision probing.
@@ -636,7 +636,7 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 
 **Acceptance**
 
-- [x] Complete the same synthetic task with at least two supported adapters (automated loopback suite covers Gemini, OpenAI, Anthropic, Ollama and Custom with click error 0 px; changing the control model leaves chat and action settings unchanged). Live provider accuracy, latency and cost benchmarks remain open below.
+- [x] Complete the same synthetic task with at least two supported adapters (scripted replies from Gemini, OpenAI, Anthropic, Ollama and Custom fixtures mapped to the expected pixel; changing the control model leaves chat and action settings unchanged). Live provider accuracy, latency and cost benchmarks remain open below.
 - [x] Reject unsupported inputs, malformed steps and unavailable models before execution. Every adapter passes the same approval, password, cancellation and action-limit tests.
 - [x] Switch endpoints during an active task using two loopback receivers. Verify the new endpoint receives no prior screenshots, control data or task history without preview and fresh consent. A provider failure never silently redirects a task.
 - [ ] Run live provider benchmarks and desktop acceptance checks on Windows, Linux X11 and GNOME Wayland to record real targeting accuracy, latency and cost per qualifying adapter.

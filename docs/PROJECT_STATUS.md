@@ -2,7 +2,13 @@
 
 ## 1.8.0 Multi-model Agent
 
-The 1.8.0 candidate is on `antigravity/multi-model-agent-1.8.0` based on `575cfda`. Computer control now selects its provider and model independently under Settings → Voice behind the shared `ControlModel` adapter contract ([control.rs](../src/crates/orbit-agent/src/control.rs)), keeping Gemini (`gemini-flash-lite-latest`) as the default.
+[v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) shipped on 2026-12-27 at 18:33 UTC (2026-12-28 in Vietnam). [PR #51](https://github.com/buihuynhhung/orbit/pull/51) merged at `490f54a`. The release commit `2df5acc` was tagged and pushed to `main`.
+
+[Windows PR checks](https://github.com/buihuynhhung/orbit/actions/runs/52149826622) passed 546 Rust tests and [Linux PR checks](https://github.com/buihuynhhung/orbit/actions/runs/52149826643) passed 566. Both [Windows](https://github.com/buihuynhhung/orbit/actions/runs/52151424236) and [Linux](https://github.com/buihuynhhung/orbit/actions/runs/52151424266) passed again on the merge commit. The [dry run](https://github.com/buihuynhhung/orbit/actions/runs/52149909133) verified all packages and skipped publication.
+
+The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/52151424219) published two Windows x64 files and five files each for Linux x86_64 and aarch64. All 12 downloads passed `scripts/verify_release.py check` against the published `SHA256SUMS`. The manifest matched the workflow digest `a8edb6ba03549a14c574a822c359b3f5395ae2dc070ba5e4bfb77e20646de980`.
+
+Computer control now selects its provider and model independently under Settings → Voice behind the shared `ControlModel` adapter contract ([control.rs](../src/crates/orbit-agent/src/control.rs)), keeping Gemini (`gemini-flash-lite-latest`) as the default.
 
 - **Adapters & route binding:** Added [control_model.rs](../src/crates/orbit-core/src/control_model.rs) and `agentProvider` / `agentModel` settings in [settings.rs](../src/crates/orbit-core/src/settings.rs). Implemented Gemini ([vision.rs](../src/crates/orbit-agent/src/vision.rs)), OpenAI/Custom ([openai.rs](../src/crates/orbit-agent/src/openai.rs)), Anthropic ([anthropic.rs](../src/crates/orbit-agent/src/anthropic.rs)) and Ollama ([ollama.rs](../src/crates/orbit-agent/src/ollama.rs)) adapters, plus `ollama::capabilities` (`/api/show` vision probe) in [orbit-providers](../src/crates/orbit-providers/src/ollama.rs). `BoundControl` pins the route. The host checks the route and key before each request and action. Saving a different route or updating the active key cancels pending work. Provider failures never redirect.
 - **UI & localization:** Added the destination/scope row to [agent.html](../src/ui/agent/agent.html) and the `Control model` editor to [settings.html](../src/ui/settings/settings.html). Added 14 keys and updated the `agentctl` description across all seven translation tables (`ar/de/es/fr=626`, `fa/zh=645`, `tr=646`; `patterns=39`).
@@ -17,11 +23,13 @@ The 1.8.0 candidate is on `antigravity/multi-model-agent-1.8.0` based on `575cfd
 - Release Python tests (`python -B -m unittest discover -s tests -p "test_release*.py" -v`): **15/15 PASS**.
 - `git diff --check`: **PASS**. `src/Cargo.lock`: **unchanged**.
 - Windows checks used VS Build Tools 18, Ninja and the existing `libclang.dll` in `results/tmp/ov01/venv/Lib/site-packages/clang/native`.
-- Locked release builds succeeded for `orbit-app` followed by `orbit-setup`. Local manifests still carry 1.7.0 until the release workflow assigns the next version.
+- Locked release builds succeeded for `orbit-app` followed by `orbit-setup`. These pre-release builds used the 1.7.0 manifests. The release workflow built and checked the 1.8.0 packages.
 - Offline headless Edge measured the Settings editor at 780 px in both text directions and the approval card at 460 × 340 with destination labels in all eight languages. The default Gemini host fit without clipping.
-- **Linux target:** `x86_64-unknown-linux-gnu` is not installed locally (`x86_64-pc-windows-msvc` only); Linux compilation was not checked here.
+- Linux builds ran on GitHub Actions. The local machine had only the Windows target installed.
 
 ### Conformance summary (loopback mocks)
+
+These measurements cover scripted replies and coordinate mapping. They do not measure live model accuracy, latency or cost.
 
 - `adapter=gemini success=true click_err_px=0 mock_ms=48 request_bytes=12744`
 - `adapter=openai success=true click_err_px=0 mock_ms=36 request_bytes=12615`
@@ -31,9 +39,8 @@ The 1.8.0 candidate is on `antigravity/multi-model-agent-1.8.0` based on `575cfd
 
 ### Open items
 
-- Run Linux CI and the release dry run before publishing. The automatic version preview selected `1.8.0`.
 - Live provider benchmarks (real targeting accuracy, latency and cost) and live desktop checks on Windows, X11 and GNOME Wayland remain open.
-- The README privacy notices cover Custom’s accessibility-only limit. Website updates are deferred to the post-release docs PR.
+- Check fresh installation, upgrade from 1.7.0, portable mode and uninstall on disposable systems.
 
 ## 1.7.0 Smarter Computer Use
 

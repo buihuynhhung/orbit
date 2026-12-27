@@ -10,7 +10,7 @@
 <p align="center">Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>. Trang giới thiệu và hướng dẫn sử dụng: <a href="https://orbitcompanion.vercel.app/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0">1.6.0 · Voice Companion</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#voice-companion">Trò chuyện bằng giọng nói và ngắt lời Orbit</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0">1.8.0 · Multi-model Agent</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#multi-model-agent">Chọn mô hình điều khiển máy tính</a>
 </p>
 
 <p align="center">
@@ -112,7 +112,7 @@ Chip *Looking at Zalo* trong khung chat cho biết nó đang nhìn cửa sổ n�
 |---|---|
 | **Show my screen** | Nút trong chat đính ảnh màn hình vào tin nhắn kế tiếp, gỡ được trước khi gửi. |
 | **Share what I am working in** | Tắt sẵn. Khi bật, tên ứng dụng và tiêu đề cửa sổ phía trước có thể được gửi kèm, trừ khi bạn loại trừ ứng dụng hoặc bỏ chọn thông tin này khi xem trước. |
-| **Do it** | Nhờ chat mở một ứng dụng, nó mở từ Start. |
+| **Do it** | Bạn có thể mở một ứng dụng ngay cả khi tắt điều khiển máy tính. Với tác vụ nhiều bước, vào **Settings → Voice**, bật **Computer control**, chọn **Control model** rồi xem kế hoạch trước khi cho Orbit thao tác. |
 | **Tự hỏi lại khi model bận** | Khi nhà cung cấp quá tải (503 và tương tự), Orbit hỏi lại sau 2 giây và 5 giây rồi báo rõ là model đang bận. |
 | **Không tự cập nhật ngầm** | Bộ cài bản gốc chưa ký số và cài im lặng, nên ở đây tắt kiểm tra cập nhật. Bạn tự cài từng bản phát hành. |
 
@@ -162,7 +162,7 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 
 **Voice Companion · [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0)** — Trong bảng Companion, chọn **Voice**, xem nơi nhận âm thanh, nội dung trò chuyện và câu trả lời rồi chọn **Single turn** hoặc **Continuous**. Ngừng nói nửa giây để kết thúc câu hỏi. **Interrupt** ngắt câu trả lời rồi mới mở lại mic. **Mute** giữ mic tắt đến khi bạn bật lại. Chọn **End**, nhấn Esc hoặc đóng bảng để kết thúc phiên. Orbit không chia sẻ cửa sổ hay lưu phiên thoại vào lịch sử chat. Để dùng ngoại tuyến, chọn nhận diện cục bộ, máy chủ chat cục bộ và giọng hệ thống ngoại tuyến.
 
-**Smarter Computer Use · 1.7.0** — Điều khiển máy tính ưu tiên Windows UI Automation và Linux AT-SPI thay vì chụp màn hình, kiểm tra mục tiêu bị dời và xác minh kết quả sau mỗi bước (không đọc mật khẩu hay làm lộ nội dung ô nhập), tôn trọng danh sách ứng dụng loại trừ trong Privacy, không âm thầm lặp lại tác dụng phụ đã xác nhận, và hỗ trợ Tạm dừng/Tiếp tục (`Ctrl+Alt+P`), xác nhận lại khi đổi cửa sổ và Hủy trên thẻ tiến trình không chiếm focus.
+**Smarter Computer Use · [1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0)** — Điều khiển máy tính ưu tiên Windows UI Automation và Linux AT-SPI thay vì chụp màn hình, kiểm tra mục tiêu bị dời và xác minh kết quả sau mỗi bước (không đọc mật khẩu hay làm lộ nội dung ô nhập), tôn trọng danh sách ứng dụng loại trừ trong Privacy, không âm thầm lặp lại tác dụng phụ đã xác nhận, và hỗ trợ Tạm dừng/Tiếp tục (`Ctrl+Alt+P`), xác nhận lại khi đổi cửa sổ và Hủy trên thẻ tiến trình không chiếm focus.
 
 **Offline Voice · 1.5.0 (Nhận diện giọng nói offline & giọng đọc).** Trong **Settings → Voice**, nhận diện giọng nói được tách riêng khỏi xử lý câu trả lời và đọc to. Nhận diện cục bộ dùng `whisper.cpp` với gói `whisper-small-q5-1` (`ggml-small-q5_1.bin`, `181.3 MiB`, MIT), kiểm tra SHA-256 trên bộ nhớ hai khe cùng các nút **Download**, **Cancel**, **Retry**, **Select** và **Remove**. Mở Settings không tự tải model và không bao giờ tự chuyển sang đám mây khi đã chọn Local hoặc thiếu model. Phần đọc to chỉ liệt kê giọng hệ thống được đánh dấu là cục bộ (`localService === true`) cùng Gemini, OpenAI, ElevenLabs, Fish Audio và VieNeu, lưu riêng ID giọng và API key mã hóa (DPAPI/Secret Service) cho từng nhà cung cấp. Danh sách giọng đám mây chỉ tải khi bạn bấm làm mới; **Translate and read** xin phép riêng cho bước dịch, và nghe thử hay đọc trả lời bằng giọng đám mây luôn hiện lời nhắc chấp thuận nêu rõ nhà cung cấp, phạm vi văn bản và chi phí có thể phát sinh. Trên Linux, Orbit coi các giọng Speech Dispatcher là giọng cục bộ. Trước khi đọc văn bản nhạy cảm, hãy kiểm tra xem bộ tổng hợp giọng nói đã cấu hình có hoạt động ngoại tuyến không.
 
