@@ -108,6 +108,73 @@ pub fn check_wav(data: &[u8]) -> bool {
     (8000..=48000).contains(&rate) && u32_at(40) as usize == data.len() - 44
 }
 
+/// Target sample rate for local whisper.cpp recognition.
+pub const WHISPER_SAMPLE_RATE: u32 = 16_000;
+/// 20 ms frame at 16 kHz.
+const GATE_FRAME_SAMPLES: usize = 320;
+const GATE_MIN_CONSECUTIVE_FRAMES: usize = 3;
+const GATE_MIN_FRAME_RMS: f32 = 0.0015;
+const GATE_MIN_PEAK: f32 = 0.003;
+
+/// Decode a validated mono 16-bit PCM WAV into normalized `[-1.0, 1.0]` samples at 16 kHz.
+pub fn wav_to_16k_mono(wav: &[u8]) -> Option<Vec<f32>> {
+    if !check_wav(wav) {
+        return None;
+    }
+    let rate = u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]);
+    let pcm = &wav[44..];
+    let mut samples = Vec::with_capacity(pcm.len() / 2);
+    for chunk in pcm.as_chunks::<2>().0 {
+        let s = i16::from_le_bytes(*chunk);
+        samples.push(f32::from(s) / 32768.0);
+    }
+    if rate == WHISPER_SAMPLE_RATE || samples.is_empty() {
+        return Some(samples);
+    }
+    let out_len =
+        ((samples.len() as u64) * u64::from(WHISPER_SAMPLE_RATE) / u64::from(rate)).max(1) as usize;
+    let ratio = f64::from(rate) / f64::from(WHISPER_SAMPLE_RATE);
+    let mut out = Vec::with_capacity(out_len);
+    for i in 0..out_len {
+        let pos = i as f64 * ratio;
+        let idx = (pos as usize).min(samples.len() - 1);
+        let next = (idx + 1).min(samples.len() - 1);
+        let frac = (pos - idx as f64) as f32;
+        out.push(samples[idx] + (samples[next] - samples[idx]) * frac);
+    }
+    Some(out)
+}
+
+/// Reject silent or single-click recordings before invoking a local recognizer.
+pub fn has_speech_energy(samples: &[f32]) -> bool {
+    if samples.len() < GATE_FRAME_SAMPLES * GATE_MIN_CONSECUTIVE_FRAMES {
+        return false;
+    }
+    let mut peak = 0.0f32;
+    let mut run = 0usize;
+    let mut active = false;
+    for frame in samples.as_chunks::<GATE_FRAME_SAMPLES>().0 {
+        let mut sum_sq = 0.0f32;
+        for &s in frame {
+            let a = s.abs();
+            if a > peak {
+                peak = a;
+            }
+            sum_sq += s * s;
+        }
+        let rms = (sum_sq / GATE_FRAME_SAMPLES as f32).sqrt();
+        if rms >= GATE_MIN_FRAME_RMS {
+            run += 1;
+            if run >= GATE_MIN_CONSECUTIVE_FRAMES {
+                active = true;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    active && peak >= GATE_MIN_PEAK
+}
+
 /// Length of sound in a WAV that passed `check_wav`, in ms.
 pub fn wav_ms(wav: &[u8]) -> f64 {
     let rate = u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]) as f64;
@@ -223,6 +290,42 @@ mod tests {
         let mut wrong_len = ok;
         wrong_len.push(0);
         assert!(!check_wav(&wrong_len));
+    }
+
+    #[test]
+    fn wav_decode_resamples_and_rejects_invalid_input() {
+        assert!(wav_to_16k_mono(&[0u8; 10]).is_none());
+        let mut data = wav(16_000, 4);
+        for (i, sample) in [0i16, 16_384, -16_384, 32_767].into_iter().enumerate() {
+            data[44 + i * 2..46 + i * 2].copy_from_slice(&sample.to_le_bytes());
+        }
+        let decoded = wav_to_16k_mono(&data).unwrap();
+        assert_eq!(decoded.len(), 4);
+        assert!((decoded[1] - 0.5).abs() < 1e-4);
+        assert!((decoded[2] + 0.5).abs() < 1e-4);
+
+        let high_rate = wav(48_000, 4800);
+        assert_eq!(wav_to_16k_mono(&high_rate).unwrap().len(), 1600);
+        let low_rate = wav(8_000, 800);
+        assert_eq!(wav_to_16k_mono(&low_rate).unwrap().len(), 1600);
+    }
+
+    #[test]
+    fn speech_energy_gate_rejects_silence_and_clicks_but_accepts_voice() {
+        assert!(!has_speech_energy(&vec![0.0; 16_000]));
+        assert!(!has_speech_energy(&vec![0.0005; 16_000]));
+        // Single short click (< 3 frames) must be rejected.
+        let mut click = vec![0.0; 16_000];
+        for s in &mut click[1000..1100] {
+            *s = 0.5;
+        }
+        assert!(!has_speech_energy(&click));
+        // Quiet sustained speech (~100 ms) must pass.
+        let mut quiet = vec![0.0; 8_000];
+        for (i, s) in quiet[1000..2600].iter_mut().enumerate() {
+            *s = 0.008 * ((i as f32) * 0.1).sin();
+        }
+        assert!(has_speech_energy(&quiet));
     }
 
     #[test]

@@ -478,8 +478,9 @@ pub(crate) mod recoverable {
         )
         .unwrap();
         tmp.0.approve_destination("localhost:9001");
+        use orbit_core::recognition::DEFAULT_MODEL_ID;
         let next = patch(
-            &json!({"sttProvider":"local","sttModelId":"whisper-small-int8"}),
+            &json!({"sttProvider":"local","sttModelId":DEFAULT_MODEL_ID}),
             &tmp.0.load_settings(),
         )
         .unwrap();
@@ -494,7 +495,7 @@ pub(crate) mod recoverable {
         let saved = read_json(&path).unwrap();
         assert_eq!(saved["future"]["v"], 1);
         assert_eq!(saved["sttProvider"], "local");
-        assert_eq!(saved["sttModelId"], "whisper-small-int8");
+        assert_eq!(saved["sttModelId"], DEFAULT_MODEL_ID);
         assert_eq!(restart.load_settings(), later);
         for bad in [
             "{",
@@ -524,9 +525,10 @@ pub(crate) mod recoverable {
 
     #[test]
     fn ov03_store_round_trips_non_default_approved_model_id() {
+        use orbit_core::recognition::DEFAULT_MODEL_ID;
         use orbit_core::settings::validate_settings_with_current_and_models as patch;
         let tmp = Temp::new();
-        let allowed = ["whisper-small-int8", "whisper-base-int8"];
+        let allowed = [DEFAULT_MODEL_ID, "whisper-base-int8"];
         let selected = patch(
             &json!({"sttProvider":"local","sttModelId":"whisper-base-int8"}),
             &tmp.0.load_settings_with_models(&allowed),
@@ -552,12 +554,13 @@ pub(crate) mod recoverable {
 
     #[test]
     fn ov02_invalid_stt_allows_privacy_opt_out_without_repair() {
+        use orbit_core::recognition::DEFAULT_MODEL_ID;
         use orbit_core::settings::validate_settings_with_current as patch;
         let tmp = Temp::new();
         let path = tmp.0.dir.join("settings.json");
         for mut raw in [
             json!({"sttProvider":"future"}),
-            json!({"sttModelId":"whisper-small-int8"}),
+            json!({"sttModelId":DEFAULT_MODEL_ID}),
             json!({"sttProvider":"gemini","sttModelId":null}),
         ] {
             raw["history"] = json!(true);
@@ -565,7 +568,7 @@ pub(crate) mod recoverable {
             fs::write(&path, raw.to_string()).unwrap();
             let current = tmp.0.load_settings();
             assert!(patch(&json!({"sttProvider":"invalid"}), &current).is_err());
-            assert!(patch(&json!({"sttModelId":"whisper-small-int8"}), &current).is_err());
+            assert!(patch(&json!({"sttModelId":DEFAULT_MODEL_ID}), &current).is_err());
             let next = patch(&json!({"history":false,"chatHistory":false}), &current).unwrap();
             tmp.0.save_settings(&next).unwrap();
             let saved = read_json(&path).unwrap();

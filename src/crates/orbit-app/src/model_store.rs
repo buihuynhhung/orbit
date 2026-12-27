@@ -220,6 +220,68 @@ pub(crate) fn install(
     result
 }
 
+/// Fast metadata-only preflight for the UI thread: true if an active marker
+/// for `model.version` exists under a non-linked slot. Full SHA-256 verification
+/// and shared usage locking happen on the blocking worker via `acquire_verified`.
+pub(crate) fn has_active_version(root: &Path, model: &Model) -> bool {
+    let Ok(Some(dir)) = directory(root, model, false) else {
+        return false;
+    };
+    let Ok(Some((version, slot))) = active(&dir) else {
+        return false;
+    };
+    if version != model.version {
+        return false;
+    }
+    let slot_dir = dir.join(slot);
+    if !matches!(entry(&slot_dir, true), Ok(Some(_))) {
+        return false;
+    }
+    model
+        .files
+        .iter()
+        .all(|asset| matches!(entry(&slot_dir.join(asset.name), false), Ok(Some(m)) if m.len() == asset.bytes))
+}
+
+pub(crate) struct ModelLease {
+    _lock: File,
+    pub(crate) paths: Vec<PathBuf>,
+}
+
+/// Verify the active bundle and hold a shared OS file lock on the model
+/// directory so concurrent removal or reinstall cannot mutate files mid-run.
+pub(crate) fn acquire_verified(
+    root: &Path,
+    model: &Model,
+    cancel: &CancellationToken,
+) -> io::Result<ModelLease> {
+    check_cancel(cancel)?;
+    let dir = directory(root, model, false)?.ok_or_else(invalid)?;
+    let lock_path = dir.join("lock");
+    entry(&lock_path, false)?;
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)?;
+    lock.try_lock_shared()?;
+    let Some((version, slot)) = active(&dir)? else {
+        return Err(invalid());
+    };
+    if version != model.version {
+        return Err(invalid());
+    }
+    let slot_dir = dir.join(slot);
+    verify(&slot_dir, model, cancel)?;
+    let paths = model
+        .files
+        .iter()
+        .map(|asset| slot_dir.join(asset.name))
+        .collect();
+    Ok(ModelLease { _lock: lock, paths })
+}
+
 pub(crate) fn remove(root: &Path, model: &Model) -> io::Result<()> {
     let Some(dir) = directory(root, model, false)? else {
         return Ok(());
@@ -428,6 +490,27 @@ mod tests {
         assert!(remove(root, &MODEL).is_err());
         assert_eq!(fs::read(dir.join("active")).unwrap(), b"1 a");
         assert_eq!(fs::read(dir.join("other/encoder.bin")).unwrap(), b"abc");
+    }
+
+    #[test]
+    fn verified_lease_blocks_mutation_until_released_and_rejects_tampered_files() {
+        let tmp = Temp::new();
+        let root = &tmp.0.dir;
+        let token = CancellationToken::new();
+        install(root, &MODEL, &token, valid).unwrap();
+        let lease = acquire_verified(root, &MODEL, &token).unwrap();
+        assert_eq!(lease.paths.len(), 2);
+        assert!(lease.paths[0].ends_with("encoder.bin"));
+        // Active lease holds a shared lock, blocking removal and reinstall.
+        assert!(remove(root, &MODEL).is_err());
+        assert!(install(root, &MODEL, &token, |_, _| panic!("busy")).is_err());
+        drop(lease);
+        // Releasing the lease allows mutation again, and tampered files fail verification.
+        let dir = root.join("speech-models/synthetic");
+        fs::write(dir.join("a/decoder.bin"), b"bad").unwrap();
+        assert!(acquire_verified(root, &MODEL, &token).is_err());
+        remove(root, &MODEL).unwrap();
+        assert_eq!(inspect(root, &MODEL), Missing);
     }
 
     fn link_dir(root: &Path, name: &str) {

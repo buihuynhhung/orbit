@@ -318,9 +318,12 @@ impl App {
 
     fn prepare_voice(&mut self, target: &EventLoopWindowTarget<Ev>) -> bool {
         let cfg = self.shared.store.load_settings();
-        match recognizer::prepare(cfg.stt_provider, &cfg.stt_model_id, || {
-            self.shared.store.key("gemini")
-        }) {
+        match recognizer::prepare(
+            &self.shared.store.dir,
+            cfg.stt_provider,
+            &cfg.stt_model_id,
+            || self.shared.store.key("gemini"),
+        ) {
             Ok(engine) => {
                 // The transcript will tell us whether we need the foreground selection.
                 self.voice.request =
@@ -654,6 +657,16 @@ impl App {
                     "Could not transcribe that.".into()
                 };
                 self.chat_dictation(json!({"kind": "error", "message": m}));
+            }
+            Err(e) if cfg.stt_provider == orbit_core::recognition::RecognitionChoice::Local => {
+                self.show_popup(
+                    target,
+                    Popup::Notice {
+                        action: "Voice".into(),
+                        message: e.message,
+                    },
+                    None,
+                );
             }
             Err(e) => crate::pipeline::show_failure(&self.shared, &e, "voice", "Google Gemini"),
         }

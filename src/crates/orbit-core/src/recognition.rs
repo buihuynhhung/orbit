@@ -1,7 +1,7 @@
 //! Recognition policy only. No filesystem, credential lookup or provider fallback.
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_MODEL_ID: &str = "whisper-small-int8";
+pub const DEFAULT_MODEL_ID: &str = "whisper-small-q5-1";
 
 pub fn valid_model_id(id: &str) -> bool {
     let upper = id.to_ascii_uppercase();

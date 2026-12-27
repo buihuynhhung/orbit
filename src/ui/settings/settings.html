@@ -449,7 +449,7 @@
           <select id="stt" disabled>
             <option value="invalid" disabled hidden>Unavailable</option>
             <option value="gemini">Google Gemini</option>
-            <option value="local">Local (unavailable)</option>
+            <option value="local">Local (on-device)</option>
           </select>
         </div>
         <div class="row" aria-live="polite">
@@ -1623,7 +1623,9 @@
       $("sttnote").hidden = saved === "gemini";
       $("sttnote").textContent = saved === "invalid"
         ? "Choose a valid speech recognition provider and model."
-        : "Local speech recognition is unavailable. Select Gemini in Settings to use the microphone.";
+        : readiness === "ready"
+          ? "Audio is transcribed on this device with the selected model. Your chosen AI provider still handles text requests."
+          : "Local speech recognition is unavailable. Download a speech model or select Gemini in Settings to use the microphone.";
       select.disabled = !!pending || (saved === "local" && installing());
       renderModels();
       watchInstallation();
