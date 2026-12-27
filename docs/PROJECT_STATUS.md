@@ -1,15 +1,15 @@
 # Orbit Companion project status
 
-## 1.5.0 Offline Voice release readiness (OV-01 through OV-07, pre-publication)
+## 1.5.0 Offline Voice and follow-up checks
 
-**Pre-publication on `codex/ov-07-release-evidence`, branched from synced `main` (`8d2b1ad`, shipped `v1.4.4` built from PR #44 merge `3410be0`).** OV-01 through OV-06 are merged on `main`: PR #40 (`c3b9b3f`, OV-02/03), PR #41 (`685d158`, OV-01 decision), PR #42 (`1b37c09`, OV-04 `whisper.cpp` local STT), PR #43 (`c204581`, OV-05 offline/cloud playback voices) and PR #44 (`3410be0`, OV-06 consent notices, warm-up gating, redirect rejection and history isolation). Manifests on `main` remain `1.4.4` until release publication. `UPDATES_ENABLED` remains `false` in [updater.rs](../src/crates/orbit-app/src/updater.rs).
+[v1.5.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.5.0) shipped at `b6ebbc8` after PR #45. The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/52084234164) built `a346a0f`. The follow-up fixes below target the next patch. `UPDATES_ENABLED` remains `false`.
 
 ### Windows x64 local verification (2026-12-27)
 
 - **Environment:** Windows x64 (`x86_64-pc-windows-msvc`), VS BuildTools 18 (`vcvars64.bat`), Ninja generator, `libclang==18.1.1` in `results/tmp/ov01/venv`.
 - **Rust gates:** `cargo fmt --all -- --check` passed; `cargo clippy --workspace --all-targets --locked -- -D warnings` passed (existing unused `orbit-core` dependency warning in `src/crates/orbit-linux/Cargo.toml` on Windows only).
-- **Rust tests (`cargo test --workspace --locked`):** **478 passed, 0 failed, 1 ignored** (`orbit-agent` 22, `orbit-app` 136 including `recognizer::tests::ov04_local_whisper_transcribes_real_ov01_fixture_when_available` against the local `ggml-small-q5_1.bin` fixture, `orbit-core` 241, `orbit-providers` 57, `orbit-setup` 0, `orbit-win` 22 + 1 ignored interactive desktop test `companion_refuses_hidden_and_covered_windows`).
-- **JavaScript tests (`node --test tests/*.cjs`):** **94/94 passed** across 12 files (including `recognition-settings.cjs`, `chat-dictation.cjs` and `playback-voices.cjs`).
+- **Rust tests:** The original 478 passes included a silent early return because the OV-01 fixture path resolved under `src/`. The corrected [explicit test](DEVELOPMENT.md#verification) passed with the real model and synthetic English WAV on Windows x64. The filtered suite excludes the two private desktop probes.
+- **JavaScript tests:** All 95 tests passed across 12 files.
 - **Python release tests (`unittest discover -s tests -p "test_release*.py" -v`):** **14/14 passed** after TDD update to [test_release_workflow.py](../tests/test_release_workflow.py) and [scripts/set_version.py](../scripts/set_version.py) (demonstrated 4 subtest failures before raising the `auto` floor from `1.4.0` to `1.5.0`).
 - **Locked Windows release builds:** `orbit.exe` = `7,119,872` bytes (`6.79 MiB`); `Orbit-Companion-Setup.exe` = `7,410,688` bytes (`7.07 MiB`). No portable ZIP was staged, and no installer or release workflow was executed.
 
@@ -25,18 +25,24 @@ Measured on Windows x64 (Ryzen 5 5500GT, 4 CPU threads, 38 frozen synthetic clip
 
 | Engine | Preview | Spoken reply | Stop / Cancel | Failure recovery | Evidence type |
 | --- | --- | --- | --- | --- | --- |
-| System (offline, `localService !== false`) | Filtered local-only list; no cloud consent prompt | Bound to playback job; offline only | Cancels independently of recording | Missing/unconfirmed voices report setup guidance; no cloud fallback | JS/unit mocks (`playback-voices.cjs`, `speech.rs`); live OS audio untested |
+| System (offline, `localService === true`) | Voices marked as local; no cloud consent prompt | Bound to playback job. Linux trusts Speech Dispatcher configuration | Cancels independently of recording | Missing/unconfirmed voices report setup guidance; no cloud fallback | JS/unit mocks (`playback-voices.cjs`, `speech.rs`); live OS audio untested |
 | Gemini | Fixed sample with provider consent prompt | Warm-up gated on route/consent; redirects rejected | Cancels stream/job cleanly | Plain error; no silent switch or auto-replay | Loopback mock (`tts.rs`, `pipeline.rs`) & JS mocks; live API untested |
 | OpenAI | Fixed sample with provider consent prompt | Bound to playback job; redirects rejected | Cancels stream/job cleanly | Plain error; HTTP error mapping verified | Loopback mock (`tts.rs`) & JS mocks; live API untested |
 | ElevenLabs | Fixed sample with provider consent prompt; explicit voice refresh | Per-provider voice ID & key; redirects rejected | Cancels stream/job cleanly | Missing key/voice/quota/timeout surface error; no auto-replay | Loopback mock (`tts.rs`) & JS mocks; live API untested |
 | Fish Audio | Fixed sample with provider consent prompt; explicit voice refresh | Per-provider `reference_id` & key; redirects rejected | Cancels stream/job cleanly | Missing key/voice/quota/timeout surface error; no auto-replay | Loopback mock (`tts.rs`) & JS mocks; live API untested |
 | VieNeu | Fixed sample with provider consent prompt; explicit voice refresh | Per-provider `voice` & key; redirects rejected | Cancels stream/job cleanly | Missing key/voice/quota/timeout surface error; no auto-replay | Loopback mock (`tts.rs`) & JS mocks; live API untested |
 
+### OV-07 follow-up
+
+On `52be35a`, [Windows](https://github.com/buihuynhhung/orbit/actions/runs/52083112448) and [Linux](https://github.com/buihuynhhung/orbit/actions/runs/52083112439) CI passed. The [release rehearsal](https://github.com/buihuynhhung/orbit/actions/runs/52083111047) selected 1.5.0, verified all 12 downloads from Windows x64 and Linux x64/ARM64, and skipped publication.
+
+The subsequent offline voice fix requires `localService === true` in both Settings and playback. Two synthetic checks reproduced selection of voices with missing metadata before the fix. All 95 JS tests passed locally afterward. The Linux bridge labels Speech Dispatcher voices as local. Confirm the configured backend works without external traffic during desktop testing.
+
 ### Remaining pre-release checks
 
-- Run hosted `.github/workflows/release.yml` with `dry_run=true` and `bump=auto` on the exact OV-07 PR commit; confirm version `1.5.0`, all 12 checksum-verified Windows + Linux x64/ARM64 assets and skipped publish job.
+- Run hosted `.github/workflows/release.yml` with `dry_run=true` and `bump=auto` on the exact follow-up commit and confirm version `1.5.1`, all 12 checksum-verified Windows + Linux x64/ARM64 assets and skipped publish job.
 - Verify clean-machine native library loading (Windows without BuildTools/LLVM and Linux x64/ARM64 AppImage/DEB/RPM).
-- Execute disposable interactive desktop checks on Windows 10/11, Linux X11 and GNOME Wayland: fresh install, upgrade from `1.4.4`, restart, uninstall, live microphone/speaker audio, focus/Esc/clipboard preservation, light/dark/RTL/narrow UI and parity rows F-41/42, F-50–56, F-70–75, F-87. Parity rows remain `done` pending dated live desktop evidence.
+- Execute disposable interactive desktop checks on Windows 10/11, Linux X11 and GNOME Wayland: fresh install, upgrade from `1.4.4` and `1.5.0`, restart, uninstall, live microphone/speaker audio, focus/Esc/clipboard preservation, light/dark/RTL/narrow UI and parity rows F-41/42, F-50–56, F-70–75, F-87. Parity rows remain `done` pending dated live desktop evidence.
 
 ## 1.4.1 Chat privacy and history patch (released 2026-12-26)
 

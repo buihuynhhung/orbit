@@ -82,9 +82,9 @@
     return voices;
   }
 
-  // Only use installed offline voices (localService !== false) for system playback.
+  // Only use installed offline voices (localService === true) for system playback.
   function pick(voices, name, lang) {
-    const local = voices.filter((v) => v.localService !== false);
+    const local = voices.filter((v) => v.localService === true);
     const preferred = local.find((v) => v.name === name);
     if (lang) {
       if (preferred && preferred.lang.toLowerCase().startsWith(lang)) return preferred;

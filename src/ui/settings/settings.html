@@ -1021,7 +1021,7 @@
     auto.textContent = "Automatic (Windows default)";
     sel.appendChild(auto);
     const voices = speechSynthesis.getVoices()
-      .filter((v) => v.localService !== false)
+      .filter((v) => v.localService === true)
       .slice()
       .sort((a, b) => (a.lang + a.name).localeCompare(b.lang + b.name));
     for (const v of voices) {
