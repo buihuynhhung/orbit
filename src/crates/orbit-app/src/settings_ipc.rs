@@ -117,10 +117,30 @@ fn select_model_settings(
 }
 
 fn preview_playback(current: &Settings, args: &Value) -> Result<crate::speech::Playback, String> {
-    let patch = json!({"voice": args[0], "rate": args[1]});
+    let mut patch = json!({"voice": args[0], "rate": args[1]});
+    if let Some(provider) = args.get(2).and_then(Value::as_str) {
+        if orbit_core::settings::TtsProvider::from_key_name(provider).is_none() {
+            return Err("Unknown playback engine.".into());
+        }
+        patch["ttsProvider"] = json!(provider);
+        patch["ttsVoices"] = json!({provider: args[0]});
+    } else {
+        let key = current.tts_provider.key_name();
+        patch["ttsVoices"] = json!({key: args[0]});
+    }
     let allowed = model_catalog::approved_ids(CATALOG);
     validate_settings_with_current_and_models(&patch, current, &allowed)
         .map(|v| crate::speech::Playback::from(&v))
+}
+
+fn secret_account_name(value: &Value) -> Option<String> {
+    if let Some(p) = provider_id(value) {
+        return Some(provider_name(p));
+    }
+    match value.as_str() {
+        Some(s @ ("elevenlabs" | "fishaudio" | "vieneu")) => Some(s.to_string()),
+        _ => None,
+    }
 }
 
 fn valid_authority(host: &str) -> bool {
@@ -487,10 +507,13 @@ impl App {
         let cfg = self.shared.store.load_settings();
         let secrets = self.shared.store.secrets();
         let providers: Vec<Value> = PROVIDERS.iter().map(|p| json!({"id": p.id, "label": p.label, "defaultModel": p.default_model, "keyless": p.keyless})).collect();
-        let has_key: serde_json::Map<String, Value> = PROVIDERS
+        let mut has_key: serde_json::Map<String, Value> = PROVIDERS
             .iter()
             .map(|p| (p.id.to_string(), json!(!p.keyless && secrets.has(p.id))))
             .collect();
+        for tts_acc in ["elevenlabs", "fishaudio", "vieneu"] {
+            has_key.insert(tts_acc.to_string(), json!(secrets.has(tts_acc)));
+        }
         let builtins: Vec<Value> = BUILTIN
             .iter()
             .map(|(id, label)| json!({"id": id, "label": label, "prompt": default_prompt(id)}))
@@ -632,23 +655,79 @@ impl App {
                     }
                 }
             }
-            "settings-key-set" => match provider_id(&a[0]) {
+            "settings-key-set" => match secret_account_name(&a[0]) {
                 None => json!({"ok": false, "error": "Unknown provider."}),
-                Some(p) => match validate_key(&a[1]) {
+                Some(acc) => match validate_key(&a[1]) {
                     Err(error) => json!({"ok": false, "error": error}),
-                    Ok(k) => match self.shared.store.secrets().set(&provider_name(p), &k) {
+                    Ok(k) => match self.shared.store.secrets().set(&acc, &k) {
                         Ok(()) => json!({"ok": true}),
                         Err(e) => json!({"ok": false, "error": e}),
                     },
                 },
             },
-            "settings-key-clear" => match provider_id(&a[0]) {
+            "settings-key-clear" => match secret_account_name(&a[0]) {
                 None => json!({"ok": false, "error": "Unknown provider."}),
-                Some(p) => {
-                    self.shared.store.secrets().clear(&provider_name(p));
+                Some(acc) => {
+                    self.shared.store.secrets().clear(&acc);
                     json!({"ok": true})
                 }
             },
+            "settings-tts-voices" => {
+                let Some(id) = id else { return };
+                let Some(provider) = a[0].as_str().map(str::to_string) else {
+                    return self.settings_resolve(
+                        Some(id),
+                        json!({"ok": false, "error": "Unknown playback engine."}),
+                    );
+                };
+                if provider == "vieneu" {
+                    let voices: Vec<Value> = orbit_providers::tts::VIENEU_VOICES
+                        .iter()
+                        .map(|(vid, label)| json!({"id": vid, "label": label}))
+                        .collect();
+                    return self.settings_resolve(
+                        Some(id),
+                        json!({"ok": true, "provider": "vieneu", "voices": voices}),
+                    );
+                }
+                if !matches!(provider.as_str(), "elevenlabs" | "fishaudio") {
+                    return self.settings_resolve(Some(id), json!({"ok": false, "error": "Voice refresh is not supported for this engine."}));
+                }
+                let key = self.shared.store.key(&provider);
+                let proxy = self.proxy.clone();
+                self.rt.spawn(async move {
+                    let cancel = orbit_providers::CancellationToken::new();
+                    let res = if provider == "elevenlabs" {
+                        orbit_providers::tts::list_elevenlabs_voices(
+                            orbit_providers::shared_client(),
+                            orbit_providers::tts::ELEVENLABS_BASE,
+                            key.as_deref(),
+                            &cancel,
+                        )
+                        .await
+                    } else {
+                        orbit_providers::tts::list_fish_audio_voices(
+                            orbit_providers::shared_client(),
+                            orbit_providers::tts::FISH_AUDIO_BASE,
+                            key.as_deref(),
+                            &cancel,
+                        )
+                        .await
+                    };
+                    let payload = match res {
+                        Ok(list) => {
+                            let voices: Vec<Value> = list
+                                .into_iter()
+                                .map(|(vid, label)| json!({"id": vid, "label": label}))
+                                .collect();
+                            json!({"ok": true, "provider": provider, "voices": voices})
+                        }
+                        Err(e) => json!({"ok": false, "provider": provider, "error": e.message}),
+                    };
+                    let _ = proxy.send_event(Ev::Resolve((generation, id), payload));
+                });
+                return;
+            }
             "settings-test" => {
                 let Some(p) = provider_id(&a[0]) else {
                     return self

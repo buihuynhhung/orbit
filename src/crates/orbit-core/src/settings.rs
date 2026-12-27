@@ -9,6 +9,7 @@ use crate::recognition::{is_allowed_model_id, RecognitionChoice, DEFAULT_MODEL_I
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
@@ -80,6 +81,66 @@ pub enum TtsProvider {
     Openai,
     Gemini,
     System,
+    Elevenlabs,
+    Fishaudio,
+    Vieneu,
+}
+
+impl TtsProvider {
+    pub fn key_name(self) -> &'static str {
+        match self {
+            Self::Openai => "openai",
+            Self::Gemini => "gemini",
+            Self::System => "system",
+            Self::Elevenlabs => "elevenlabs",
+            Self::Fishaudio => "fishaudio",
+            Self::Vieneu => "vieneu",
+        }
+    }
+
+    pub fn from_key_name(name: &str) -> Option<Self> {
+        match name {
+            "openai" => Some(Self::Openai),
+            "gemini" => Some(Self::Gemini),
+            "system" => Some(Self::System),
+            "elevenlabs" => Some(Self::Elevenlabs),
+            "fishaudio" => Some(Self::Fishaudio),
+            "vieneu" => Some(Self::Vieneu),
+            _ => None,
+        }
+    }
+
+    pub fn secret_account(self) -> Option<&'static str> {
+        match self {
+            Self::System => None,
+            other => Some(other.key_name()),
+        }
+    }
+}
+
+pub fn valid_tts_voice_id(provider: TtsProvider, voice: &str) -> bool {
+    if voice.is_empty() {
+        return true;
+    }
+    if len16(voice) > 120 || voice.chars().any(|c| c <= '\u{1f}') {
+        return false;
+    }
+    if matches!(
+        provider,
+        TtsProvider::Elevenlabs | TtsProvider::Fishaudio | TtsProvider::Vieneu
+    ) && (voice != voice.trim() || voice.contains(['/', '\\', '?', '#', '&', '%', '\r', '\n']))
+    {
+        return false;
+    }
+    true
+}
+
+pub fn effective_tts_voice(cfg: &Settings) -> String {
+    cfg.tts_voices
+        .get(cfg.tts_provider.key_name())
+        .filter(|v| !v.is_empty())
+        .cloned()
+        .unwrap_or_else(|| cfg.voice.clone())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +238,8 @@ pub struct Settings {
     pub stt_model_id: String,
     pub tts_provider: TtsProvider,
     pub voice: String,
+    #[serde(default)]
+    pub tts_voices: BTreeMap<String, String>,
     pub rate: f64,
     pub history: bool,
     /// Opt-in local conversation history (1.4.0, separate from action `history`). Off by default.
@@ -255,6 +318,7 @@ impl Default for Settings {
             stt_model_id: default_stt_model_id(),
             tts_provider: TtsProvider::Gemini,
             voice: String::new(),
+            tts_voices: BTreeMap::new(),
             rate: 1.0,
             history: false,
             chat_history: false,
@@ -997,6 +1061,30 @@ fn validate(
         .get("ttsProvider")
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or(d.tts_provider);
+    if !valid_tts_voice_id(tts_provider, &voice) {
+        return Err("Voice name is invalid.".into());
+    }
+    let mut tts_voices = BTreeMap::new();
+    if let Some(raw_voices) = o.get("ttsVoices") {
+        let Some(map) = raw_voices.as_object() else {
+            return Err("Voice name is invalid.".into());
+        };
+        for (k, v) in map {
+            let Some(provider) = TtsProvider::from_key_name(k) else {
+                return Err("Voice name is invalid.".into());
+            };
+            let Some(s) = v.as_str() else {
+                return Err("Voice name is invalid.".into());
+            };
+            let trimmed = s.trim();
+            if !valid_tts_voice_id(provider, trimmed) {
+                return Err("Voice name is invalid.".into());
+            }
+            if !trimmed.is_empty() {
+                tts_voices.insert(k.clone(), trimmed.to_string());
+            }
+        }
+    }
     let popup_font_size = match o.get("popupFontSize") {
         None => d.popup_font_size,
         Some(v) => match v
@@ -1111,6 +1199,7 @@ fn validate(
         stt_model_id,
         tts_provider,
         voice,
+        tts_voices,
         rate: (rate * 100.0).round() / 100.0,
         history: flag("history", false),
         chat_history: flag("chatHistory", false),
@@ -1213,7 +1302,7 @@ pub fn validate_settings_with_current_and_models(
         if pair.is_some_and(|(x, y)| !patch.contains_key(x) || !patch.contains_key(y)) {
             continue;
         }
-        if key == "contextProfiles" {
+        if key == "contextProfiles" || key == "ttsVoices" {
             if let Some(fields) = value.as_object() {
                 merged[key].as_object_mut().unwrap().extend(fields.clone());
                 continue;
@@ -1531,6 +1620,55 @@ mod tests {
                 migrate_settings_with_models(&patch, &allowed).stt_provider,
                 RecognitionChoice::Invalid
             );
+        }
+    }
+
+    #[test]
+    fn ov05_tts_providers_and_per_provider_voices_round_trip() {
+        let base = Settings::default();
+        let saved = validate_settings_with_current(
+            &json!({
+                "ttsProvider": "elevenlabs",
+                "voice": "21m00Tcm4TlvDq8ikWAM",
+                "ttsVoices": {
+                    "elevenlabs": "21m00Tcm4TlvDq8ikWAM",
+                    "fishaudio": "7f92f8afb8ec43bf81429cc1c9199cb1",
+                    "vieneu": "ngoc-huyen"
+                }
+            }),
+            &base,
+        )
+        .unwrap();
+        assert_eq!(saved.tts_provider, TtsProvider::Elevenlabs);
+        assert_eq!(effective_tts_voice(&saved), "21m00Tcm4TlvDq8ikWAM");
+
+        // Switching provider via partial save preserves every other provider's saved voice ID.
+        let switched = validate_settings_with_current(
+            &json!({"ttsProvider": "fishaudio", "voice": "7f92f8afb8ec43bf81429cc1c9199cb1"}),
+            &saved,
+        )
+        .unwrap();
+        assert_eq!(
+            switched.tts_voices.get("elevenlabs").map(String::as_str),
+            Some("21m00Tcm4TlvDq8ikWAM")
+        );
+        assert_eq!(
+            effective_tts_voice(&switched),
+            "7f92f8afb8ec43bf81429cc1c9199cb1"
+        );
+
+        let migrated = try_migrate_settings(&json!(switched)).unwrap();
+        assert_eq!(migrated, switched);
+
+        // Reject invalid voice IDs and unknown provider keys in ttsVoices.
+        for bad in [
+            json!({"ttsProvider": "elevenlabs", "voice": "../evil"}),
+            json!({"ttsProvider": "fishaudio", "voice": "id?query=1"}),
+            json!({"ttsVoices": {"unknown": "abc"}}),
+            json!({"ttsVoices": {"vieneu": "bad/path"}}),
+            json!({"ttsVoices": "not-an-object"}),
+        ] {
+            assert!(validate_settings_with_current(&bad, &base).is_err());
         }
     }
 

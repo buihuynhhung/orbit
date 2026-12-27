@@ -289,6 +289,335 @@ async fn one_model(
     }
 }
 
+pub const ELEVENLABS_BASE: &str = "https://api.elevenlabs.io/v1";
+pub const ELEVENLABS_MODEL: &str = "eleven_multilingual_v2";
+pub const ELEVENLABS_CHUNK_MAX: usize = 1000;
+
+pub const FISH_AUDIO_BASE: &str = "https://api.fish.audio";
+pub const FISH_AUDIO_CHUNK_MAX: usize = 1000;
+
+pub const VIENEU_BASE: &str = "https://api.vieneu.io/v1";
+pub const VIENEU_CHUNK_MAX: usize = 800;
+pub const VIENEU_VOICES: [(&str, &str); 6] = [
+    ("binh", "Binh (Northern male)"),
+    ("tuyen", "Tuyen (Northern male)"),
+    ("vinh", "Vinh (Southern male)"),
+    ("doan", "Doan (Southern female)"),
+    ("ly", "Ly (Northern female)"),
+    ("ngoc", "Ngoc (Northern female)"),
+];
+
+const CLOUD_TTS_TIMEOUT: Duration = Duration::from_secs(30);
+const VOICE_LIST_TIMEOUT: Duration = Duration::from_secs(15);
+
+fn safe_voice_segment(voice: &str) -> Option<&str> {
+    let v = voice.trim();
+    if v.is_empty()
+        || v.len() > 120
+        || v.chars().any(|c| c <= '\u{1f}')
+        || v.contains(['/', '\\', '?', '#', '&', '%', '\r', '\n'])
+    {
+        return None;
+    }
+    Some(v)
+}
+
+/// Audio bytes (mp3) from ElevenLabs for one chunk of text.
+pub async fn synthesize_elevenlabs(
+    client: &reqwest::Client,
+    base: &str,
+    text: &str,
+    api_key: Option<&str>,
+    voice_id: &str,
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>, ProviderError> {
+    let Some(key) = api_key.filter(|k| !k.is_empty()) else {
+        return Err(err(
+            ErrorKind::NoKey,
+            "No ElevenLabs key. Add one in Settings.",
+        ));
+    };
+    let Some(voice) = safe_voice_segment(voice_id) else {
+        return Err(err(
+            ErrorKind::Provider,
+            "Select or enter an ElevenLabs voice ID in Settings.",
+        ));
+    };
+    let url = format!(
+        "{}/text-to-speech/{voice}?output_format=mp3_44100_128",
+        base.trim_end_matches('/')
+    );
+    let work = async {
+        let res = client
+            .post(&url)
+            .header("xi-api-key", key)
+            .header("Accept", "audio/mpeg")
+            .json(&json!({"text": text, "model_id": ELEVENLABS_MODEL}))
+            .send()
+            .await
+            .map_err(|_| net())?;
+        match res.status().as_u16() {
+            200..=299 => {}
+            401 | 403 => return Err(err(ErrorKind::Auth, "ElevenLabs key rejected.")),
+            400 | 404 | 422 => {
+                return Err(err(
+                    ErrorKind::Provider,
+                    "ElevenLabs voice not found or invalid.",
+                ))
+            }
+            429 => {
+                return Err(err(
+                    ErrorKind::RateLimit,
+                    "ElevenLabs quota or rate limit reached.",
+                ))
+            }
+            s => return Err(err(ErrorKind::Provider, &format!("Voice error ({s})."))),
+        }
+        let bytes = res
+            .bytes()
+            .await
+            .map_err(|_| err(ErrorKind::Provider, "Empty audio from ElevenLabs."))?;
+        if bytes.is_empty() {
+            return Err(err(ErrorKind::Provider, "Empty audio from ElevenLabs."));
+        }
+        Ok(bytes.to_vec())
+    };
+    guarded_bytes(cancel, CLOUD_TTS_TIMEOUT, "Voice request timed out.", work).await
+}
+
+/// Explicit refresh of available ElevenLabs voices: returns sorted `(voice_id, name)` pairs.
+pub async fn list_elevenlabs_voices(
+    client: &reqwest::Client,
+    base: &str,
+    api_key: Option<&str>,
+    cancel: &CancellationToken,
+) -> Result<Vec<(String, String)>, ProviderError> {
+    let Some(key) = api_key.filter(|k| !k.is_empty()) else {
+        return Err(err(
+            ErrorKind::NoKey,
+            "No ElevenLabs key. Add one in Settings.",
+        ));
+    };
+    let url = format!("{}/voices", base.trim_end_matches('/'));
+    let work = async {
+        let res = client
+            .get(&url)
+            .header("xi-api-key", key)
+            .send()
+            .await
+            .map_err(|_| net())?;
+        match res.status().as_u16() {
+            200..=299 => {}
+            401 | 403 => return Err(err(ErrorKind::Auth, "ElevenLabs key rejected.")),
+            429 => return Err(err(ErrorKind::RateLimit, "ElevenLabs rate limit reached.")),
+            s => {
+                return Err(err(
+                    ErrorKind::Provider,
+                    &format!("Could not load voices ({s})."),
+                ))
+            }
+        }
+        let body: Value = res
+            .json()
+            .await
+            .map_err(|_| err(ErrorKind::Provider, "Invalid voice list from ElevenLabs."))?;
+        let mut out: Vec<(String, String)> = body["voices"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| {
+                let id = safe_voice_segment(v["voice_id"].as_str()?)?;
+                let name = v["name"].as_str().unwrap_or(id).trim();
+                Some((id.to_string(), name.to_string()))
+            })
+            .collect();
+        out.sort_by_key(|a| a.1.to_lowercase());
+        out.dedup_by(|a, b| a.0 == b.0);
+        Ok(out)
+    };
+    tokio::select! {
+        _ = cancel.cancelled() => Err(err(ErrorKind::Cancelled, "Cancelled.")),
+        _ = tokio::time::sleep(VOICE_LIST_TIMEOUT) => Err(err(ErrorKind::Timeout, "Voice list request timed out.")),
+        r = work => r,
+    }
+}
+
+/// Audio bytes (mp3) from Fish Audio for one chunk of text.
+pub async fn synthesize_fish_audio(
+    client: &reqwest::Client,
+    base: &str,
+    text: &str,
+    api_key: Option<&str>,
+    reference_id: &str,
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>, ProviderError> {
+    let Some(key) = api_key.filter(|k| !k.is_empty()) else {
+        return Err(err(
+            ErrorKind::NoKey,
+            "No Fish Audio key. Add one in Settings.",
+        ));
+    };
+    let Some(voice) = safe_voice_segment(reference_id) else {
+        return Err(err(
+            ErrorKind::Provider,
+            "Select or enter a Fish Audio voice ID in Settings.",
+        ));
+    };
+    let url = format!("{}/v1/tts", base.trim_end_matches('/'));
+    let work = async {
+        let res = client
+            .post(&url)
+            .bearer_auth(key)
+            .header("model", "s1")
+            .json(&json!({"text": text, "reference_id": voice, "format": "mp3"}))
+            .send()
+            .await
+            .map_err(|_| net())?;
+        match res.status().as_u16() {
+            200..=299 => {}
+            401 | 403 => return Err(err(ErrorKind::Auth, "Fish Audio key rejected.")),
+            400 | 404 | 422 => {
+                return Err(err(
+                    ErrorKind::Provider,
+                    "Fish Audio voice not found or invalid.",
+                ))
+            }
+            402 | 429 => {
+                return Err(err(
+                    ErrorKind::RateLimit,
+                    "Fish Audio quota or rate limit reached.",
+                ))
+            }
+            s => return Err(err(ErrorKind::Provider, &format!("Voice error ({s})."))),
+        }
+        let bytes = res
+            .bytes()
+            .await
+            .map_err(|_| err(ErrorKind::Provider, "Empty audio from Fish Audio."))?;
+        if bytes.is_empty() {
+            return Err(err(ErrorKind::Provider, "Empty audio from Fish Audio."));
+        }
+        Ok(bytes.to_vec())
+    };
+    guarded_bytes(cancel, CLOUD_TTS_TIMEOUT, "Voice request timed out.", work).await
+}
+
+/// Explicit refresh of saved Fish Audio voices: returns sorted `(reference_id, title)` pairs.
+pub async fn list_fish_audio_voices(
+    client: &reqwest::Client,
+    base: &str,
+    api_key: Option<&str>,
+    cancel: &CancellationToken,
+) -> Result<Vec<(String, String)>, ProviderError> {
+    let Some(key) = api_key.filter(|k| !k.is_empty()) else {
+        return Err(err(
+            ErrorKind::NoKey,
+            "No Fish Audio key. Add one in Settings.",
+        ));
+    };
+    let url = format!(
+        "{}/model?self=true&page_size=50",
+        base.trim_end_matches('/')
+    );
+    let work = async {
+        let res = client
+            .get(&url)
+            .bearer_auth(key)
+            .send()
+            .await
+            .map_err(|_| net())?;
+        match res.status().as_u16() {
+            200..=299 => {}
+            401 | 403 => return Err(err(ErrorKind::Auth, "Fish Audio key rejected.")),
+            402 | 429 => return Err(err(ErrorKind::RateLimit, "Fish Audio rate limit reached.")),
+            s => {
+                return Err(err(
+                    ErrorKind::Provider,
+                    &format!("Could not load voices ({s})."),
+                ))
+            }
+        }
+        let body: Value = res
+            .json()
+            .await
+            .map_err(|_| err(ErrorKind::Provider, "Invalid voice list from Fish Audio."))?;
+        let mut out: Vec<(String, String)> = body["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| {
+                let id = safe_voice_segment(v["_id"].as_str()?)?;
+                let title = v["title"].as_str().unwrap_or(id).trim();
+                Some((id.to_string(), title.to_string()))
+            })
+            .collect();
+        out.sort_by_key(|a| a.1.to_lowercase());
+        out.dedup_by(|a, b| a.0 == b.0);
+        Ok(out)
+    };
+    tokio::select! {
+        _ = cancel.cancelled() => Err(err(ErrorKind::Cancelled, "Cancelled.")),
+        _ = tokio::time::sleep(VOICE_LIST_TIMEOUT) => Err(err(ErrorKind::Timeout, "Voice list request timed out.")),
+        r = work => r,
+    }
+}
+
+/// Audio bytes (mp3/wav) from VieNeu for one chunk of text.
+pub async fn synthesize_vieneu(
+    client: &reqwest::Client,
+    base: &str,
+    text: &str,
+    api_key: Option<&str>,
+    voice: &str,
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>, ProviderError> {
+    let Some(key) = api_key.filter(|k| !k.is_empty()) else {
+        return Err(err(ErrorKind::NoKey, "No VieNeu key. Add one in Settings."));
+    };
+    let Some(voice) = safe_voice_segment(voice) else {
+        return Err(err(
+            ErrorKind::Provider,
+            "Select or enter a VieNeu voice in Settings.",
+        ));
+    };
+    let url = format!("{}/audio/speech", base.trim_end_matches('/'));
+    let work = async {
+        let res = client
+            .post(&url)
+            .bearer_auth(key)
+            .json(&json!({"text": text, "voice": voice, "format": "mp3"}))
+            .send()
+            .await
+            .map_err(|_| net())?;
+        match res.status().as_u16() {
+            200..=299 => {}
+            401 | 403 => return Err(err(ErrorKind::Auth, "VieNeu key rejected.")),
+            400 | 404 | 422 => {
+                return Err(err(
+                    ErrorKind::Provider,
+                    "VieNeu voice not found or invalid.",
+                ))
+            }
+            402 | 429 => {
+                return Err(err(
+                    ErrorKind::RateLimit,
+                    "VieNeu quota or rate limit reached.",
+                ))
+            }
+            s => return Err(err(ErrorKind::Provider, &format!("Voice error ({s})."))),
+        }
+        let bytes = res
+            .bytes()
+            .await
+            .map_err(|_| err(ErrorKind::Provider, "Empty audio from VieNeu."))?;
+        if bytes.is_empty() {
+            return Err(err(ErrorKind::Provider, "Empty audio from VieNeu."));
+        }
+        Ok(bytes.to_vec())
+    };
+    guarded_bytes(cancel, CLOUD_TTS_TIMEOUT, "Voice request timed out.", work).await
+}
+
 #[cfg(test)]
 pub fn reset_working_model() {
     WORKING_MODEL.store(0, Ordering::Relaxed);
@@ -465,5 +794,134 @@ mod tests {
                 .kind,
             ErrorKind::Cancelled
         );
+    }
+
+    #[tokio::test]
+    async fn ov05_elevenlabs_fish_and_vieneu_verify_auth_voice_and_errors() {
+        use crate::testutil::serve_capture;
+        let client = crate::shared_client();
+        let c = CancellationToken::new();
+
+        // Missing keys and invalid voices fail without network.
+        assert_eq!(
+            synthesize_elevenlabs(client, "http://127.0.0.1:1", "hi", None, "v1", &c)
+                .await
+                .unwrap_err()
+                .kind,
+            ErrorKind::NoKey
+        );
+        assert_eq!(
+            synthesize_elevenlabs(client, "http://127.0.0.1:1", "hi", Some("k"), "../bad", &c)
+                .await
+                .unwrap_err()
+                .kind,
+            ErrorKind::Provider
+        );
+        assert_eq!(
+            synthesize_fish_audio(client, "http://127.0.0.1:1", "hi", None, "ref1", &c)
+                .await
+                .unwrap_err()
+                .kind,
+            ErrorKind::NoKey
+        );
+        assert_eq!(
+            synthesize_vieneu(client, "http://127.0.0.1:1", "hi", None, "binh", &c)
+                .await
+                .unwrap_err()
+                .kind,
+            ErrorKind::NoKey
+        );
+
+        // ElevenLabs loopback: xi-api-key header, voice path, mp3 bytes, and voice list.
+        let (base, seen) = serve_capture("200 OK", b"ID3mp3".to_vec()).await;
+        let bytes = synthesize_elevenlabs(client, &base, "Hello", Some("el-key"), "v123", &c)
+            .await
+            .unwrap();
+        assert_eq!(bytes, b"ID3mp3");
+        let captured = seen.lock().unwrap()[0].clone();
+        assert!(captured.contains("POST /text-to-speech/v123?output_format=mp3_44100_128"));
+        assert!(captured.to_ascii_lowercase().contains("xi-api-key: el-key"));
+        assert!(captured.contains("\"text\":\"Hello\""));
+
+        let list_body =
+            br#"{"voices":[{"voice_id":"b2","name":"Beta"},{"voice_id":"a1","name":"Alpha"}]}"#
+                .to_vec();
+        let (base, _) = serve_capture("200 OK", list_body).await;
+        let voices = list_elevenlabs_voices(client, &base, Some("el-key"), &c)
+            .await
+            .unwrap();
+        assert_eq!(
+            voices,
+            vec![("a1".into(), "Alpha".into()), ("b2".into(), "Beta".into())]
+        );
+
+        // Fish Audio loopback: Bearer auth, model s1 header, reference_id in JSON, and voice list.
+        let (base, seen) = serve_capture("200 OK", b"ID3fish".to_vec()).await;
+        let bytes = synthesize_fish_audio(client, &base, "Xin chào", Some("fa-key"), "ref9", &c)
+            .await
+            .unwrap();
+        assert_eq!(bytes, b"ID3fish");
+        let captured = seen.lock().unwrap()[0].clone();
+        assert!(captured.contains("POST /v1/tts"));
+        assert!(captured
+            .to_ascii_lowercase()
+            .contains("authorization: bearer fa-key"));
+        assert!(captured.contains("\"reference_id\":\"ref9\""));
+
+        let list_body =
+            br#"{"items":[{"_id":"f2","title":"Zeta"},{"_id":"f1","title":"Ada"}]}"#.to_vec();
+        let (base, _) = serve_capture("200 OK", list_body).await;
+        let voices = list_fish_audio_voices(client, &base, Some("fa-key"), &c)
+            .await
+            .unwrap();
+        assert_eq!(
+            voices,
+            vec![("f1".into(), "Ada".into()), ("f2".into(), "Zeta".into())]
+        );
+
+        // VieNeu loopback: Bearer auth, voice in JSON, and error mapping (401/404/429/empty).
+        let (base, seen) = serve_capture("200 OK", b"RIFFwav".to_vec()).await;
+        let bytes = synthesize_vieneu(client, &base, "Chào buổi sáng", Some("vn-key"), "binh", &c)
+            .await
+            .unwrap();
+        assert_eq!(bytes, b"RIFFwav");
+        let captured = seen.lock().unwrap()[0].clone();
+        assert!(captured.contains("POST /audio/speech"));
+        assert!(captured
+            .to_ascii_lowercase()
+            .contains("authorization: bearer vn-key"));
+        assert!(captured.contains("\"voice\":\"binh\""));
+
+        for (status, want) in [
+            ("401 Unauthorized", ErrorKind::Auth),
+            ("404 Not Found", ErrorKind::Provider),
+            ("429 Too Many Requests", ErrorKind::RateLimit),
+            ("200 OK", ErrorKind::Provider),
+        ] {
+            let base = serve(status, vec![], 0).await;
+            assert_eq!(
+                synthesize_elevenlabs(client, &base, "x", Some("k"), "v1", &c)
+                    .await
+                    .unwrap_err()
+                    .kind,
+                want
+            );
+            let base = serve(status, vec![], 0).await;
+            assert_eq!(
+                synthesize_fish_audio(client, &base, "x", Some("k"), "r1", &c)
+                    .await
+                    .unwrap_err()
+                    .kind,
+                want
+            );
+            let base = serve(status, vec![], 0).await;
+            assert_eq!(
+                synthesize_vieneu(client, &base, "x", Some("k"), "binh", &c)
+                    .await
+                    .unwrap_err()
+                    .kind,
+                want
+            );
+        }
     }
 }
