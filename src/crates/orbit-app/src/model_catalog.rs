@@ -21,8 +21,21 @@ pub(crate) struct Model {
     pub license: &'static str,
 }
 
-// Pending engine, licensing and distribution approval.
-pub(crate) const CATALOG: &[Model] = &[];
+const WHISPER_SMALL_Q5_1_FILES: &[Asset] = &[Asset {
+    name: "ggml-small-q5_1.bin",
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+    bytes: 190_085_487,
+    sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+}];
+
+// OV-01 approved production catalog.
+pub(crate) const CATALOG: &[Model] = &[Model {
+    id: orbit_core::recognition::DEFAULT_MODEL_ID,
+    version: 1,
+    files: WHISPER_SMALL_Q5_1_FILES,
+    languages: "vi, en, multilingual",
+    license: "MIT",
+}];
 
 fn safe_name(name: &str) -> bool {
     let base = name
@@ -89,6 +102,9 @@ fn approved(catalog: &[Model]) -> impl Iterator<Item = &Model> {
 }
 pub(crate) fn approved_ids(catalog: &[Model]) -> Vec<&'static str> {
     approved(catalog).map(|m| m.id).collect()
+}
+pub(crate) fn find(catalog: &[Model], id: &str) -> Option<Model> {
+    approved(catalog).find(|m| m.id == id).copied()
 }
 pub(crate) fn request<'a>(catalog: &[Model], args: &'a Value) -> Option<(&'a str, Model)> {
     let [cmd, id, version] = args.as_array()?.as_slice() else {
@@ -318,7 +334,9 @@ mod tests {
         ] {
             assert!(request(&[M], &a).is_none());
         }
-        assert!(CATALOG.is_empty());
+        assert!(!CATALOG.is_empty());
+        assert_eq!(approved_ids(CATALOG).len(), CATALOG.len());
+        assert!(find(CATALOG, orbit_core::recognition::DEFAULT_MODEL_ID).is_some());
     }
     #[test]
     fn reject_ambiguous_or_unsafe_files() {

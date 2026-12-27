@@ -520,6 +520,8 @@ Use the dependencies below. The owner authorized OV-02 and OV-03 management whil
 
 **Scope.** Inject a local recognizer alongside [Gemini STT](../src/crates/orbit-providers/src/stt.rs). Run blocking work on a bounded worker outside the Tao event loop. Return results through `Ev::Transcript` with the original attempt ID. Keep native bindings behind the platform boundary and [audio validation](../src/crates/orbit-core/src/voice.rs) in core.
 
+**Development evidence.** [orbit-core::voice](../src/crates/orbit-core/src/voice.rs) decodes/resamples PCM16 WAV and gates silence. [model_catalog.rs](../src/crates/orbit-app/src/model_catalog.rs) publishes the OV-01 approved `whisper-small-q5-1` (`ggml-small-q5_1.bin`). [model_store.rs](../src/crates/orbit-app/src/model_store.rs) enforces SHA-256 verification and a shared `ModelLease` usage lock during inference. [recognizer.rs](../src/crates/orbit-app/src/recognizer.rs) runs `whisper.cpp` (`whisper-rs`) on a serialized blocking worker with cancellation abort callbacks and no Gemini fallback. [chat-dictation.cjs](../tests/chat-dictation.cjs) covers delayed audio, duplicate completion and rapid restart. Interactive Windows/Linux desktop microphone checks remain open.
+
 **Acceptance**
 
 - [ ] With no Gemini key and external traffic blocked, dictate Vietnamese and English into [Chat](../src/ui/chat/chat.html) and exercise held voice commands against a loopback mock. Verify no automatic Chat send. Preserve the 400 ms hold threshold, 250 ms minimum audio and 30 s recording limit. Reject malformed, oversized or silent input without dispatch.

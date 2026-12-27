@@ -158,7 +158,7 @@ test("OV-03 select only verified replacements before removing the current model"
   assert.deepEqual(f.sent[1].a, ["remove", model, 1]);
   f.window.__resolve(f.sent[1].id, {ok:true, speechModels:[speechModels[1]]});
   await remove;
-  assert.match(f.$("sttnote").textContent, /unavailable/i);
+  assert.match(f.$("sttnote").textContent, /on this device/i);
 });
 
 test("OV-03 a partial removal can be retried without a download", async () => {
@@ -238,28 +238,30 @@ test("OV-02 invalid preferences require an explicit choice, without a startup sa
   assert.equal(f.$("voicenote").hidden, false);
 });
 
-test("OV-02 model states are distinct and never promise a working local engine", () => {
+test("OV-02 model states are distinct and reflect on-device readiness", () => {
   const statuses = ["missing", "installing", "ready", "damaged", "incompatible"].map(state => {
     const f = page({sttProvider: "local", sttModelId: model}, state);
-    assert.match(f.$("sttnote").textContent, /unavailable/i);
+    if (state === "ready") assert.match(f.$("sttnote").textContent, /on this device/i);
+    else assert.match(f.$("sttnote").textContent, /unavailable/i);
     assert.equal(f.sent.length, 0);
     return f.$("sttstatus").textContent;
   });
   assert.equal(new Set(statuses).size, 5);
   assert.ok(html.includes('for="stt">Speech recognition'));
-  assert.ok(html.includes('value="local">Local (unavailable)'));
+  assert.ok(html.includes('value="local">Local (on-device)'));
   assert.ok(html.includes("recognitionEditor(d);"));
 });
 
-test("OV-02 and OV-03 recognition strings exist in every translated interface", () => {
-  const keys = ["Speech recognition", "Playback engine", "Local (unavailable)",
+test("OV-02, OV-03 and OV-04 recognition strings exist in every translated interface", () => {
+  const keys = ["Speech recognition", "Playback engine", "Local (on-device)",
     "Source", "Download size", "Disk space required", "Languages", "License", "Selected",
     "Retry", "Select", "No speech models have been approved yet.",
     "Select another model before removing this one.", "Could not update the speech model. Try again.",
     "Remove the selected model? Local speech recognition will remain unavailable until you select a replacement.",
     "Installing model", "Damaged model", "Incompatible model",
     "Choose a valid speech recognition provider and model.",
-    "Local speech recognition is unavailable. Select Gemini in Settings to use the microphone.",
+    "Local speech recognition is unavailable. Download a speech model or select Gemini in Settings to use the microphone.",
+    "Audio is transcribed on this device with the selected model. Your chosen AI provider still handles text requests.",
     "Google Gemini receives audio for dictation and voice commands. Orbit does not save the audio. Your chosen AI provider handles requests separately."];
   for (const language of ["ar", "de", "es", "fa", "fr", "tr", "zh"]) {
     const table = new Map(require("../data/i18n/" + language + ".json").exact);

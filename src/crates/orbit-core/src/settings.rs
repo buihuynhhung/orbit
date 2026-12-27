@@ -1450,7 +1450,7 @@ mod tests {
         }
         assert_eq!(migrated["sttProvider"], "gemini");
         let local = validate_settings_with_current(
-            &json!({"sttProvider":"local","sttModelId":"whisper-small-int8"}),
+            &json!({"sttProvider":"local","sttModelId":DEFAULT_MODEL_ID}),
             &cfg,
         )
         .unwrap();
@@ -1458,7 +1458,7 @@ mod tests {
         let mut expected = migrated;
         expected["theme"] = json!("dark");
         expected["sttProvider"] = json!("local");
-        expected["sttModelId"] = json!("whisper-small-int8");
+        expected["sttModelId"] = json!(DEFAULT_MODEL_ID);
         assert_eq!(json!(saved), expected);
     }
 
@@ -1487,7 +1487,7 @@ mod tests {
 
     #[test]
     fn ov03_multiple_approved_model_ids_round_trip_and_reject_unknown() {
-        let allowed = ["whisper-small-int8", "whisper-base-int8"];
+        let allowed = [DEFAULT_MODEL_ID, "whisper-base-int8"];
         let selected = validate_settings_with_current_and_models(
             &json!({"sttProvider":"local","sttModelId":"whisper-base-int8"}),
             &Settings::default(),

@@ -510,7 +510,7 @@ impl App {
             "actionIcons": icons,
             "typeIcons": type_icons,
             "settings": cfg,
-            "sttReadiness": crate::recognizer::readiness(&cfg),
+            "sttReadiness": crate::recognizer::readiness_from_states(&cfg, states),
             "speechModels": self.model_entries(states,&cfg),
             "providers": providers,
             "defaults": Settings::default(),
@@ -1033,11 +1033,13 @@ mod recoverable {
 
     #[test]
     fn ov03_selecting_non_default_catalog_model_updates_stt_model_id() {
-        assert!(CATALOG.is_empty());
+        use orbit_core::recognition::DEFAULT_MODEL_ID;
+        assert!(!CATALOG.is_empty());
+        assert_eq!(CATALOG[0].id, DEFAULT_MODEL_ID);
         let current =
             validate_settings_with_current(&json!({"sttProvider":"local"}), &Settings::default())
                 .unwrap();
-        // Production catalog is empty, so unapproved IDs are still rejected.
+        // Unapproved IDs outside the compiled catalog are still rejected.
         assert!(settings_patch(
             &json!([{"sttProvider":"local","sttModelId":"whisper-base-int8"}]),
             &current,
@@ -1052,7 +1054,7 @@ mod recoverable {
         };
         const CATALOG_MULTI: [model_catalog::Model; 2] = [
             model_catalog::Model {
-                id: "whisper-small-int8",
+                id: DEFAULT_MODEL_ID,
                 version: 1,
                 files: &[ASSET],
                 languages: "vi,en",
@@ -1067,7 +1069,7 @@ mod recoverable {
             },
         ];
         let ready = vec![
-            ("whisper-small-int8", ModelReadiness::Ready),
+            (DEFAULT_MODEL_ID, ModelReadiness::Ready),
             ("whisper-base-int8", ModelReadiness::Ready),
         ];
         let next = select_model_settings(
@@ -1088,7 +1090,7 @@ mod recoverable {
 
         // Non-ready or unapproved models cannot be selected.
         let missing = vec![
-            ("whisper-small-int8", ModelReadiness::Ready),
+            (DEFAULT_MODEL_ID, ModelReadiness::Ready),
             ("whisper-base-int8", ModelReadiness::Missing),
         ];
         assert!(select_model_settings(

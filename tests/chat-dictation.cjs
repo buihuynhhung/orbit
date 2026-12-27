@@ -148,3 +148,43 @@ test("a cancelled audio context finishing startup cannot stop the next recording
   f.get("mic").onclick();
   assert.deepEqual(f.transcripts, [{ id: 2, bytes: 32044 }]);
 });
+
+test("OV-04 delayed audio and duplicate completion cannot corrupt or auto-send a draft", async () => {
+  const f = fixture();
+  f.get("mic").onclick();
+  await f.openMic();
+  f.get("mic").onclick();
+  assert.deepEqual(f.transcripts, [{ id: 1, bytes: 32044 }]);
+  f.emit({ id: 1, kind: "text", text: "first transcript" });
+  assert.equal(f.get("input").value, "first transcript");
+  // Duplicate completion for the same finished attempt must not duplicate or overwrite text.
+  f.emit({ id: 1, kind: "text", text: "duplicate transcript" });
+  assert.equal(f.get("input").value, "first transcript");
+  assert.ok(!f.messages.includes("chat-send"), "dictation must never auto-send");
+
+  // Delayed transcript from attempt 1 arriving after attempt 2 starts is ignored.
+  f.get("mic").onclick();
+  await f.openMic();
+  f.emit({ id: 1, kind: "text", text: "delayed from 1" });
+  assert.equal(f.get("input").value, "first transcript");
+  assert.equal(f.get("mic").title, "Stop recording");
+  f.escape();
+  assert.equal(f.tracks(), 0);
+});
+
+test("OV-04 rapid restart releases tracks and delivers only the active recording", async () => {
+  const f = fixture();
+  for (let i = 0; i < 3; i++) {
+    f.get("mic").onclick();
+    await f.openMic();
+    f.escape();
+    assert.equal(f.tracks(), 0);
+  }
+  f.get("mic").onclick();
+  await f.openMic();
+  f.get("mic").onclick();
+  assert.equal(f.tracks(), 0);
+  assert.deepEqual(f.transcripts, [{ id: 4, bytes: 32044 }]);
+  f.emit({ id: 4, kind: "text", text: "final attempt" });
+  assert.equal(f.get("input").value, "final attempt");
+});
