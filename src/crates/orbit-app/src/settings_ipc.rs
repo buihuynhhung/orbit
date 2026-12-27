@@ -72,8 +72,30 @@ fn schedule_removal(
     rt.spawn_blocking(move || finish(remove()));
 }
 
+#[cfg(test)]
 fn settings_patch(args: &Value, current: &Settings) -> Result<Settings, String> {
-    settings_patch_for_catalog(args, current, CATALOG)
+    settings_patch_with_keys(args, current, |_| false)
+}
+
+fn settings_patch_with_keys(
+    args: &Value,
+    current: &Settings,
+    has_key: impl Fn(&str) -> bool,
+) -> Result<Settings, String> {
+    let mut next = settings_patch_for_catalog(args, current, CATALOG)?;
+    for server in &mut next.mcp.servers {
+        let old = current.mcp.server(&server.id);
+        if old.is_some_and(|s| s.url == server.url) {
+            continue;
+        }
+        if has_key(&server.id) {
+            return Err("Clear the saved MCP token before changing the server URL.".into());
+        }
+        if old.is_some() {
+            server.tool_permissions.clear();
+        }
+    }
+    Ok(next)
 }
 
 fn settings_patch_for_catalog(
@@ -559,6 +581,7 @@ impl App {
                 .map(|_| "Saved conversations could not be read."),
             "hasKey": has_key,
             "hasCompanionImage": self.companion_has_image(),
+            "mcpStatus": self.mcp_status_payload(&cfg),
         })
     }
 
@@ -639,16 +662,26 @@ impl App {
             "companion-image" => self.companion_set_image(&a[0]),
             "settings-save" => {
                 let current = self.shared.store.load_settings();
-                match settings_patch(a, &current) {
+                match settings_patch_with_keys(a, &current, |id| self.mcp_has_key(id)) {
                     Err(error) => json!({"ok": false, "error": error}),
                     Ok(next) => {
                         let shared = self.shared.clone();
                         match self.save(&next, || shared.store.save_settings(&next)) {
                             Ok(()) => {
+                                // Clear secrets for removed MCP servers so a future server reusing the same ID cannot inherit them.
+                                for old_srv in &current.mcp.servers {
+                                    if next.mcp.server(&old_srv.id).is_none() {
+                                        if let Some(acc) =
+                                            orbit_core::mcp::secret_account(&old_srv.id)
+                                        {
+                                            self.shared.store.secrets().clear(&acc);
+                                        }
+                                    }
+                                }
                                 let _ = self.proxy.send_event(Ev::UpdateCheck(None));
                                 let _ = self.proxy.send_event(Ev::RefreshUi);
                                 let _ = self.proxy.send_event(Ev::CompanionSync);
-                                json!({"ok": true, "contextProfiles": next.context_profiles})
+                                json!({"ok": true, "contextProfiles": next.context_profiles, "mcp": next.mcp, "mcpStatus": self.mcp_status_payload(&next)})
                             }
                             Err(error) => json!({"ok": false, "error": error}),
                         }
@@ -838,6 +871,108 @@ impl App {
                 let _ = self.proxy.send_event(Ev::UpdateOpen);
                 return;
             }
+            "mcp-status" => {
+                let cfg = self.shared.store.load_settings();
+                self.mcp_status_payload(&cfg)
+            }
+            "mcp-connect" => {
+                let Some(id) = id else { return };
+                let Some(server_id) = a[0].as_str() else {
+                    return self.settings_resolve(
+                        Some(id),
+                        json!({"ok": false, "error": "Invalid MCP server ID."}),
+                    );
+                };
+                if let Err(error) = self.mcp_connect_server(Some((generation, id)), server_id) {
+                    let cfg = self.shared.store.load_settings();
+                    return self.settings_resolve(
+                        Some(id),
+                        json!({"ok": false, "error": error, "mcpStatus": self.mcp_status_payload(&cfg)}),
+                    );
+                }
+                return;
+            }
+            "mcp-disconnect" => {
+                let server_id = a[0].as_str().unwrap_or("");
+                self.mcp_disconnect_server(server_id);
+                let cfg = self.shared.store.load_settings();
+                json!({"ok": true, "mcpStatus": self.mcp_status_payload(&cfg)})
+            }
+            "mcp-revoke" => {
+                let server_id = a[0].as_str().unwrap_or("");
+                let tool_opt = a.get(1).and_then(Value::as_str);
+                let mut next = self.shared.store.load_settings();
+                let Some(srv) = next.mcp.servers.iter_mut().find(|s| s.id == server_id) else {
+                    return self.settings_resolve(
+                        id,
+                        json!({"ok": false, "error": "MCP server not found."}),
+                    );
+                };
+                match tool_opt {
+                    Some(tool) => {
+                        srv.tool_permissions.remove(tool);
+                    }
+                    None => {
+                        srv.tool_permissions.clear();
+                    }
+                }
+                let shared = self.shared.clone();
+                match self.save(&next, || shared.store.save_settings(&next)) {
+                    Ok(()) => {
+                        json!({"ok": true, "mcp": next.mcp, "mcpStatus": self.mcp_status_payload(&next)})
+                    }
+                    Err(error) => json!({"ok": false, "error": error}),
+                }
+            }
+            "mcp-key-set" => {
+                let server_id = a[0].as_str().unwrap_or("");
+                let cfg = self.shared.store.load_settings();
+                if cfg.mcp.server(server_id).is_none() {
+                    json!({"ok": false, "error": "MCP server not found."})
+                } else if let Some(acc) = orbit_core::mcp::secret_account(server_id) {
+                    let old_token = self.mcp_token(server_id);
+                    match validate_key(&a[1]) {
+                        Err(error) => json!({"ok": false, "error": error}),
+                        Ok(k) => match self.shared.store.secrets().set(&acc, &k) {
+                            Ok(()) => {
+                                if let Some(sess) = self.mcp.on_key_changed(server_id) {
+                                    let tok = old_token;
+                                    self.rt.spawn(async move {
+                                        orbit_providers::mcp::McpHttpClient::new()
+                                            .disconnect(&sess, tok.as_deref())
+                                            .await;
+                                    });
+                                }
+                                let cfg = self.shared.store.load_settings();
+                                self.mcp_emit_state(&cfg);
+                                json!({"ok": true, "mcpStatus": self.mcp_status_payload(&cfg)})
+                            }
+                            Err(e) => json!({"ok": false, "error": e}),
+                        },
+                    }
+                } else {
+                    json!({"ok": false, "error": "Invalid MCP server ID."})
+                }
+            }
+            "mcp-key-clear" => {
+                let server_id = a[0].as_str().unwrap_or("");
+                if let Some(acc) = orbit_core::mcp::secret_account(server_id) {
+                    let old_tok = self.mcp_token(server_id);
+                    self.shared.store.secrets().clear(&acc);
+                    if let Some(sess) = self.mcp.on_key_changed(server_id) {
+                        self.rt.spawn(async move {
+                            orbit_providers::mcp::McpHttpClient::new()
+                                .disconnect(&sess, old_tok.as_deref())
+                                .await;
+                        });
+                    }
+                    let cfg = self.shared.store.load_settings();
+                    self.mcp_emit_state(&cfg);
+                    json!({"ok": true, "mcpStatus": self.mcp_status_payload(&cfg)})
+                } else {
+                    json!({"ok": false, "error": "Invalid MCP server ID."})
+                }
+            }
             _ => return,
         };
         self.settings_resolve(id, reply);
@@ -1003,6 +1138,7 @@ impl SaveRuntime for App {
         }
         self.apply_companion_privacy(next);
         self.shared.clear_excluded_context(next);
+        self.mcp_settings_saved(next);
         if self.chat_origin.is_some() || self.chat_saves.pending.is_some() {
             self.chat_saves.settings_changed(next.chat_history);
         }
@@ -1025,6 +1161,19 @@ impl SaveRuntime for App {
 mod recoverable {
     use super::*;
     use orbit_core::settings::validate_settings_with_current;
+    #[test]
+    fn mcp_endpoint_change_drops_permissions() {
+        let server = json!({"id":"docs","name":"Docs","url":"https://example.org/a","enabled":true,"toolPermissions":{"read":"allow"}});
+        let current =
+            settings_patch(&json!([{"mcp":{"servers":[server]}}]), &Settings::default()).unwrap();
+        let mut changed = server;
+        changed["url"] = json!("https://example.org/b");
+        let patch = json!([{"mcp":{"servers":[changed]}}]);
+        assert!(settings_patch_with_keys(&patch, &current, |_| true).is_err());
+        let next = settings_patch(&patch, &current).unwrap();
+        assert!(next.mcp.servers[0].tool_permissions.is_empty());
+    }
+
     #[test]
     fn invalid_recognition_does_not_block_validated_voice_preview() {
         let current = orbit_core::settings::migrate_settings(

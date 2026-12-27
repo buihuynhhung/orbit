@@ -200,6 +200,37 @@
   }
   .h-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; border-top: 1px solid var(--edge); }
   .h-foot button { height: 28px; padding: 0 10px; font-size: 12px; }
+  #mcp-btn { height: 30px; padding: 0 10px; font-size: 12px; flex: none; }
+  #mcp-drawer {
+    position: absolute; top: calc(100% + 6px); inset-inline-end: 0; z-index: 22;
+    width: min(440px, calc(100vw - 32px)); max-height: min(500px, calc(100vh - 110px));
+    display: flex; flex-direction: column; gap: 10px; padding: 12px;
+    border-radius: 16px; background: var(--panel); color: var(--ink);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2), inset 0 0 0 1px var(--edge);
+    overflow-y: auto;
+  }
+  #mcp-drawer[hidden], #mcp-review[hidden], #mcp-result[hidden] { display: none; }
+  #mcp-select {
+    width: 100%; height: 34px; padding: 0 10px; border-radius: 10px; border: 0;
+    background: var(--bg); color: var(--ink); font: 400 13px/1 var(--font);
+    box-shadow: inset 0 0 0 1px var(--edge);
+  }
+  #mcp-args {
+    width: 100%; min-height: 76px; max-height: 160px; padding: 8px 10px; border-radius: 10px; border: 0;
+    background: var(--bg); color: var(--ink); font: 400 12px/1.4 monospace;
+    box-shadow: inset 0 0 0 1px var(--edge); resize: vertical;
+  }
+  #mcp-review, #mcp-result {
+    display: flex; flex-direction: column; gap: 6px; padding: 10px;
+    border-radius: 12px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge); font-size: 12px;
+  }
+  #mcp-review.warn, #mcp-result.warn { box-shadow: inset 0 0 0 1px var(--danger); }
+  #mcp-review pre, #mcp-result pre {
+    margin: 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+    font: 400 12px/1.4 var(--font); unicode-bidi: plaintext;
+  }
+  .mcp-badge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: var(--fill-hover); color: var(--ink-2); }
+  .mcp-badge.warn { color: var(--danger); }
   body.dragging main { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: 16px; }
   .hint { padding: 0 2px 12px; font-size: 12px; color: var(--ink-2); }
 
@@ -219,8 +250,41 @@
       <span id="model-badge" class="m-badge">Default</span>
     </button>
     <button id="temp-btn" type="button" aria-pressed="false" title="Start a temporary chat that is never saved">Temporary</button>
+    <button id="mcp-btn" type="button" aria-haspopup="dialog" aria-expanded="false" title="MCP tools">Tools</button>
     <button id="settings" type="button" hidden>Open settings</button>
     <button id="new" type="button">New chat</button>
+    <div id="mcp-drawer" role="dialog" aria-label="MCP tools" hidden>
+      <div class="h-head">
+        <b>MCP tools</b>
+        <div class="h-actions">
+          <button id="mcp-settings" type="button">Open settings</button>
+          <button id="mcp-close" type="button">Close</button>
+        </div>
+      </div>
+      <div id="mcp-status" class="h-status" role="status"></div>
+      <select id="mcp-select" aria-label="MCP tools"></select>
+      <div id="mcp-meta" class="h-meta"></div>
+      <div id="mcp-desc" class="h-preview"></div>
+      <label for="mcp-args">Arguments (JSON)</label>
+      <textarea id="mcp-args" spellcheck="false">{}</textarea>
+      <div class="h-actions" style="display:flex;gap:8px;justify-content:flex-end;">
+        <button id="mcp-cancel" type="button" hidden>Cancel</button>
+        <button id="mcp-run" class="primary" type="button">Run tool</button>
+      </div>
+      <div id="mcp-review" hidden>
+        <div class="h-row"><b id="mcp-review-title">Review tool call</b><span id="mcp-review-badge" class="mcp-badge"></span></div>
+        <div id="mcp-review-dest" class="h-meta" data-notr></div>
+        <pre id="mcp-review-args" data-notr></pre>
+        <div class="h-actions" style="display:flex;gap:8px;justify-content:flex-end;">
+          <button id="mcp-deny" type="button">Deny</button>
+          <button id="mcp-approve" class="primary" type="button">Approve &amp; run</button>
+        </div>
+      </div>
+      <div id="mcp-result" hidden>
+        <div class="h-row"><span id="mcp-result-badge" class="mcp-badge">Untrusted external data</span><button id="mcp-insert" type="button" hidden>Insert into message</button></div>
+        <pre id="mcp-result-text" data-notr></pre>
+      </div>
+    </div>
     <div id="history-drawer" role="dialog" aria-label="Conversation history" hidden>
       <div class="h-head">
         <b>Saved chats</b>
@@ -300,6 +364,7 @@
   let pickerOpen = false, pickerCatalog = null, pickerSelectedId = null, pickerReq = 0, refreshReq = 0;
   let openingSession = null;
   let historyOpen = false, historyItems = [], historyEnabled = false, historyReq = 0, renamingId = null;
+  let mcpOpen = false, mcpState = { servers: [] }, mcpTools = [], mcpReview = null, mcpActiveCallId = null, mcpSubmitting = false;
   let savedView = null;
   let pendingSwitch = null; // { prevInfo, prevProviderId, prevModel, prevWasOverride, localToRemote }
 
@@ -762,7 +827,9 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !e.isComposing) {
       e.preventDefault();
-      if (historyOpen) closeHistory(true);
+      if (mcpReview) { void decideMcp(false); }
+      else if (mcpOpen) closeMcp(true);
+      else if (historyOpen) closeHistory(true);
       else if (pickerOpen) closePicker(true);
       else if (dict !== "idle") stopDict(); // the first Esc only cancels the recording
       else window.orbit.chatClose();
@@ -1354,6 +1421,224 @@
     showDestination(info);
   });
   window.orbit.chatInfo().then((i) => { if (!shown) showDestination(i); });
+
+  // ---- MCP tools drawer (1.9.0) ----
+  function mcpNote(text, isErr = false) {
+    const el = $("mcp-status");
+    if (!el) return;
+    el.textContent = text || "";
+    el.classList.toggle("err", !!isErr);
+  }
+
+  function flattenMcpTools(state) {
+    const list = [];
+    for (const srv of (state && state.servers) || []) {
+      if (srv.status !== "connected" || !srv.enabled) continue;
+      for (const t of srv.tools || []) {
+        if (!t.allowed) continue;
+        list.push({ server: srv, tool: t });
+      }
+    }
+    return list;
+  }
+
+  function renderMcpSelection() {
+    const sel = $("mcp-select");
+    if (!sel) return;
+    const idx = parseInt(sel.value, 10);
+    const entry = mcpTools[idx];
+    if (!entry) {
+      if ($("mcp-meta")) $("mcp-meta").textContent = "";
+      if ($("mcp-desc")) $("mcp-desc").textContent = "";
+      if ($("mcp-run")) $("mcp-run").disabled = true;
+      return;
+    }
+    const scope = entry.server.local ? "Local" : "Remote";
+    const kind = entry.tool.destructive ? "Destructive" : entry.tool.readOnly ? "Read-only" : "Changes data";
+    if ($("mcp-meta")) $("mcp-meta").textContent = [entry.server.name, entry.server.host, scope, kind].filter(Boolean).join(" · ");
+    if ($("mcp-desc")) $("mcp-desc").textContent = entry.tool.description || "";
+    if ($("mcp-run")) $("mcp-run").disabled = !!mcpActiveCallId || !!mcpReview;
+  }
+
+  function renderMcpTools() {
+    mcpTools = flattenMcpTools(mcpState);
+    const sel = $("mcp-select");
+    if (!sel) return;
+    sel.replaceChildren();
+    if (!mcpTools.length) {
+      mcpNote("No permitted MCP tools are connected.", false);
+      renderMcpSelection();
+      return;
+    }
+    mcpNote("", false);
+    mcpTools.forEach((entry, i) => {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = entry.server.name + " · " + entry.tool.name;
+      sel.appendChild(opt);
+    });
+    sel.value = "0";
+    renderMcpSelection();
+  }
+
+  function closeMcp(restoreFocus) {
+    if (!mcpOpen) return;
+    if (mcpReview) void decideMcp(false);
+    mcpOpen = false;
+    if ($("mcp-drawer")) $("mcp-drawer").hidden = true;
+    if ($("mcp-btn")) $("mcp-btn").setAttribute("aria-expanded", "false");
+    if (restoreFocus) input.focus();
+  }
+
+  async function openMcp() {
+    if (mcpOpen) { closeMcp(true); return; }
+    closePicker(false);
+    closeHistory(false);
+    mcpOpen = true;
+    if ($("mcp-drawer")) $("mcp-drawer").hidden = false;
+    if ($("mcp-btn")) $("mcp-btn").setAttribute("aria-expanded", "true");
+    if (typeof window.orbit.chatMcpStatus === "function") {
+      const st = await window.orbit.chatMcpStatus();
+      if (st && Array.isArray(st.servers)) mcpState = st;
+    }
+    renderMcpTools();
+  }
+
+  function clearMcpReview() {
+    mcpReview = null;
+    if ($("mcp-review")) $("mcp-review").hidden = true;
+    if ($("mcp-run")) $("mcp-run").disabled = !mcpTools.length || !!mcpActiveCallId;
+  }
+
+  async function runMcpTool() {
+    if (mcpSubmitting || mcpActiveCallId || mcpReview) return;
+    const sel = $("mcp-select");
+    const entry = sel && mcpTools[parseInt(sel.value, 10)];
+    if (!entry || typeof window.orbit.chatMcpCall !== "function") return;
+    let args;
+    try {
+      args = JSON.parse(($("mcp-args") ? $("mcp-args").value : "{}") || "{}");
+      if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error();
+    } catch {
+      mcpNote("Invalid JSON arguments.", true);
+      return;
+    }
+    mcpNote("", false);
+    mcpSubmitting = true;
+    let res;
+    try {
+      res = await window.orbit.chatMcpCall(entry.server.id, entry.tool.name, args);
+    } finally {
+      mcpSubmitting = false;
+    }
+    if (!res || !res.ok) {
+      mcpNote((res && res.error) || "Could not run tool.", true);
+      return;
+    }
+    if (res.needsApproval && res.preview) {
+      mcpReview = { preview: res.preview, args };
+      if ($("mcp-review")) {
+        $("mcp-review").hidden = false;
+        $("mcp-review").classList.toggle("warn", !!res.preview.mutating);
+      }
+      if ($("mcp-review-badge")) {
+        $("mcp-review-badge").textContent = res.preview.destructive ? "Destructive" : res.preview.readOnly ? "Read-only" : "Changes data";
+        $("mcp-review-badge").classList.toggle("warn", !!res.preview.mutating);
+      }
+      if ($("mcp-review-dest")) {
+        const sc = res.preview.local ? "Local" : "Remote";
+        $("mcp-review-dest").textContent = [res.preview.serverName, res.preview.host, sc, res.preview.toolName].filter(Boolean).join(" · ");
+      }
+      if ($("mcp-review-args")) $("mcp-review-args").textContent = res.preview.arguments || "{}";
+      if ($("mcp-run")) $("mcp-run").disabled = true;
+    } else if (res.callId) {
+      mcpActiveCallId = res.callId;
+      if ($("mcp-cancel")) $("mcp-cancel").hidden = false;
+      if ($("mcp-run")) $("mcp-run").disabled = true;
+    }
+  }
+
+  async function decideMcp(approve) {
+    if (!mcpReview || typeof window.orbit.chatMcpDecide !== "function") return;
+    const { preview, args } = mcpReview;
+    clearMcpReview();
+    mcpSubmitting = true;
+    let res;
+    try {
+      res = await window.orbit.chatMcpDecide(preview.callId, preview.token, !!approve, preview.serverId, preview.toolName, args);
+    } finally {
+      mcpSubmitting = false;
+    }
+    if (!res || !res.ok) {
+      mcpNote((res && res.error) || "Approval expired.", true);
+      return;
+    }
+    if (!approve) {
+      mcpNote("Denied. Nothing was sent.", false);
+      return;
+    }
+    if (res.callId) {
+      mcpActiveCallId = res.callId;
+      if ($("mcp-cancel")) $("mcp-cancel").hidden = false;
+      if ($("mcp-run")) $("mcp-run").disabled = true;
+    }
+  }
+
+  if ($("mcp-btn")) $("mcp-btn").onclick = () => { void openMcp(); };
+  if ($("mcp-close")) $("mcp-close").onclick = () => closeMcp(true);
+  if ($("mcp-settings")) $("mcp-settings").onclick = () => { closeMcp(false); window.orbit.chatSettings(); };
+  if ($("mcp-select")) $("mcp-select").onchange = renderMcpSelection;
+  if ($("mcp-run")) $("mcp-run").onclick = () => { void runMcpTool(); };
+  if ($("mcp-approve")) $("mcp-approve").onclick = () => { void decideMcp(true); };
+  if ($("mcp-deny")) $("mcp-deny").onclick = () => { void decideMcp(false); };
+  if ($("mcp-cancel")) $("mcp-cancel").onclick = () => {
+    if (mcpActiveCallId && typeof window.orbit.chatMcpCancel === "function") {
+      void window.orbit.chatMcpCancel(mcpActiveCallId);
+    }
+    mcpActiveCallId = null;
+    $("mcp-cancel").hidden = true;
+    if ($("mcp-run")) $("mcp-run").disabled = !mcpTools.length;
+    mcpNote("Tool call cancelled.", false);
+  };
+  if ($("mcp-insert")) $("mcp-insert").onclick = () => {
+    const text = $("mcp-result-text") ? $("mcp-result-text").textContent : "";
+    if (!text) return;
+    input.value = input.value ? input.value + "\n\n" + text : text;
+    grow();
+    closeMcp(true);
+  };
+  if (typeof window.orbit.onMcpState === "function") {
+    window.orbit.onMcpState((st) => {
+      if (st && Array.isArray(st.servers)) {
+        if (mcpActiveCallId && st.activeCalls && !st.activeCalls.includes(mcpActiveCallId)) {
+          mcpActiveCallId = null;
+          $("mcp-cancel").hidden = true;
+        }
+        if (mcpReview && st.pendingCalls && !st.pendingCalls.includes(mcpReview.preview.callId)) clearMcpReview();
+        mcpState = st;
+        if (mcpOpen) renderMcpTools();
+      }
+    });
+  }
+  if (typeof window.orbit.onMcpCallDone === "function") {
+    window.orbit.onMcpCallDone((p) => {
+      if (!p || !mcpActiveCallId || p.callId !== mcpActiveCallId) return;
+      mcpActiveCallId = null;
+      if ($("mcp-cancel")) $("mcp-cancel").hidden = true;
+      if ($("mcp-run")) $("mcp-run").disabled = !mcpTools.length;
+      if ($("mcp-result")) {
+        $("mcp-result").hidden = false;
+        $("mcp-result").classList.toggle("warn", !!p.uncertain || !p.ok);
+      }
+      if ($("mcp-result-badge")) {
+        $("mcp-result-badge").textContent = p.uncertain ? "Uncertain outcome" : "Untrusted external data";
+        $("mcp-result-badge").classList.toggle("warn", !!p.uncertain || !p.ok);
+      }
+      if ($("mcp-result-text")) $("mcp-result-text").textContent = p.ok || p.text ? (p.text || "") : (p.error || "");
+      if ($("mcp-insert")) $("mcp-insert").hidden = !(p.text && !p.uncertain);
+    });
+  }
+
   syncEmpty();
   input.focus();
 })();

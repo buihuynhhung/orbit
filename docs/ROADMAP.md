@@ -1,6 +1,6 @@
 # Engineering roadmap
 
-The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0). The next proposed milestone is [MCP Integration 1.9.0](#19-model-context-protocol-client-and-tool-permissions). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
+The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0). The current branch implements [MCP Integration 1.9.0](#19-model-context-protocol-client-and-tool-permissions). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
 
 ## P0 · Address before the next release
 
@@ -649,10 +649,11 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 
 **Acceptance**
 
-- [ ] Connect two mock servers exposing identically named tools. Discovery executes nothing. Granting access on one server leaves the other blocked, including after restart.
-- [ ] Preview a write to a synthetic resource. Denial sends no call. Approval applies only to the reviewed server, tool and arguments. Changing any of them invalidates approval.
-- [ ] Simulate a timeout after a write, disconnect and revoke permission. Report an uncertain outcome without replaying the write. Ignore late results and block subsequent calls until reauthorized.
-- [ ] A tool result requesting additional access cannot grant it or trigger another action. Verify credentials stay out of model input, logs and conversation history.
+- [x] Connect two mock servers exposing identically named tools. Discovery executes nothing. Granting access on one server leaves the other blocked, including after restart.
+- [x] Preview a write to a synthetic resource. Denial sends no call. Approval applies only to the reviewed server, tool and arguments. Changing any of them invalidates approval.
+- [x] Simulate a timeout after a write, disconnect and revoke permission. Report an uncertain outcome without replaying the write. Ignore late results and block subsequent calls until reauthorized.
+- [x] A tool result requesting additional access cannot grant it or trigger another action. Verify credentials stay out of model input, logs and conversation history.
+- [ ] Verify MCP server management, Chat Tools drawer, RTL/narrow layouts and live loopback/remote servers on Windows, Linux X11 and GNOME Wayland.
 
 ## 2.0.0 · Intelligent Companion
 

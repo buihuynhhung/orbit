@@ -263,6 +263,27 @@
   #excludedpicker { max-height: 150px; overflow-y: auto; overflow-wrap: anywhere; }
   #excludedpicker button { white-space: normal; max-width: 100%; }
   #exclusionerror { color: var(--danger); }
+  #p-mcp [hidden] { display: none; }
+  #p-mcp .row { flex-wrap: wrap; gap: 8px; }
+  #p-mcp .name { overflow-wrap: anywhere; }
+  #p-mcp input[type="text"], #p-mcp input[type="password"], #p-mcp input[type="number"] { width: auto; min-width: 140px; flex: 1; }
+  #p-mcp .mcp-card { padding: 12px 16px; border-top: 1px solid var(--edge); }
+  #p-mcp .mcp-card:first-child { border-top: 0; }
+  #p-mcp .mcp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #p-mcp .mcp-title { font-weight: 600; flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+  #p-mcp .mcp-meta { font-size: 12px; color: var(--ink-2); }
+  #p-mcp .mcp-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--fill-hover); color: var(--ink-2); }
+  #p-mcp .mcp-tag.ok { color: var(--accent); }
+  #p-mcp .mcp-tag.err { color: var(--danger); }
+  #p-mcp .mcp-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  #p-mcp .mcp-tools { margin-top: 10px; border-top: 1px solid var(--edge); }
+  #p-mcp .mcp-tool { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--edge); }
+  #p-mcp .mcp-tool:first-child { border-top: 0; }
+  #p-mcp .mcp-tool-info { flex: 1 1 200px; min-width: 0; }
+  #p-mcp .mcp-tool-desc { font-size: 12px; color: var(--ink-2); margin-top: 2px; overflow-wrap: anywhere; }
+  #p-mcp .mcp-tool select { width: 200px; }
+  #p-mcp .mcp-key-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  #mcperror { color: var(--danger); }
 </style>
 </head>
 <body>
@@ -281,6 +302,7 @@
       <button role="tab" id="tab-actions" aria-controls="p-actions" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Actions</button>
       <button role="tab" id="tab-profiles" aria-controls="p-profiles" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18M10 9v12"/></svg>Profiles</button>
       <button role="tab" id="tab-privacy" aria-controls="p-privacy" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>Privacy</button>
+      <button role="tab" id="tab-mcp" aria-controls="p-mcp" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5"/></svg>MCP</button>
       <button role="tab" id="tab-about" aria-controls="p-about" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6h.01"/></svg>About</button>
     </div>
   </nav>
@@ -659,6 +681,38 @@
       </fieldset>
     </section>
 
+    <section id="p-mcp" role="tabpanel" aria-labelledby="tab-mcp" hidden>
+      <h1>MCP</h1>
+      <p class="lede">Connect Model Context Protocol servers and control permissions for each tool. External tool results are always treated as untrusted data.</p>
+      <div class="group">
+        <div class="row">
+          <label class="name" for="mcpname">Server name</label>
+          <input id="mcpname" type="text" maxlength="60" autocomplete="off" placeholder="Notes server" />
+        </div>
+        <div class="row">
+          <label class="name" for="mcpurl">Server URL</label>
+          <input id="mcpurl" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:9001/mcp" />
+        </div>
+        <div class="row">
+          <label class="name" for="mcptimeout">Timeout (seconds)</label>
+          <input id="mcptimeout" type="number" min="5" max="120" value="30" />
+        </div>
+        <div class="row">
+          <label class="name" for="mcpenabled">Enabled</label>
+          <input id="mcpenabled" class="switch" type="checkbox" role="switch" aria-checked="true" checked />
+        </div>
+        <div class="row">
+          <span class="name"><button id="mcpcancel" class="link" type="button" hidden>Cancel</button></span>
+          <button id="mcpsave" class="pill primary" type="button">Add server</button>
+        </div>
+      </div>
+      <p class="note" role="alert" id="mcperror"></p>
+      <h2 class="sect">Servers</h2>
+      <div class="group" id="mcpservers"></div>
+      <p class="note" id="mcpempty" hidden>No MCP servers configured.</p>
+      <p class="note">Always previews destination and arguments before running.</p>
+    </section>
+
     <section id="p-about" role="tabpanel" aria-labelledby="tab-about" hidden>
       <h1>About</h1>
       <p class="lede">A small tool that lives at your cursor.</p>
@@ -835,6 +889,7 @@
     } else if (tab.id === "tab-general") {
       for (const {row, home} of sharingRows) home.after(row);
     }
+    if (tab.id === "tab-mcp") refreshMcp();
   }
   tabs.forEach((t, i) => {
     t.onclick = () => selectTab(t);
@@ -1858,6 +1913,12 @@
     const controlEditor = controlModelEditor(d);
     getControlModel = controlEditor.values;
     refreshControlModel = controlEditor.update;
+    syncMcp = mcpSettingsController({
+      initial: d.settings.mcp || { servers: [] },
+      status: d.mcpStatus || { servers: [] },
+      api: window.orbit,
+      notify: say,
+    });
     $("tts").value = d.settings.ttsProvider;
     fillVoices();
     $("rate").value = d.settings.rate;
@@ -2681,6 +2742,230 @@
     r.ok ? say("Connection works", true) : say(r.error, false);
     checkModel();
   };
+
+  let syncMcp = null;
+  function refreshMcp() { if (syncMcp) void syncMcp.refresh(); }
+
+  function mcpSlug(name, existing) {
+    const base = String(name || "server").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 26) || "server";
+    let id = base, n = 2;
+    const ids = new Set((existing || []).map((s) => s.id));
+    while (ids.has(id)) id = base.slice(0, 24) + "-" + n++;
+    return id;
+  }
+
+  function mcpSettingsController({ initial, status, api, notify }) {
+    let config = { servers: JSON.parse(JSON.stringify((initial && initial.servers) || [])) };
+    let runtime = status || { servers: [] };
+    let editingId = null;
+
+    const setErr = (msg) => { $("mcperror").textContent = msg || ""; };
+    const statusOf = (id) => (runtime.servers || []).find((s) => s.id === id) || { status: "disconnected", tools: [], hasKey: false };
+    const resetForm = () => {
+      editingId = null;
+      $("mcpname").value = "";
+      $("mcpurl").value = "";
+      $("mcptimeout").value = "30";
+      $("mcpenabled").checked = true;
+      $("mcpenabled").setAttribute("aria-checked", "true");
+      $("mcpsave").textContent = "Add server";
+      $("mcpcancel").hidden = true;
+      setErr("");
+    };
+
+    const el = (tag, cls, text) => {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+
+    const persistConfig = async (nextConfig) => {
+      const res = await api.saveSettings({ mcp: nextConfig });
+      if (!res || !res.ok) {
+        setErr((res && res.error) || "Could not save. Try again.");
+        return false;
+      }
+      config = res.mcp ? { servers: JSON.parse(JSON.stringify(res.mcp.servers || [])) } : nextConfig;
+      if (res.mcpStatus) runtime = res.mcpStatus;
+      setErr("");
+      render();
+      if (notify) notify("Saved", true);
+      return true;
+    };
+
+    const render = () => {
+      const list = $("mcpservers");
+      list.replaceChildren();
+      $("mcpempty").hidden = config.servers.length > 0;
+      for (const srv of config.servers) {
+        const st = statusOf(srv.id);
+        const card = el("div", "mcp-card");
+        card.dataset.serverId = srv.id;
+
+        const head = el("div", "mcp-head");
+        const title = el("span", "mcp-title", srv.name);
+        title.setAttribute("data-notr", "");
+        const scope = el("span", "mcp-tag", st.local === false ? "Remote" : "Local");
+        const stLabel = st.status === "connected" ? "Connected" : st.status === "connecting" ? "Connecting" : st.status === "error" ? "Error" : "Disconnected";
+        const badge = el("span", "mcp-tag" + (st.status === "connected" ? " ok" : st.status === "error" ? " err" : ""), stLabel);
+        head.append(title, scope, badge);
+        card.append(head);
+
+        const meta = el("div", "mcp-meta", srv.url + (st.error ? " · " + st.error : ""));
+        meta.setAttribute("data-notr", "");
+        card.append(meta);
+
+        const keyRow = el("div", "mcp-key-row");
+        const keyInp = el("input");
+        keyInp.type = "password";
+        keyInp.autocomplete = "off";
+        keyInp.placeholder = "Bearer token (optional)";
+        const keyState = el("span", "mcp-meta", st.hasKey ? "Saved" : "Not set");
+        const saveKeyBtn = el("button", "pill", "Save key");
+        saveKeyBtn.type = "button";
+        saveKeyBtn.onclick = async () => {
+          const res = await api.mcpSetKey(srv.id, keyInp.value);
+          if (!res || !res.ok) { setErr((res && res.error) || "Could not save. Try again."); return; }
+          keyInp.value = "";
+          if (res.mcpStatus) runtime = res.mcpStatus;
+          render();
+          if (notify) notify("Key saved", true);
+        };
+        const clearKeyBtn = el("button", "link", "Remove");
+        clearKeyBtn.type = "button";
+        clearKeyBtn.hidden = !st.hasKey;
+        clearKeyBtn.onclick = async () => {
+          const res = await api.mcpClearKey(srv.id);
+          if (res && res.mcpStatus) runtime = res.mcpStatus;
+          render();
+          if (notify) notify("Key removed", true);
+        };
+        keyRow.append(keyInp, saveKeyBtn, clearKeyBtn, keyState);
+        card.append(keyRow);
+
+        const actions = el("div", "mcp-actions");
+        const toggleBtn = el("button", "pill", st.status === "connected" ? "Disconnect" : "Connect");
+        toggleBtn.type = "button";
+        toggleBtn.disabled = st.status === "connecting" || !srv.enabled;
+        toggleBtn.onclick = async () => {
+          const res = st.status === "connected" ? await api.mcpDisconnect(srv.id) : await api.mcpConnect(srv.id);
+          if (res && res.mcpStatus) runtime = res.mcpStatus;
+          if (res && res.ok === false && res.error) setErr(res.error);
+          else setErr("");
+          render();
+        };
+        const editBtn = el("button", "link", "Edit");
+        editBtn.type = "button";
+        editBtn.onclick = () => {
+          editingId = srv.id;
+          $("mcpname").value = srv.name;
+          $("mcpurl").value = srv.url;
+          $("mcptimeout").value = String(srv.timeoutSecs || 30);
+          $("mcpenabled").checked = !!srv.enabled;
+          $("mcpenabled").setAttribute("aria-checked", String(!!srv.enabled));
+          $("mcpsave").textContent = "Save server";
+          $("mcpcancel").hidden = false;
+          setErr("");
+        };
+        const revokeBtn = el("button", "link", "Revoke permissions");
+        revokeBtn.type = "button";
+        revokeBtn.onclick = async () => {
+          const res = await api.mcpRevokeServer(srv.id);
+          if (!res || !res.ok) { setErr((res && res.error) || "Could not update destinations. Try again."); return; }
+          if (res.mcp) config = { servers: JSON.parse(JSON.stringify(res.mcp.servers || [])) };
+          if (res.mcpStatus) runtime = res.mcpStatus;
+          render();
+        };
+        const removeBtn = el("button", "link danger", "Remove server");
+        removeBtn.type = "button";
+        removeBtn.onclick = async () => {
+          const next = { servers: config.servers.filter((s) => s.id !== srv.id) };
+          if (await persistConfig(next) && editingId === srv.id) resetForm();
+        };
+        actions.append(toggleBtn, editBtn, revokeBtn, removeBtn);
+        card.append(actions);
+
+        const toolsWrap = el("div", "mcp-tools");
+        const tools = st.tools || [];
+        if (!tools.length) {
+          toolsWrap.append(el("div", "mcp-meta", "No tools discovered yet."));
+        } else {
+          toolsWrap.append(el("div", "mcp-meta", "Discovered tools"));
+          for (const t of tools) {
+            const row = el("div", "mcp-tool");
+            const info = el("div", "mcp-tool-info");
+            const nameEl = el("div", "name", t.name + " ");
+            nameEl.setAttribute("data-notr", "");
+            const kindBadge = el("span", "mcp-tag", t.destructive ? "Destructive" : t.readOnly ? "Read-only" : "Changes data");
+            nameEl.append(kindBadge);
+            const desc = el("div", "mcp-tool-desc", t.description || "");
+            desc.setAttribute("data-notr", "");
+            info.append(nameEl, desc);
+
+            const sel = el("select");
+            sel.setAttribute("aria-label", t.name);
+            const currentPerm = (srv.toolPermissions && srv.toolPermissions[t.name]) || "deny";
+            for (const [val, label] of [
+              ["deny", "Blocked"],
+              ["ask", "Ask before running"],
+              ["allow", t.readOnly && !t.destructive ? "Allow" : "Allow (always previewed)"],
+            ]) {
+              const opt = el("option");
+              opt.value = val;
+              opt.textContent = label;
+              sel.append(opt);
+            }
+            sel.value = currentPerm;
+            sel.onchange = async () => {
+              const nextServers = config.servers.map((s) => {
+                if (s.id !== srv.id) return s;
+                const perms = { ...(s.toolPermissions || {}) };
+                if (sel.value === "deny") delete perms[t.name];
+                else perms[t.name] = sel.value;
+                return { ...s, toolPermissions: perms };
+              });
+              const ok = await persistConfig({ servers: nextServers });
+              if (!ok) sel.value = currentPerm;
+            };
+            row.append(info, sel);
+            toolsWrap.append(row);
+          }
+        }
+        card.append(toolsWrap);
+        list.append(card);
+      }
+    };
+
+    $("mcpsave").onclick = async () => {
+      const name = $("mcpname").value.trim();
+      const url = $("mcpurl").value.trim();
+      const timeoutSecs = parseInt($("mcptimeout").value, 10) || 30;
+      const enabled = !!$("mcpenabled").checked;
+      let nextServers;
+      if (editingId) {
+        nextServers = config.servers.map((s) => s.id === editingId ? { ...s, name, url, timeoutSecs, enabled } : s);
+      } else {
+        nextServers = [...config.servers, { id: mcpSlug(name, config.servers), name, url, timeoutSecs, enabled, toolPermissions: {} }];
+      }
+      if (await persistConfig({ servers: nextServers })) resetForm();
+    };
+    $("mcpcancel").onclick = resetForm;
+    $("mcpenabled").onchange = () => $("mcpenabled").setAttribute("aria-checked", String($("mcpenabled").checked));
+
+    render();
+    return {
+      refresh: async () => {
+        if (typeof api.mcpStatus !== "function") return;
+        const st = await api.mcpStatus();
+        if (st && Array.isArray(st.servers)) {
+          runtime = st;
+          render();
+        }
+      },
+      getConfig: () => config,
+    };
+  }
 
   load().then(checkModel);
 </script>

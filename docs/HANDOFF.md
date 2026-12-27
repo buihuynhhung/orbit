@@ -1,4 +1,14 @@
-# Orbit Companion engineering handoff after 1.8.0
+# Orbit Companion engineering handoff after 1.9.0
+
+1.9.0 (MCP Integration) is implemented on branch `antigravity/mcp-integration-1.9.0` (unreleased working tree; [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) at `2df5acc` is the latest published tag). See [MCP client and tool permissions](ARCHITECTURE.md#mcp-client-and-tool-permissions-190) and [project status](PROJECT_STATUS.md#190-mcp-integration-working-tree).
+
+Trace MCP configuration and permissions from [Settings → MCP](../src/ui/settings/settings.html) and [Chat Tools](../src/ui/chat/chat.html) through [bridge.js](../src/ui/bridge.js), [settings_ipc.rs](../src/crates/orbit-app/src/settings_ipc.rs) and [mcp_host.rs](../src/crates/orbit-app/src/mcp_host.rs) to [orbit-providers/src/mcp.rs](../src/crates/orbit-providers/src/mcp.rs) and [orbit-core/src/mcp.rs](../src/crates/orbit-core/src/mcp.rs). Preserve single-use epoch-bound approval tokens, mandatory previews for mutating tools, zero retry on `tools/call`, redirect blocking, secret redaction and strict separation from Computer control.
+
+The next proposed milestone is [Intelligent Companion 2.0.0](ROADMAP.md#200--intelligent-companion). Live desktop checks for 1.9.0 MCP UI, RTL layouts and real servers remain open.
+
+The sections below preserve earlier handoffs.
+
+## 1.8.0 handoff
 
 [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) is the released baseline at `2df5acc`. [PR #51](https://github.com/buihuynhhung/orbit/pull/51) merged at `490f54a`. See [release evidence](PROJECT_STATUS.md#180-multi-model-agent) and [open desktop and provider checks](ROADMAP.md#18-independent-control-model-selection).
 

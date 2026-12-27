@@ -86,6 +86,7 @@ Orbit uygulamayı yerel olarak eşleştirir. Eşleşme yoksa genel menüyü gös
 | **Share what I am working in** | Varsayılan olarak kapalıdır. Açıkken öndeki uygulamanın adı ve pencere başlığı uygulamayı hariç tutmadığınız veya önizlemede bu bilgileri kaldırmadığınız sürece gönderilebilir. |
 | **Do it** | Bilgisayar denetimi kapalıyken de tek bir uygulamayı açabilirsiniz. Daha uzun görevlerde **Ayarlar → Ses** bölümünde bilgisayar denetimini açın, denetim modelini seçin ve Orbit harekete geçmeden önce planı inceleyin. |
 | **Meşgul modelde yeniden deneme** | Sağlayıcı aşırı yüklendiğinde (503 vb.) Orbit 2 ve 5 saniye sonra yeniden sorar, sonra modelin meşgul olduğunu açıkça söyler. |
+| **MCP araçları (1.9.0)** | **Ayarlar → MCP** bölümünde sunucu ve araç bazında izinlerle (`Blocked`, `Ask before running`, `Allow`) Model Context Protocol sunucularını bağlayın. Değişiklikler için her zaman hedef ve argüman önizlemesi gösterilir, zaman aşımında işlem tekrarlanmadan belirsiz sonuç bildirilir ve sohbetin **Araçlar** çekmecesinde çıktılar güvenilmeyen veri olarak işaretlenir. |
 | **Sessiz güncelleme yok** | Asıl projenin yükleyicileri imzasız ve sessizce kurulduğu için güncelleme denetimi burada kapalıdır. Her sürümü kendiniz kurarsınız. |
 
 Gerekçeleriyle tam liste [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (bölüm 1.5) ve [parity spec](documentation/02-feature-parity-spec.md) (FK-01 – FK-10) içindedir.

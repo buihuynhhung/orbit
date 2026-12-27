@@ -1,5 +1,30 @@
 # Orbit Companion project status
 
+## 1.9.0 MCP Integration (working tree)
+
+Implemented on branch `antigravity/mcp-integration-1.9.0` (from `17cf568`; **unreleased**, no tag or publication created; [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) at `2df5acc` remains the latest published release).
+
+- **Pure rules & settings:** Added [mcp.rs](../src/crates/orbit-core/src/mcp.rs) (URL validation, endpoint fingerprinting, per-server/per-tool `deny`/`ask`/`allow` policy, mandatory preview for mutating or destructive tools, deterministic canonical JSON hashing, `ToolApprovalScope` token binding, secret redaction and untrusted output framing) and `mcp` settings in [settings.rs](../src/crates/orbit-core/src/settings.rs) with migration, partial saves and unknown-field preservation.
+- **Transport & runtime:** Added Streamable HTTP client [orbit-providers/src/mcp.rs](../src/crates/orbit-providers/src/mcp.rs) (JSON and SSE discovery, redirect rejection via a dedicated HTTP client, zero automatic retries on `tools/call`, timeout and cancellation guards, token sanitization) and host manager [mcp_host.rs](../src/crates/orbit-app/src/mcp_host.rs) (session/permission epochs, single-use approvals, uncertain-outcome timeout reporting, disconnect/revocation dropping late results, credential isolation under `mcp:<id>`).
+- **UI & localization:** Added Settings → **MCP** tab and `mcpSettingsController` in [settings.html](../src/ui/settings/settings.html), Chat **Tools** drawer with inline preview/approval and uncertain/untrusted result badges in [chat.html](../src/ui/chat/chat.html), IPC channels in [bridge.js](../src/ui/bridge.js), [settings_ipc.rs](../src/crates/orbit-app/src/settings_ipc.rs) and [main.rs](../src/crates/orbit-app/src/main.rs). Removed servers clear their `mcp:<id>` credential on save. Added 42 platform-neutral MCP keys across all seven translation tables (`ar/de/es/fr=668`, `fa/zh=687`, `tr=688`; `patterns=39`).
+- **Release floor:** Raised the automatic release floor in [set_version.py](../scripts/set_version.py) to `1.9.0` after confirming 10 expected TDD red subtest failures in [test_release_workflow.py](../tests/test_release_workflow.py). `UPDATES_ENABLED` remains `false`.
+
+### Local checks on Windows x64, 2026-12-28
+
+- `cargo fmt --all -- --check`: **PASS**.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`: **PASS** (only the pre-existing Windows `orbit-linux` unused `orbit-core` warning).
+- Filtered workspace tests (`cargo test --workspace --locked --no-fail-fast -- --skip the_real_screen_can_be_captured --skip the_foreground_app_can_be_read`): **561 passed, 0 failed, 2 ignored, 2 filtered** (`orbit-agent` 39, `orbit-app` 150 + 1 ignored, `orbit-core` 289, `orbit-providers` 63, `orbit-win` 20 + 1 ignored + 2 filtered).
+- Embedded JS tests (`node --test tests/*.cjs`): **122/122 PASS** (17 files, including `mcp-settings.cjs` and `mcp-chat.cjs`).
+- Release Python tests (`results/tmp/ov01/venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_release*.py" -v`): **15/15 PASS**.
+- Locked Windows release builds (VS Build Tools 18, Ninja, `LIBCLANG_PATH=results/tmp/ov01/venv/Lib/site-packages/clang/native`, current `1.8.0` manifests): `orbit.exe` = `7,481,344` bytes (`7.13 MiB`); `Orbit-Companion-Setup.exe` = `7,772,160` bytes (`7.41 MiB`). Neither binary was launched.
+- `src/Cargo.lock`: **unchanged** (no Cargo dependencies added or upgraded).
+- Regression coverage includes endpoint changes, credential echoes in discovery metadata, SSE replies on open streams, duplicate clicks, cancellation and late results.
+
+### Open items
+
+- Live desktop checks of Settings → MCP, Chat Tools drawer, RTL/narrow layouts and real MCP servers on Windows, Linux X11 and GNOME Wayland remain open.
+- Hosted Linux build/CI checks and release rehearsal (`dry_run=true`, `bump=auto`) have not been run for this working tree.
+
 ## 1.8.0 Multi-model Agent
 
 [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) shipped on 2026-12-27 at 18:33 UTC (2026-12-28 in Vietnam). [PR #51](https://github.com/buihuynhhung/orbit/pull/51) merged at `490f54a`. The release commit `2df5acc` was tagged and pushed to `main`.

@@ -133,6 +133,14 @@ Computer control resolves its route independently of Chat and per-action setting
 
 The plan approval and focus-revalidation HUD in [agent.html](../src/ui/agent/agent.html) displays the destination label (`<provider> · <model> · <host>`, never credentials or private paths) and local/remote scope.
 
+### MCP client and tool permissions (1.9.0)
+
+[orbit-core/src/mcp.rs](../src/crates/orbit-core/src/mcp.rs) holds pure MCP rules: URL validation (rejecting embedded credentials, fragments and non-http(s) schemes), endpoint fingerprinting, per-server tool permissions (`deny` default, `ask`, `allow`), deterministic canonical JSON hashing, `ToolApprovalScope` token binding, untrusted description/result sanitization with secret redaction, and uncertain-timeout messaging. External-change tools (`read_only == false || destructive == true`) always require destination and argument preview even under `allow`.
+
+[orbit-providers/src/mcp.rs](../src/crates/orbit-providers/src/mcp.rs) implements the Streamable HTTP client (`initialize`, `notifications/initialized`, paginated `tools/list`, single-shot `tools/call`, best-effort `DELETE`) over a dedicated client with redirects and retries disabled, supporting JSON and SSE replies with zero automatic retries on `tools/call`.
+
+[orbit-app/src/mcp_host.rs](../src/crates/orbit-app/src/mcp_host.rs) manages runtime sessions, session/permission epochs, single-use approvals and in-flight cancellation. Settings → MCP manages servers, optional Bearer tokens (`mcp:<id>` in DPAPI or Secret Service, key presence only in IPC), discovery and revocation. Changing a server URL requires removing its saved token first and resets tool permissions. Chat's Tools drawer previews and runs permitted tools, discards late results after disconnect/revocation/timeout, displays uncertain outcomes without replay, and inserts untrusted output into the draft only on explicit click without auto-sending. Tool approvals stay independent of Computer control, host approvals and Companion auto-run.
+
 ## Speech routing (OV-02, development branch)
 
 The microphone shortcut and Chat dictation share a native preflight in [voice.rs](../src/crates/orbit-app/src/voice.rs). [Recognition policy](../src/crates/orbit-core/src/recognition.rs) resolves only the recognition preference. A single-use [Recognizer](../src/crates/orbit-app/src/recognizer.rs) owns one attempt and receives validated WAV bytes and its cancellation token. The engine returns text or an error through the existing attempt-ID guard. Dispatch never retries on another engine.
