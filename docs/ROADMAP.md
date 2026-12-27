@@ -1,6 +1,6 @@
 # Engineering roadmap
 
-The [project status](PROJECT_STATUS.md) records releases and test evidence through 1.4.1. Future milestones remain proposals. The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
+The [project status](PROJECT_STATUS.md) records releases and test evidence through [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0). The next proposed milestone is [Smarter Computer Use](#17-desktop-control-and-multi-step-recovery). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
 
 ## P0 · Address before the next release
 
@@ -88,9 +88,9 @@ The [project status](PROJECT_STATUS.md) records releases and test evidence throu
 
 **Acceptance.** A read-only check passes on the reconciled tree and fails on a broken link, divergent target list or removed placeholder in a fixture. It requires no desktop, keys or release permissions.
 
-## Proposed release sequence · 1.1.0 to 2.0.0
+## Release sequence · 1.1.0 to 2.0.0
 
-Each release targets one complete user workflow. Versions through 1.4.1 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
+Each release targets one complete user workflow. Versions through 1.6.0 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
 
 | Version | Milestone | User outcome |
 | --- | --- | --- |
@@ -100,7 +100,8 @@ Each release targets one complete user workflow. Versions through 1.4.1 have shi
 | 1.4.0 | Conversation History | Resume saved chats or keep a session temporary. |
 | 1.4.1 | Chat privacy and history fixes | Keep destination changes and saved turns isolated. |
 | 1.5.0 | Offline Voice | Dictate and listen offline, or select a cloud voice for playback. |
-| 1.6.0 | Voice Companion | Speak with Companion and interrupt its replies. |
+| 1.5.1 | Offline voice fixes | Use only system voices identified as local. |
+| [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0) | Voice Companion | Speak once or continue a conversation. Mute the microphone or interrupt a reply. |
 | 1.7.0 | Smarter Computer Use | Review, pause and recover multi-step desktop tasks. |
 | 1.8.0 | Multi-model Agent | Choose a compatible control model independently of chat. |
 | 1.9.0 | MCP Integration | Connect tools and control their permissions. |
@@ -429,7 +430,7 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 ### 15. Local speech recognition and selectable playback voices
 
-**OV-01 decided (2026-12-27).** Selected **whisper.cpp** with **GGML multilingual Small Q5_1 (`ggml-small-q5_1.bin`)** (`181.3 MiB`, MIT, `424.9 MiB` peak RAM, `36.7%` mixed WER, `9.7%` VI WER, `0.0%` EN WER) with speech gating before decoding. See [OV-01 results and trade-offs](OV-01.md) for the Windows x64 benchmark, CPU latency trade-off (`6.74 s` gated mixed p95) and remaining Linux/native packaging checks for OV-04 and OV-07. OV-02 and OV-03 are merged on `main` behind an empty catalog. OV-04 through OV-07 remain next.
+**OV-01 decided (2026-12-27).** Selected **whisper.cpp** with **GGML multilingual Small Q5_1 (`ggml-small-q5_1.bin`)** (`181.3 MiB`, MIT, `424.9 MiB` peak RAM, `36.7%` mixed WER, `9.7%` VI WER, `0.0%` EN WER) with speech gating before decoding. See [OV-01 results and trade-offs](OV-01.md) for the Windows x64 benchmark, CPU latency trade-off (`6.74 s` gated mixed p95) and remaining Linux/native packaging checks for OV-04 and OV-07. OV-02 through OV-07 shipped in 1.5.0. The following sections preserve the original implementation plan and its evidence requirements.
 
 **Scope.** Add a local speech-to-text option alongside [Gemini transcription](../src/crates/orbit-providers/src/stt.rs). Evaluate `whisper.cpp` and `sherpa-onnx` with Vietnamese, English and mixed Vietnamese–English sentences before choosing an engine. Support CPU inference first and evaluate optional GPU acceleration. Let users download, select and remove speech models. Expose offline playback through the existing [speech coordinator](../src/crates/orbit-app/src/speech.rs) and [Linux system speech](../src/crates/orbit-app/src/tts.rs). Add optional ElevenLabs, Fish Audio and VieNeu cloud voices in 1.5.0. Show recognition, Chat and playback destinations separately.
 
@@ -442,7 +443,7 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 - [ ] With a missing or corrupt model, show a recoverable error. Verify no audio or text reaches a cloud fallback. Sending a transcript to a remote chat model still follows the 1.2.0 destination rules.
 - [ ] Cancel recording and playback independently. Verify [dictation](../src/crates/orbit-app/src/voice.rs) ignores late results and releases the microphone.
 
-#### Remaining evidence before 1.5.0
+#### Outstanding desktop evidence from earlier releases
 
 The maintainer reported a successful Windows test of the patch. Detailed desktop coverage remains open. Keep [MS-06](../documentation/02-feature-parity-spec.md#ms-06-release-readiness) and [CH-06](../documentation/02-feature-parity-spec.md#ch-06-release-readiness) evidence separate from release CI. A publishing run does not demonstrate a dry run on the original PR head.
 
@@ -590,11 +591,13 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 
 ### 16. Two-way voice conversations
 
-The [Windows implementation and automated checks](PROJECT_STATUS.md#160-voice-companion) cover the session, microphone, chat and playback paths. The checks below remain open for live desktop evidence.
+**Released on 2026-12-27** in [v1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0) via [PR #47](https://github.com/buihuynhhung/orbit/pull/47). See [release and test evidence](PROJECT_STATUS.md#160-voice-companion).
 
-**Scope.** Connect [Companion](../src/crates/orbit-app/src/companion_win.rs) to speech recognition, voice activity detection and spoken replies. Show listening, thinking and speaking states. Offer explicit start, interrupt, mute and end controls. Continuous conversation requires an explicit choice each session.
+- [x] Connect the [session core](../src/crates/orbit-core/src/companion/voice_session.rs) to the recorder, recognizer, chat pipeline and playback in the [desktop adapter](../src/crates/orbit-app/src/companion_voice.rs).
+- [x] Cover cancellation, delayed events, two synthetic utterances, playback stop acknowledgement and destination changes with automated checks.
+- [x] Build and publish Windows x64 and Linux x64/ARM64 packages.
 
-**Acceptance**
+**Live acceptance checks still open**
 
 - [ ] Use two scripted utterances separated by silence. Each produces one turn, the displayed state tracks recording and playback, and the microphone indicator remains visible while recording.
 - [ ] Interrupt an answer and ask a second question. Playback stops, the old reply cannot resume and speaker output does not become another user turn.

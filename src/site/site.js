@@ -21,8 +21,8 @@
       });
       var version = (rel.tag_name || "").replace(/^v/, "");
       var text = vi
-        ? "Phiên bản " + version + (win ? " · " + (win.size / 1048576).toFixed(1) + " MB" : "") + " · Windows 10, 11 và Linux"
-        : "Version " + version + (win ? " · " + (win.size / 1048576).toFixed(1) + " MB" : "") + " · Windows 10, 11 and Linux";
+        ? "Phiên bản " + version + (win ? " · " + (win.size / 1048576).toFixed(1) + " MiB" : "") + " · Windows 10, 11 và Linux"
+        : "Version " + version + (win ? " · " + (win.size / 1048576).toFixed(1) + " MiB" : "") + " · Windows 10, 11 and Linux";
       document.querySelectorAll("[data-release]").forEach(function (el) { el.textContent = text; });
     })
     .catch(function () { /* keep the fallback links */ });
@@ -76,6 +76,28 @@
     if (!btn || btn.classList.contains("done")) return;
     var scene = btn.closest(".scene");
     var act = btn.getAttribute("data-act");
+    // A scripted example only. Keep keyboard focus on the same button through each step.
+    if (act === "interrupt" || act === "follow-up" || act === "replay") {
+      var status = scene.querySelector(".panel-head small");
+      var question = scene.querySelector(".p-user");
+      var reply = scene.querySelector(".p-bot");
+      if (act === "interrupt") {
+        status.textContent = vi ? "Đang nghe" : "Listening";
+        reply.textContent = vi ? "Đã ngắt câu trả lời. Bạn có thể hỏi tiếp." : "Reply interrupted. You can ask again.";
+        btn.textContent = vi ? "Hỏi “Ngắn hơn được không?”" : "Ask “Can you make it shorter?”";
+        btn.setAttribute("data-act", "follow-up");
+      } else if (act === "follow-up") {
+        status.textContent = vi ? "Đang nói" : "Speaking";
+        question.textContent = vi ? "Ngắn hơn được không?" : "Can you make it shorter?";
+        reply.textContent = vi ? "Bạn có thể nói “Could I have another minute?”" : "Try “Could I have another minute?”";
+        btn.textContent = vi ? "Thử lại" : "Replay";
+        btn.setAttribute("data-act", "replay");
+      } else {
+        show(document.getElementById("tab-voice"));
+        scene.querySelector("[data-act]").focus({ preventScroll: true });
+      }
+      return;
+    }
     if (act === "frame") { frame(scene); return; }
     if (act === "insert") {
       var box = scene.querySelector(".chat-input");

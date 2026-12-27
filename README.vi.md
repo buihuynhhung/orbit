@@ -10,7 +10,7 @@
 <p align="center">Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>. Trang giới thiệu và hướng dẫn sử dụng: <a href="https://orbitcompanion.vercel.app/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
-  <a href="https://orbitcompanion.vercel.app/huong-dan/#offline-voice">1.5.0 · Offline Voice</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#offline-voice">Đọc chính tả offline bằng whisper.cpp hoặc chọn giọng đọc hệ thống và đám mây</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0">1.6.0 · Voice Companion</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#voice-companion">Trò chuyện bằng giọng nói và ngắt lời Orbit</a>
 </p>
 
 <p align="center">
@@ -160,7 +160,7 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 
 **Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Trong Settings → Privacy, bạn có thể thu hồi quyền theo máy chủ và cổng. Standard giữ cách hỏi quyền hiện tại. Remote requests only xem trước cả yêu cầu tới máy trong mạng LAN. Always preview áp dụng cả với máy cục bộ. Nhấn Ctrl+Enter để xem trước một lần khi chọn tác vụ văn bản, hỏi tiếp, dùng Chat hoặc Companion.
 
-**Voice Companion · 1.6.0** — Trong bảng Companion, chọn **Voice**, xem nơi nhận âm thanh, nội dung trò chuyện và câu trả lời rồi chọn **Single turn** hoặc **Continuous**. Ngừng nói nửa giây để kết thúc câu hỏi. **Interrupt** ngắt câu trả lời rồi mới mở lại mic. **Mute** giữ mic tắt đến khi bạn bật lại. Chọn **End**, nhấn Esc hoặc đóng bảng để kết thúc phiên. Orbit không chia sẻ cửa sổ hay lưu phiên thoại vào lịch sử chat. Để dùng ngoại tuyến, chọn nhận diện cục bộ, máy chủ chat cục bộ và giọng hệ thống ngoại tuyến.
+**Voice Companion · [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0)** — Trong bảng Companion, chọn **Voice**, xem nơi nhận âm thanh, nội dung trò chuyện và câu trả lời rồi chọn **Single turn** hoặc **Continuous**. Ngừng nói nửa giây để kết thúc câu hỏi. **Interrupt** ngắt câu trả lời rồi mới mở lại mic. **Mute** giữ mic tắt đến khi bạn bật lại. Chọn **End**, nhấn Esc hoặc đóng bảng để kết thúc phiên. Orbit không chia sẻ cửa sổ hay lưu phiên thoại vào lịch sử chat. Để dùng ngoại tuyến, chọn nhận diện cục bộ, máy chủ chat cục bộ và giọng hệ thống ngoại tuyến.
 
 **Offline Voice · 1.5.0 (Nhận diện giọng nói offline & giọng đọc).** Trong **Settings → Voice**, nhận diện giọng nói được tách riêng khỏi xử lý câu trả lời và đọc to. Nhận diện cục bộ dùng `whisper.cpp` với gói `whisper-small-q5-1` (`ggml-small-q5_1.bin`, `181.3 MiB`, MIT), kiểm tra SHA-256 trên bộ nhớ hai khe cùng các nút **Download**, **Cancel**, **Retry**, **Select** và **Remove**. Mở Settings không tự tải model và không bao giờ tự chuyển sang đám mây khi đã chọn Local hoặc thiếu model. Phần đọc to chỉ liệt kê giọng hệ thống được đánh dấu là cục bộ (`localService === true`) cùng Gemini, OpenAI, ElevenLabs, Fish Audio và VieNeu, lưu riêng ID giọng và API key mã hóa (DPAPI/Secret Service) cho từng nhà cung cấp. Danh sách giọng đám mây chỉ tải khi bạn bấm làm mới; **Translate and read** xin phép riêng cho bước dịch, và nghe thử hay đọc trả lời bằng giọng đám mây luôn hiện lời nhắc chấp thuận nêu rõ nhà cung cấp, phạm vi văn bản và chi phí có thể phát sinh. Trên Linux, Orbit coi các giọng Speech Dispatcher là giọng cục bộ. Trước khi đọc văn bản nhạy cảm, hãy kiểm tra xem bộ tổng hợp giọng nói đã cấu hình có hoạt động ngoại tuyến không.
 
@@ -187,7 +187,7 @@ Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệ
 <br>
 
 - Orbit copy tạm đoạn chữ đã chọn để đọc rồi trả lại clipboard như cũ. Trình quản lý clipboard có thể ghi lại lần copy đó.
-- Giọng đọc online gửi đoạn cần đọc tới Google hoặc OpenAI. Giọng của Windows chạy offline.
+- Trước mỗi phiên, bạn có thể xem dịch vụ nào nhận âm thanh để chuyển thành chữ, nhận nội dung trò chuyện để trả lời và nhận câu trả lời để đọc. Dịch vụ đám mây có thể tính phí. Khi đổi nơi nhận, phiên thoại kết thúc.
 - Lịch sử tắt sẵn. Nếu bật, kết quả được giữ trên máy 7 ngày.
 - Điều khiển máy tính từ chối gõ vào ô mật khẩu.
 

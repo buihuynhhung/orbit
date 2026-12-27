@@ -10,7 +10,7 @@
 <p align="center">Developed from <a href="https://github.com/Yasine8710/orbit">Orbit by Yasine8710</a>. Website and user guide: <a href="https://orbitcompanion.vercel.app/en/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
-  <a href="https://orbitcompanion.vercel.app/en/guide/#offline-voice">1.5.0 · Offline Voice</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#offline-voice">Dictate offline with whisper.cpp or pick offline and cloud playback voices</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0">1.6.0 · Voice Companion</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#voice-companion">Talk to Orbit and interrupt spoken replies</a>
 </p>
 
 <p align="center">
@@ -162,7 +162,7 @@ You can change them in Settings.
 
 **Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Use the final server URL. Completion requests do not follow redirects. Voice and computer control have separate permissions. Open **Settings → Privacy** to manage the same sharing switches as General. Under **Approved destinations**, revoke one host and port or confirm **Revoke all**. Orbit asks again the next time an action needs that approval. This leaves keys and history intact.
 
-**Voice Companion · 1.6.0** — Open the Companion panel and choose **Voice**. Check where audio, conversation text and replies go, then choose **Single turn** or **Continuous**. Pause for half a second to finish a question. **Interrupt** stops the reply before listening again. **Mute** keeps the mic off until you unmute. **End**, Esc or closing the panel ends the session. Voice turns share no windows and stay out of saved chats. For offline use, select local recognition, a local chat server and an offline system voice.
+**Voice Companion · [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0)** — Open the Companion panel and choose **Voice**. Check where audio, conversation text and replies go, then choose **Single turn** or **Continuous**. Pause for half a second to finish a question. **Interrupt** stops the reply before listening again. **Mute** keeps the mic off until you unmute. **End**, Esc or closing the panel ends the session. Voice turns share no windows and stay out of saved chats. For offline use, select local recognition, a local chat server and an offline system voice.
 
 **Offline Voice · 1.5.0 (Local dictation & playback voices).** Choose microphone recognition separately from answer processing and playback in **Settings → Voice**. On-device recognition uses `whisper.cpp` with the compiled `whisper-small-q5-1` bundle (`ggml-small-q5_1.bin`, `181.3 MiB`, MIT), verified with SHA-256 across two-slot storage with explicit **Download**, **Cancel**, **Retry**, **Select** and **Remove** actions. Opening Settings starts no download and there is no automatic cloud fallback when Local is selected or missing. Playback lists only system voices marked as local (`localService === true`) alongside Gemini, OpenAI, ElevenLabs, Fish Audio and VieNeu, each with its own saved voice ID and DPAPI/Secret Service API key. Cloud voice lists load only on explicit refresh, **Translate and read** authorizes the translation route separately, and cloud voice preview or spoken replies show a consent prompt naming the provider, text scope and possible charges before sending. On Linux, Orbit treats Speech Dispatcher voices as local. Check that your configured speech engine works offline before reading sensitive text.
 
@@ -199,9 +199,9 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 <br>
 
 - Orbit briefly copies your selection to read it, then restores your clipboard. A clipboard manager may record that copy.
-- Online read-aloud voices send the spoken text to Google or OpenAI. The Windows voices work offline.
+- Voice Companion sends audio to the recognizer, conversation text to the chat model and replies to the playback engine you review before starting. Cloud services may charge for use. Changing a destination ends the session.
 - Action history is off by default. If you turn it on, results stay on your PC for 7 days.
-- Chat and Companion keep conversations in memory. If you change the provider or server address, start a new conversation or switch back to continue. Changing only the model keeps the conversation.
+- Typed Companion conversations stay in memory. Chat can also save conversations locally if you enable history. If you change the provider or server address, start a new conversation or switch back to continue. Changing only the model keeps the conversation.
 - Computer control refuses to type in password fields.
 
 </details>

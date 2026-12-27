@@ -2,15 +2,17 @@
 
 ## 1.6.0 Voice Companion
 
-Development branch based on 1.5.1. The [session adapter](../src/crates/orbit-app/src/companion_voice.rs) connects the panel to the existing recorder, recognition, chat review and playback services. Single-turn and continuous sessions require a fresh choice. A destination change ends the session. No new settings or stored conversation files are involved.
+[v1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0) shipped on 2026-12-27 at `7320442` from [PR #47](https://github.com/buihuynhhung/orbit/pull/47), merged at `1059639`. The [session adapter](../src/crates/orbit-app/src/companion_voice.rs) connects the panel to the existing recorder, recognition, chat review and playback services. Single-turn and continuous sessions require a fresh choice. A destination change ends the session. No new settings or stored conversation files are involved.
 
-On Windows x64, 513 filtered workspace tests and the separate Whisper fixture passed. Formatting, Clippy, 108 JavaScript tests, 14 Python release tests and both locked release builds passed. The Windows run retains the existing orbit-linux unused dependency warning. The manifests remain at 1.5.1 until the release workflow applies the tested 1.6.0 automatic version.
+On Windows x64, 513 filtered workspace tests and the separate Whisper fixture passed. Formatting, Clippy, 108 JavaScript tests, 14 Python release tests and both locked release builds passed. The Windows run retains the existing orbit-linux unused dependency warning. The [Windows](https://github.com/buihuynhhung/orbit/actions/runs/52106279967) and [Linux](https://github.com/buihuynhhung/orbit/actions/runs/52106279853) checks passed on the merge commit.
 
-Windows checks cover synthetic capture, interruption, muting, cancellation, stale callbacks, private endpoint changes and a loopback chat request. Headless Edge checked the panel in all eight interface languages and exercised recorder start and stop with a fake audio device. Each of two synthetic Web Audio utterances produced exactly one WAV. These tests do not establish speaker echo suppression, OS permission revocation, native focus, shortcut or clipboard behavior, Linux playback, or the absence of external traffic on a fully local desktop. See the [live acceptance checklist](ROADMAP.md#16-two-way-voice-conversations). No release has been published from this branch.
+The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/52106279963) built Windows x64 and Linux x64/ARM64, verified packages and published 12 assets plus `SHA256SUMS`. All 12 entries match the SHA-256 digests reported by GitHub. This comparison used release metadata and the published checksum file.
+
+Windows checks cover synthetic capture, interruption, muting, cancellation, stale callbacks, private endpoint changes and a loopback chat request. Headless Edge checked the panel in all eight interface languages and exercised recorder start and stop with a fake audio device. Each of two synthetic Web Audio utterances produced exactly one WAV. These tests do not establish speaker echo suppression, OS permission revocation, native focus, shortcut or clipboard behavior, Linux playback, or the absence of external traffic on a fully local desktop. See the [live acceptance checklist](ROADMAP.md#16-two-way-voice-conversations).
 
 ## 1.5.0 Offline Voice and follow-up checks
 
-[v1.5.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.5.0) shipped at `b6ebbc8` after PR #45. The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/52084234164) built `a346a0f`. The follow-up fixes below target the next patch. `UPDATES_ENABLED` remains `false`.
+[v1.5.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.5.0) shipped at `b6ebbc8` after PR #45. The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/52084234164) built `a346a0f`. The follow-up fixes shipped in [v1.5.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.5.1) at `179032b`. `UPDATES_ENABLED` remains `false`.
 
 ### Windows x64 local verification (2026-12-27)
 
@@ -46,9 +48,8 @@ On `52be35a`, [Windows](https://github.com/buihuynhhung/orbit/actions/runs/52083
 
 The subsequent offline voice fix requires `localService === true` in both Settings and playback. Two synthetic checks reproduced selection of voices with missing metadata before the fix. All 95 JS tests passed locally afterward. The Linux bridge labels Speech Dispatcher voices as local. Confirm the configured backend works without external traffic during desktop testing.
 
-### Remaining pre-release checks
+### Remaining desktop checks
 
-- Run hosted `.github/workflows/release.yml` with `dry_run=true` and `bump=auto` on the exact follow-up commit and confirm version `1.5.1`, all 12 checksum-verified Windows + Linux x64/ARM64 assets and skipped publish job.
 - Verify clean-machine native library loading (Windows without BuildTools/LLVM and Linux x64/ARM64 AppImage/DEB/RPM).
 - Execute disposable interactive desktop checks on Windows 10/11, Linux X11 and GNOME Wayland: fresh install, upgrade from `1.4.4` and `1.5.0`, restart, uninstall, live microphone/speaker audio, focus/Esc/clipboard preservation, light/dark/RTL/narrow UI and parity rows F-41/42, F-50–56, F-70–75, F-87. Parity rows remain `done` pending dated live desktop evidence.
 

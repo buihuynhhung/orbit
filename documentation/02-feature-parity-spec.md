@@ -349,6 +349,10 @@ Features of this fork only (buihuynhhung/orbit), not in Orbit 0.0.18; the differ
 
 ### Release evidence
 
+#### Voice Companion 1.6.0
+
+[PR #47](https://github.com/buihuynhhung/orbit/pull/47) shipped in [v1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0). [CI and packaging](../docs/PROJECT_STATUS.md#160-voice-companion) passed. The [live checklist](../docs/ROADMAP.md#16-two-way-voice-conversations) remains open for native microphone, playback, focus and offline traffic checks.
+
 #### OV-07 release readiness
 
 **Hold publication.** Local review on 2026-12-27, Windows x86_64, branch `codex/ov-07-release-evidence` based on synced `main` (`8d2b1ad`, `v1.4.4`). No release commit, tag or workflow dispatch was made during this check. `UPDATES_ENABLED` remains `false`.
