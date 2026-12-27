@@ -1,6 +1,6 @@
 # Orbit Companion engineering handoff after 1.4.1
 
-[Orbit Companion 1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) is the released baseline for further work. [Project status](PROJECT_STATUS.md) records the hosted builds, downloaded package checks and remaining desktop coverage. [Offline Voice](ROADMAP.md#15-local-speech-recognition-and-selectable-playback-voices) has local OV-02 and OV-03 changes. [OV-01](OV-01.md) is paused with sherpa-onnx Whisper Small INT8-30 and Silero VAD as the preferred candidate. Production selection remains open.
+[Orbit Companion 1.4.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.1) is the released baseline for further work. [Project status](PROJECT_STATUS.md) records the hosted builds, downloaded package checks and remaining desktop coverage. [Offline Voice](ROADMAP.md#15-local-speech-recognition-and-selectable-playback-voices) has OV-02 and OV-03 merged on `main` behind an empty catalog, and [OV-01](OV-01.md) selected **whisper.cpp** with **GGML multilingual Small Q5_1 (`ggml-small-q5_1.bin`)** (`181.3 MiB`, MIT), with Linux x64/ARM64 and native packaging verification tracked for OV-04 and OV-07.
 
 ## 1.4.1 patch handoff
 

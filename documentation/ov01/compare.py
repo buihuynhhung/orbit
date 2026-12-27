@@ -37,25 +37,27 @@ def main():
     if decisions.keys() != items.keys():
         raise ValueError("VAD fixture mismatch")
     results = {}
-    for size in ("base", "small"):
-        for engine in ("int8", "onnx", "int8-30", "cpp"):
-            tag = size + "-" + engine
-            raw = read(tag)
-            rows = raw.pop("rows")
-            if rows.keys() != items.keys():
-                raise ValueError(tag)
-            result = results[tag] = raw
-            result["controls"] = {k: r["false"] for k, r in rows.items() if not items[k]}
-            for label, prefixes in (("vi", ("vi-",)), ("en", ("en-",)),
-                                    ("original", ("mix-",)), ("added", ("extra-",)),
-                                    ("mixed", ("mix-", "extra-"))):
-                keys = [k for k in items if k.startswith(prefixes)]
-                plain = summarize([rows[k] for k in keys])
-                combined = summarize([gated(items[k], rows[k], decisions[k]) for k in keys])
-                if plain["totals"] == combined["totals"]:
-                    combined.pop("totals")
-                result[label] = dict(**plain, with_gate=combined)
-            print(tag, result["mixed"]["totals"], result["mixed"]["with_gate"]["p95_ms"])
+    runs = [(size, engine) for size in ("base", "small")
+            for engine in ("int8", "onnx", "int8-30", "cpp")]
+    runs.append(("small", "cpp-q5_1"))
+    for size, engine in runs:
+        tag = size + "-" + engine
+        raw = read(tag)
+        rows = raw.pop("rows")
+        if rows.keys() != items.keys():
+            raise ValueError(tag)
+        result = results[tag] = raw
+        result["controls"] = {k: r["false"] for k, r in rows.items() if not items[k]}
+        for label, prefixes in (("vi", ("vi-",)), ("en", ("en-",)),
+                                ("original", ("mix-",)), ("added", ("extra-",)),
+                                ("mixed", ("mix-", "extra-"))):
+            keys = [k for k in items if k.startswith(prefixes)]
+            plain = summarize([rows[k] for k in keys])
+            combined = summarize([gated(items[k], rows[k], decisions[k]) for k in keys])
+            if plain["totals"] == combined["totals"]:
+                combined.pop("totals")
+            result[label] = dict(**plain, with_gate=combined)
+        print(tag, result["mixed"]["totals"], result["mixed"]["with_gate"]["p95_ms"])
     path = bench.ROOT / "comparison.json"
     path.write_text(json.dumps(dict(vad=vad, engines=results), indent=2), encoding="utf8")
 

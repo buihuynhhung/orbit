@@ -57,6 +57,8 @@ foreach ($size in 'base','small') {
         if ($LASTEXITCODE) { throw "$size-$engine" }
     }
 }
+& $py -B documentation/ov01/paired.py small cpp-q5_1
+if ($LASTEXITCODE) { throw "small-cpp-q5_1" }
 & $py -B documentation/ov01/compare.py
 & $py -B documentation/ov01/stress.py
 ```

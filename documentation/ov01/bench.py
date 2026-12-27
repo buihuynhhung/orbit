@@ -72,16 +72,26 @@ def model_prefix(size):
     return ROOT / f"sherpa-onnx-whisper-{size}/{size}-"
 
 
-def load(engine, size="base"):
-    prefix = str(model_prefix(size))
+def cpp_model_path(size, engine="cpp"):
+    if size not in ("base", "small"):
+        raise ValueError(size)
     if engine == "cpp":
+        return ROOT / f"ggml-{size}.bin"
+    if engine == "cpp-q5_1" and size == "small":
+        return ROOT / "ggml-small-q5_1.bin"
+    raise ValueError(f"{size}-{engine}")
+
+
+def load(engine, size="base"):
+    if engine in ("cpp", "cpp-q5_1"):
         from pywhispercpp.model import Model
-        path = ROOT / f"ggml-{size}.bin"
+        path = cpp_model_path(size, engine)
         assert path.is_file()
         model = Model(str(path.resolve()), context_params={"use_gpu": False},
                       n_threads=4, language="auto", translate=False, no_context=True,
                       temperature_inc=0.0, print_progress=False)
         return lambda x: " ".join(s.text for s in model.transcribe(x))
+    prefix = str(model_prefix(size))
     import sherpa_onnx
     suffix, limit = settings(engine)
     model = sherpa_onnx.OfflineRecognizer.from_whisper(

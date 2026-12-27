@@ -9,8 +9,11 @@ class Metrics(unittest.TestCase):
         for row in fixtures.EXTRA:
             self.assertEqual({s[:3] for s in row}, {"vi:", "en:"})
         self.assertEqual(bench.model_prefix("small").name, "small-")
+        self.assertEqual(bench.cpp_model_path("small", "cpp-q5_1").name, "ggml-small-q5_1.bin")
         with self.assertRaises(ValueError):
             bench.model_prefix("small.en")
+        with self.assertRaises(ValueError):
+            bench.cpp_model_path("base", "cpp-q5_1")
 
     def test_gate(self):
         import gate
