@@ -10,7 +10,7 @@
 <p align="center">Developed from <a href="https://github.com/Yasine8710/orbit">Orbit by Yasine8710</a>. Website and user guide: <a href="https://orbitcompanion.vercel.app/en/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0">1.4.0 · Conversation History</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#conversation-history">Resume saved chats or use Temporary Chat</a>
+  <a href="https://orbitcompanion.vercel.app/en/guide/#offline-voice">1.5.0 · Offline Voice</a> · <a href="https://orbitcompanion.vercel.app/en/guide/#offline-voice">Dictate offline with whisper.cpp or pick offline and cloud playback voices</a>
 </p>
 
 <p align="center">
@@ -124,7 +124,7 @@ The full list, with the reasons, is in [documentation/01-vision-and-scope.md](do
 
 ### Windows 10 or 11
 
-1. **[Download Orbit Companion](../../releases/latest/download/Orbit-Companion-Setup.exe)** and open the file. It is under 5 MB.
+1. **[Download Orbit Companion](../../releases/latest/download/Orbit-Companion-Setup.exe)** and open the file. It is under 8 MB.
 2. If Windows says it "protected your PC", click **More info**, then **Run anyway**. The installer is not signed yet.
 3. Double-click the Orbit icon next to the clock, open **AI provider**, and connect an AI:
 
@@ -160,6 +160,8 @@ You can change them in Settings.
 
 **Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Use the final server URL. Completion requests do not follow redirects. Voice and computer control have separate permissions. Open **Settings → Privacy** to manage the same sharing switches as General. Under **Approved destinations**, revoke one host and port or confirm **Revoke all**. Orbit asks again the next time an action needs that approval. This leaves keys and history intact.
 
+**Offline Voice · 1.5.0 (Local dictation & playback voices).** Choose microphone recognition separately from answer processing and playback in **Settings → Voice**. On-device recognition uses `whisper.cpp` with the compiled `whisper-small-q5-1` bundle (`ggml-small-q5_1.bin`, `181.3 MiB`, MIT), verified with SHA-256 across two-slot storage with explicit **Download**, **Cancel**, **Retry**, **Select** and **Remove** actions. Opening Settings starts no download and there is no automatic cloud fallback when Local is selected or missing. Playback lists only confirmed offline system voices (`localService !== false`) alongside Gemini, OpenAI, ElevenLabs, Fish Audio and VieNeu, each with its own saved voice ID and DPAPI/Secret Service API key. Cloud voice lists load only on explicit refresh, **Translate and read** authorizes the translation route separately, and cloud voice preview or spoken replies show a consent prompt naming the provider, text scope and possible charges before sending.
+
 **Conversation History · [1.4.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0) (Conversation History & Temporary Chat).** Opt-in local storage for full Chat text, kept off by default for fresh installs and upgrades and stored separately from action history (`chat-history.json`, written atomically with `0o600` permissions on Linux). Enable **Save chat conversations** in **Settings → History** to search, resume, rename, pin and delete chats right from the Chat **History** drawer, with configurable retention (7, 30, 90 days or until deleted; pinned chats stay until deleted). Enabling history never saves earlier open chats retroactively, and **Temporary** chat always bypasses storage even when history is on. Raw attachments, screenshots, microphone recordings, API credentials and private Custom URL paths are never persisted. Opening a saved chat sends nothing; continuing it on a different destination follows the 1.3.0 local-to-remote warning, empty-context default and one-time transfer review rules.
 
 **Saving chats in 1.4.1.** After clearing saved chats, deleting the open chat or turning off conversation history, start a new chat to save future turns with history enabled. If all 100 saved chats are pinned, unpin or delete one to make room before the next save.
@@ -181,7 +183,7 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 | **Your text** | Goes to the AI you chose, and only when you pick an action. With Ollama it stays on your PC. |
 | **Your API key** | Stays on your PC, encrypted. It is sent only to the AI it belongs to. |
 | **Screen text and screenshots** | The picture is never sent. Orbit reads the words on your PC. |
-| **Your voice** | Voice commands are off by default. Gemini receives audio for recognition. In the development build, Settings > Voice separates recognition from playback. Selecting Local (unavailable) blocks recording until you explicitly choose Gemini again. The local model list is empty pending approval. Opening Settings starts no download. |
+| **Your voice** | Voice commands are off by default. Recognition and playback are configured separately in **Settings → Voice**. Gemini stays the default recognizer; selecting **Local (`whisper.cpp`)** uses the verified `ggml-small-q5_1.bin` (`181.3 MiB`, MIT) bundle on your PC with explicit Download, Cancel, Retry, Select and Remove controls, zero automatic downloads and no cloud fallback. Playback supports confirmed offline system voices (`localService !== false`) and cloud voices (Gemini, OpenAI, ElevenLabs, Fish Audio, VieNeu) with per-provider voice IDs, encrypted keys, explicit voice refresh and consent prompts before cloud preview or spoken replies. |
 | **Computer control** | Experimental and off by default. It sends pictures of your screen to Google Gemini while it works. |
 | **What you are working in** | Off by default. If you turn on Share what I am working in, the name of the app and the title of the window in front go to your AI unless excluded or removed in preview. |
 | **The window you ask the companion about** | Off by default. If you turn on Let the companion see the window, a picture of that window, and on Windows the button names and text read in it, go to your AI when included in the question and allowed by the exclusion rules. Never while a password box has focus, never saved. |
@@ -202,7 +204,7 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 
 ## Releases and versions
 
-GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. After 1.4.0, automatic releases increment the patch (1.4.1, 1.4.2, …). Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
+GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. After 1.5.0, automatic releases increment the patch (1.5.1, 1.5.2, …). Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
 
 Orbit Companion does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
 

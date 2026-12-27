@@ -1,12 +1,42 @@
 # Orbit Companion project status
 
-## OV-02 speech routing and OV-03 model management (unreleased)
+## 1.5.0 Offline Voice release readiness (OV-01 through OV-07, pre-publication)
 
-PR #39 merged at `180c12c`. The [Windows](https://github.com/buihuynhhung/orbit/actions/runs/51942081904) and [Linux](https://github.com/buihuynhhung/orbit/actions/runs/51942081887) push checks passed for that baseline. [OV-01](OV-01.md) selected `whisper.cpp` with `ggml-small-q5_1.bin` (`181.3 MiB`, MIT); the compiled catalog remains empty until OV-04.
+**Pre-publication on `codex/ov-07-release-evidence`, branched from synced `main` (`8d2b1ad`, shipped `v1.4.4` built from PR #44 merge `3410be0`).** OV-01 through OV-06 are merged on `main`: PR #40 (`c3b9b3f`, OV-02/03), PR #41 (`685d158`, OV-01 decision), PR #42 (`1b37c09`, OV-04 `whisper.cpp` local STT), PR #43 (`c204581`, OV-05 offline/cloud playback voices) and PR #44 (`3410be0`, OV-06 consent notices, warm-up gating, redirect rejection and history isolation). Manifests on `main` remain `1.4.4` until release publication. `UPDATES_ENABLED` remains `false` in [updater.rs](../src/crates/orbit-app/src/updater.rs).
 
-OV-02 separates microphone recognition, request processing and playback. Fresh and upgraded installations keep Gemini recognition. The local preference survives restart but blocks capture. OV-03 adds [model management](ARCHITECTURE.md#speech-model-management-ov-03) behind an empty catalog. No model was downloaded. Local inference and native STT dependencies remain deferred. See [routing](ARCHITECTURE.md#speech-routing-ov-02-development-branch) and [dependencies](ROADMAP.md#dependencies-and-release-gates).
+### Windows x64 local verification (2026-12-27)
 
-Windows x64 local checks passed formatting, locked Clippy (existing Linux manifest warning), 459 Rust tests, 88 JavaScript tests and 14 Python release tests. Regression tests cover speech destination changes during manual input and selection capture, switching back after a change, revoking queued answer playback, stale scans after publication, status polling without full Settings reads and late replies after cancellation. Locked release builds of the Windows app and installer passed with the unchanged 1.4.1 version. Two desktop probes were filtered and one interactive Rust test was ignored. Native microphone use, live provider calls, visual and accessibility checks on Windows and Linux and Linux builds remain untested for this patch.
+- **Environment:** Windows x64 (`x86_64-pc-windows-msvc`), VS BuildTools 18 (`vcvars64.bat`), Ninja generator, `libclang==18.1.1` in `results/tmp/ov01/venv`.
+- **Rust gates:** `cargo fmt --all -- --check` passed; `cargo clippy --workspace --all-targets --locked -- -D warnings` passed (existing unused `orbit-core` dependency warning in `src/crates/orbit-linux/Cargo.toml` on Windows only).
+- **Rust tests (`cargo test --workspace --locked`):** **478 passed, 0 failed, 1 ignored** (`orbit-agent` 22, `orbit-app` 136 including `recognizer::tests::ov04_local_whisper_transcribes_real_ov01_fixture_when_available` against the local `ggml-small-q5_1.bin` fixture, `orbit-core` 241, `orbit-providers` 57, `orbit-setup` 0, `orbit-win` 22 + 1 ignored interactive desktop test `companion_refuses_hidden_and_covered_windows`).
+- **JavaScript tests (`node --test tests/*.cjs`):** **94/94 passed** across 12 files (including `recognition-settings.cjs`, `chat-dictation.cjs` and `playback-voices.cjs`).
+- **Python release tests (`unittest discover -s tests -p "test_release*.py" -v`):** **14/14 passed** after TDD update to [test_release_workflow.py](../tests/test_release_workflow.py) and [scripts/set_version.py](../scripts/set_version.py) (demonstrated 4 subtest failures before raising the `auto` floor from `1.4.0` to `1.5.0`).
+- **Locked Windows release builds:** `orbit.exe` = `7,119,872` bytes (`6.79 MiB`); `Orbit-Companion-Setup.exe` = `7,410,688` bytes (`7.07 MiB`). No portable ZIP was staged, and no installer or release workflow was executed.
+
+### OV-01 mixed-language summary (`small-cpp-q5_1`)
+
+Measured on Windows x64 (Ryzen 5 5500GT, 4 CPU threads, 38 frozen synthetic clips, offline). See [OV-01.md](OV-01.md) and [paired-windows-x64.json](../documentation/ov01/paired-windows-x64.json).
+
+- **Model:** `whisper-small-q5-1` (`ggml-small-q5_1.bin`, `190,085,487` bytes / `181.3 MiB`, SHA-256 `ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb`, MIT).
+- **Accuracy:** VI controls `9.7%` WER / `4.8%` CER; EN controls `0.0%` WER / `0.0%` CER; Mixed 24 clips `36.7%` WER / `28.5%` CER (Original 8: `35.5%`, Added 16: `37.3%`), Mixed VI CER `19.0%`, English span hits `19/42`.
+- **Gate & performance:** Speech gate accepted `36/36` speech clips and produced `0` false outputs on silence/noise controls. Load `2233 ms`, peak RAM `424.9 MiB`, mixed median/p95 `6467 / 6738 ms` (gated p95 `6739 ms`, accepted CPU latency trade-off vs provisional 3 s target).
+
+### Playback verification matrix
+
+| Engine | Preview | Spoken reply | Stop / Cancel | Failure recovery | Evidence type |
+| --- | --- | --- | --- | --- | --- |
+| System (offline, `localService !== false`) | Filtered local-only list; no cloud consent prompt | Bound to playback job; offline only | Cancels independently of recording | Missing/unconfirmed voices report setup guidance; no cloud fallback | JS/unit mocks (`playback-voices.cjs`, `speech.rs`); live OS audio untested |
+| Gemini | Fixed sample with provider consent prompt | Warm-up gated on route/consent; redirects rejected | Cancels stream/job cleanly | Plain error; no silent switch or auto-replay | Loopback mock (`tts.rs`, `pipeline.rs`) & JS mocks; live API untested |
+| OpenAI | Fixed sample with provider consent prompt | Bound to playback job; redirects rejected | Cancels stream/job cleanly | Plain error; HTTP error mapping verified | Loopback mock (`tts.rs`) & JS mocks; live API untested |
+| ElevenLabs | Fixed sample with provider consent prompt; explicit voice refresh | Per-provider voice ID & key; redirects rejected | Cancels stream/job cleanly | Missing key/voice/quota/timeout surface error; no auto-replay | Loopback mock (`tts.rs`) & JS mocks; live API untested |
+| Fish Audio | Fixed sample with provider consent prompt; explicit voice refresh | Per-provider `reference_id` & key; redirects rejected | Cancels stream/job cleanly | Missing key/voice/quota/timeout surface error; no auto-replay | Loopback mock (`tts.rs`) & JS mocks; live API untested |
+| VieNeu | Fixed sample with provider consent prompt; explicit voice refresh | Per-provider `voice` & key; redirects rejected | Cancels stream/job cleanly | Missing key/voice/quota/timeout surface error; no auto-replay | Loopback mock (`tts.rs`) & JS mocks; live API untested |
+
+### Remaining pre-release checks
+
+- Run hosted `.github/workflows/release.yml` with `dry_run=true` and `bump=auto` on the exact OV-07 PR commit; confirm version `1.5.0`, all 12 checksum-verified Windows + Linux x64/ARM64 assets and skipped publish job.
+- Verify clean-machine native library loading (Windows without BuildTools/LLVM and Linux x64/ARM64 AppImage/DEB/RPM).
+- Execute disposable interactive desktop checks on Windows 10/11, Linux X11 and GNOME Wayland: fresh install, upgrade from `1.4.4`, restart, uninstall, live microphone/speaker audio, focus/Esc/clipboard preservation, light/dark/RTL/narrow UI and parity rows F-41/42, F-50–56, F-70–75, F-87. Parity rows remain `done` pending dated live desktop evidence.
 
 ## 1.4.1 Chat privacy and history patch (released 2026-12-26)
 

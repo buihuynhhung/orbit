@@ -130,6 +130,15 @@
         <p>You can change any of them in Settings.</p>
 
         <h2 id="privacy">7. What leaves your PC</h2>
+        <h3 id="offline-voice">Offline Voice · 1.5.0 (Local Dictation &amp; Playback Voices)</h3>
+        <p>Separate microphone recognition from answer processing and read-aloud playback in <b>Settings → Voice</b>. On-device dictation runs <code>whisper.cpp</code> with the compiled <code>whisper-small-q5-1</code> bundle (<code>ggml-small-q5_1.bin</code>, <code>181.3 MiB</code>, MIT license) with no GPU or cloud account required.</p>
+        <ol>
+          <li><b>Download and manage the local model:</b> Opening Settings never starts a download. Select <b>Local (whisper.cpp)</b> and click <b>Download</b> to fetch <code>ggml-small-q5_1.bin</code> into SHA-256 verified two-slot storage. Use <b>Cancel</b>, <b>Retry</b>, <b>Select</b> or <b>Remove</b> explicitly; missing or broken models never fall back to Gemini.</li>
+          <li><b>Offline and cloud playback voices:</b> System playback lists only confirmed offline voices (<code>localService !== false</code>). You can also pick Gemini, OpenAI, ElevenLabs, Fish Audio or VieNeu, each with its own persisted voice ID and encrypted API key (DPAPI on Windows, Secret Service on Linux). Cloud voice lists refresh only on explicit request.</li>
+          <li><b>Consent and isolation:</b> <b>Translate and read</b> (<kbd>Ctrl+Alt+T</kbd>) authorizes the translation route separately from the playback voice. Before testing a cloud voice or enabling spoken replies, Orbit displays a consent prompt naming the provider, text scope and possible charges. Microphone audio and unsent drafts stay off disk.</li>
+          <li><b>CPU limits and recovery:</b> On the Windows x64 CPU benchmark (Ryzen 5 5500GT, 4 threads), the model uses <code>424.9 MiB</code> peak RAM, <code>2.2 s</code> load time and <code>6.74 s</code> gated p95 latency on mixed Vietnamese–English clips (<code>9.7%</code> Vietnamese WER, <code>0.0%</code> English WER, <code>36.7%</code> mixed WER). Use <b>Retry</b> or remove a partial slot if a download fails; cloud playback errors report plainly without switching providers or auto-replaying potentially billable requests.</li>
+        </ol>
+
         <h3 id="conversation-history"><a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.4.0">Conversation History · 1.4.0</a> (Conversation History &amp; Temporary Chat)</h3>
         <p>Opt-in local storage for full <b>Chat</b> (<kbd>Alt+Q</kbd>) conversations—off by default and stored separately from action history—so you can search and resume chats on your PC.</p>
         <ol>
