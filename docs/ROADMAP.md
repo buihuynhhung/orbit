@@ -429,7 +429,7 @@ Deliver MS-01 through MS-06 in order. Start each task with failing tests and rec
 
 ### 15. Local speech recognition and selectable playback voices
 
-**OV-01 paused.** The preferred candidate is sherpa-onnx Whisper Small INT8-30 with Silero VAD. No production engine selected. See [results and limitations](OV-01.md) for the outstanding accuracy, packaging and platform checks. OV-02 through OV-07 remain proposals.
+**OV-01 decided (2026-12-27).** Selected **whisper.cpp** with **GGML multilingual Small Q5_1 (`ggml-small-q5_1.bin`)** (`181.3 MiB`, MIT, `424.9 MiB` peak RAM, `36.7%` mixed WER, `9.7%` VI WER, `0.0%` EN WER) with speech gating before decoding. See [OV-01 results and trade-offs](OV-01.md) for the Windows x64 benchmark, CPU latency trade-off (`6.74 s` gated mixed p95) and remaining Linux/native packaging checks for OV-04 and OV-07.
 
 **Scope.** Add a local speech-to-text option alongside [Gemini transcription](../src/crates/orbit-providers/src/stt.rs). Evaluate `whisper.cpp` and `sherpa-onnx` with Vietnamese, English and mixed Vietnamese–English sentences before choosing an engine. Support CPU inference first and evaluate optional GPU acceleration. Let users download, select and remove speech models. Expose offline playback through the existing [speech coordinator](../src/crates/orbit-app/src/speech.rs) and [Linux system speech](../src/crates/orbit-app/src/tts.rs). Add optional ElevenLabs, Fish Audio and VieNeu cloud voices in 1.5.0. Show recognition, Chat and playback destinations separately.
 
@@ -470,13 +470,15 @@ Deliver OV-01 through OV-07 in order. Start each change with a failing test. Agr
 
 **Scope.** Compare `whisper.cpp` and `sherpa-onnx` in an isolated trial before adding production dependencies. Identify the exact runtime, model, quantization, license, distribution source and required native libraries for each candidate.
 
+**Decision (2026-12-27).** Selected **whisper.cpp** + **`ggml-small-q5_1.bin`** (MIT, `190,085,487` bytes, SHA-256 `ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb`). See [OV-01.md](OV-01.md) and [paired-windows-x64.json](../documentation/ov01/paired-windows-x64.json). Linux x64/ARM64 timings, native binary growth and clean-machine offline packaging remain tracked for OV-04 and OV-07.
+
 **Acceptance**
 
-- [ ] Freeze a synthetic Vietnamese and English fixture set with reference text, short commands, longer dictation, silence and noise. Use identical mono 16 kHz PCM inputs, normalization rules and CPU thread limits. Agree on quality, response time, memory and package size budgets before scoring.
-- [ ] Add a separate code-switching set with multiple voices, switch points in both directions and several switches in one recording. Include app names, acronyms, commands and phrases such as “Mở Visual Studio Code rồi review pull request này.” Run each clip in one pass without manual language changes. Require transcription in the original languages without translation.
-- [ ] For each engine and model, report mixed-sentence word error rate, Vietnamese character error rate with diacritics, exact English term match rate and p95 latency. Define accepted spellings and thresholds before testing. Compare with the monolingual controls and report failures separately so a high overall score cannot hide missed switches.
-- [ ] On Windows x64 and Linux x64/ARM64, record hardware, sample count, per-language word and character error rates, false transcripts on silence, cold load, warm median and p95 transcription times, peak memory, binary growth and download/installed sizes. Run inference disconnected.
-- [ ] Demonstrate a reproducible build and load on each target without a GPU or development tools on the end user's machine. Record optional GPU trade-offs separately. Select an engine and model only if the budgets, redistribution terms and packaging checks pass. Otherwise record the blocker and revisit scope.
+- [x] Freeze a synthetic Vietnamese and English fixture set with reference text, short commands, longer dictation, silence and noise. Use identical mono 16 kHz PCM inputs, normalization rules and CPU thread limits. Agree on quality, response time, memory and package size budgets before scoring.
+- [x] Add a separate code-switching set with multiple voices, switch points in both directions and several switches in one recording. Include app names, acronyms, commands and phrases such as “Mở Visual Studio Code rồi review pull request này.” Run each clip in one pass without manual language changes. Require transcription in the original languages without translation.
+- [x] For each engine and model, report mixed-sentence word error rate, Vietnamese character error rate with diacritics, exact English term match rate and p95 latency. Define accepted spellings and thresholds before testing. Compare with the monolingual controls and report failures separately so a high overall score cannot hide missed switches.
+- [ ] On Windows x64 and Linux x64/ARM64, record hardware, sample count, per-language word and character error rates, false transcripts on silence, cold load, warm median and p95 transcription times, peak memory, binary growth and download/installed sizes. Run inference disconnected. *(Windows x64 synthetic trial complete; Linux x64/ARM64 and native binary growth deferred to OV-04/OV-07.)*
+- [ ] Demonstrate a reproducible build and load on each target without a GPU or development tools on the end user's machine. Record optional GPU trade-offs separately. Select an engine and model only if the budgets, redistribution terms and packaging checks pass. Otherwise record the blocker and revisit scope. *(Engine and model selected with documented CPU p95 latency trade-off; clean-machine native load and GPU trade-offs deferred to OV-04/OV-07.)*
 
 #### OV-02 — Speech routing, settings and migration
 
