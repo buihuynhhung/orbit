@@ -15,6 +15,8 @@ cargo metadata --manifest-path src/Cargo.toml --locked --no-deps --format-versio
 
 **Windows 10/11 x64.** Use Rust's MSVC toolchain, Visual Studio C++ Build Tools with a Windows SDK and resource compiler, `cmake` (with Ninja when building under VS 2026 Build Tools), `libclang` (set `LIBCLANG_PATH` to its DLL directory for `whisper-rs-sys` bindings), and the WebView2 runtime. Check that `rustc -Vv` reports `x86_64-pc-windows-msvc`. Both [app](../src/crates/orbit-app/build.rs) and [installer](../src/crates/orbit-setup/build.rs) compile icon resources. Source and portable runs need WebView2 available before launch.
 
+The published Windows x64 1.5.0 executable imports `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll`. Setup checks WebView2 only. For a clean system, use the [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170). Check both the installed and portable executable on a machine without developer tools.
+
 **Linux.** The [Linux workflow](../.github/workflows/linux.yml) uses Ubuntu 22.04. For Ubuntu or Debian, install the [build prerequisites](../CONTRIBUTING.md#set-up), including `cmake` and `libclang-dev` for `whisper-rs`.
 
 ```sh
@@ -83,8 +85,9 @@ Full tests include real screen capture and a Windows foreground-app probe. For a
 cargo test --workspace --locked --no-fail-fast -- --skip the_real_screen_can_be_captured --skip the_foreground_app_can_be_read
 ```
 
+- From `src/`, run `cargo test --locked -p orbit-app ov04_local_whisper -- --ignored` with `ggml-small-q5_1.bin` and the synthetic `en-0-3.wav` in the repository’s `results/tmp/ov01/`. This explicit test fails if either file is missing. The default suite marks it ignored.
 - Check chat dictation with `cargo test --locked -p orbit-app dictation_tests` and `node --test ../tests/chat-dictation.cjs` from `src/`. The page tests use a synthetic microphone and a transcription stub. They simulate native hide notifications without opening a desktop window.
-- Check chat model switching, reviewed transfers, conversation history and Temporary Chat with `node --test ../tests/chat-privacy.cjs ../tests/chat-history.cjs` from `src/`, or run the full embedded JS suite with `node --test tests/*.cjs` from the repository root (94 tests across 12 files, including `recognition-settings.cjs`, `chat-dictation.cjs` and `playback-voices.cjs`).
+- Check chat model switching, reviewed transfers, conversation history and Temporary Chat with `node --test ../tests/chat-privacy.cjs ../tests/chat-history.cjs` from `src/`, or run the full embedded JS suite with `node --test tests/*.cjs` from the repository root (95 tests across 12 files, including `recognition-settings.cjs`, `chat-dictation.cjs` and `playback-voices.cjs`).
 - Run the companion turn checks with `cargo test --locked -p orbit-app turn_tests` and `node --test ../tests/companion-turns.cjs` from `src/`. The bridge tests use the Node.js test runner and a simulated panel. Native actions use fake input sinks.
 - Narrow a run with `cargo test --locked -p orbit-core companion` or `cargo test --locked -p orbit-agent`. Provider fixtures bind ephemeral loopback ports (IPv6 preferred, IPv4 fallback) in [testutil.rs](../src/crates/orbit-providers/src/testutil.rs). `--offline` only affects Cargo dependency resolution. A sandbox can still block the test sockets.
 - To investigate intermittent failures, compare `cargo test --locked -p orbit-providers --lib` with `cargo test --locked -p orbit-providers --lib -- --test-threads=1`. For [P0 #4](ROADMAP.md), run each named test in [the failure report](PROJECT_STATUS.md#reproducing-the-failures) individually with `-- --exact <name>`, then run each mode five consecutive times on Windows and Linux. Record toolchains, counts and failures without retrying failed tests. A filtered or serial result does not replace the full gate.

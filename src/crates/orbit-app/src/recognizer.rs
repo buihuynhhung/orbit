@@ -465,12 +465,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ov04_local_whisper_transcribes_real_ov01_fixture_when_available() {
-        let model_src = Path::new("../../results/tmp/ov01/ggml-small-q5_1.bin");
-        let wav_src = Path::new("../../results/tmp/ov01/en-0-3.wav");
-        if !model_src.is_file() || !wav_src.is_file() {
-            return;
-        }
+    #[ignore = "requires the OV-01 model and synthetic WAV in results/tmp/ov01"]
+    async fn ov04_local_whisper_transcribes_real_ov01_fixture() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../results/tmp/ov01");
+        let model_src = fixtures.join("ggml-small-q5_1.bin");
+        let wav_src = fixtures.join("en-0-3.wav");
+        assert!(model_src.is_file(), "missing OV-01 model");
+        assert!(wav_src.is_file(), "missing OV-01 WAV");
         let tmp = Temp::new();
         let model = CATALOG[0];
         let dir = tmp.0.dir.join("speech-models").join(model.id).join("a");

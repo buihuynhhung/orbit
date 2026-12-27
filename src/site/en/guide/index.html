@@ -48,6 +48,7 @@
       </nav>
       <article>
         <h2 id="install-windows">1. Install on Windows 10 or 11</h2>
+        <p>If Orbit reports a missing MSVCP140.dll, VCRUNTIME140.dll or VCRUNTIME140_1.dll, install the latest <a href="https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170">Microsoft Visual C++ Redistributable (x64)</a> and reopen Orbit. This applies to both the installed and portable versions.</p>
         <ol>
           <li>Click <a data-download="windows" href="https://github.com/buihuynhhung/orbit/releases/latest">Download for Windows</a> and open the file. It is about 5 MB.</li>
           <li>If Windows says it <i>"protected your PC"</i>, click <b>More info</b>, then <b>Run anyway</b>. The installer is not signed yet, so Windows asks.</li>
@@ -134,7 +135,7 @@
         <p>Separate microphone recognition from answer processing and read-aloud playback in <b>Settings → Voice</b>. On-device dictation runs <code>whisper.cpp</code> with the compiled <code>whisper-small-q5-1</code> bundle (<code>ggml-small-q5_1.bin</code>, <code>181.3 MiB</code>, MIT license) with no GPU or cloud account required.</p>
         <ol>
           <li><b>Download and manage the local model:</b> Opening Settings never starts a download. Select <b>Local (whisper.cpp)</b> and click <b>Download</b> to fetch <code>ggml-small-q5_1.bin</code> into SHA-256 verified two-slot storage. Use <b>Cancel</b>, <b>Retry</b>, <b>Select</b> or <b>Remove</b> explicitly; missing or broken models never fall back to Gemini.</li>
-          <li><b>Offline and cloud playback voices:</b> System playback lists only confirmed offline voices (<code>localService !== false</code>). You can also pick Gemini, OpenAI, ElevenLabs, Fish Audio or VieNeu, each with its own persisted voice ID and encrypted API key (DPAPI on Windows, Secret Service on Linux). Cloud voice lists refresh only on explicit request.</li>
+          <li><b>Offline and cloud playback voices:</b> System playback lists only voices marked as local (<code>localService === true</code>). On Linux, Orbit treats Speech Dispatcher voices as local. Check that your configured speech engine works offline before reading sensitive text. You can also pick Gemini, OpenAI, ElevenLabs, Fish Audio or VieNeu, each with its own persisted voice ID and encrypted API key (DPAPI on Windows, Secret Service on Linux). Cloud voice lists refresh only on explicit request.</li>
           <li><b>Consent and isolation:</b> <b>Translate and read</b> (<kbd>Ctrl+Alt+T</kbd>) authorizes the translation route separately from the playback voice. Before testing a cloud voice or enabling spoken replies, Orbit displays a consent prompt naming the provider, text scope and possible charges. Microphone audio and unsent drafts stay off disk.</li>
           <li><b>CPU limits and recovery:</b> On the Windows x64 CPU benchmark (Ryzen 5 5500GT, 4 threads), the model uses <code>424.9 MiB</code> peak RAM, <code>2.2 s</code> load time and <code>6.74 s</code> gated p95 latency on mixed Vietnamese–English clips (<code>9.7%</code> Vietnamese WER, <code>0.0%</code> English WER, <code>36.7%</code> mixed WER). Use <b>Retry</b> or remove a partial slot if a download fails; cloud playback errors report plainly without switching providers or auto-replaying potentially billable requests.</li>
         </ol>

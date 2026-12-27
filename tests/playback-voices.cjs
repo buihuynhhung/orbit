@@ -42,6 +42,7 @@ function harness(initialVoices = [], confirmFn = () => false) {
 test("OV-05 system playback lists only confirmed local offline voices", () => {
   const { $, ctx } = harness([
     { name: "Microsoft Online Voice", lang: "vi-VN", localService: false },
+    { name: "Unknown", lang: "vi-VN" },
     { name: "Microsoft An Desktop", lang: "vi-VN", localService: true },
     { name: "Microsoft David Desktop", lang: "en-US", localService: true },
   ]);
@@ -51,10 +52,24 @@ test("OV-05 system playback lists only confirmed local offline voices", () => {
   assert.ok(values.includes("Microsoft An Desktop"));
   assert.ok(values.includes("Microsoft David Desktop"));
   assert.ok(!values.includes("Microsoft Online Voice"));
+  assert.ok(!values.includes("Unknown"));
   assert.equal($("ttsnote").hidden, true);
   assert.equal($("ttskeyrow").hidden, true);
   assert.equal($("voiceidrow").hidden, true);
   assert.equal($("refreshvoices").hidden, true);
+});
+
+test("OV-05 playback requires an explicit local flag even for a saved voice", () => {
+  const page = read("speech/speech.html");
+  const pick = vm.runInNewContext(page.slice(page.indexOf("function pick("), page.indexOf("function finish(")) + "\npick");
+  const voices = [
+    { name: "Saved", lang: "vi-VN" },
+    { name: "Unknown", lang: "vi-VN", localService: null },
+    { name: "Online", lang: "vi-VN", localService: false },
+  ];
+  assert.equal(pick(voices, "Saved", "vi"), null);
+  const local = { name: "Installed", lang: "en-US", localService: true };
+  assert.equal(pick([...voices, local], "Saved", "vi"), local);
 });
 
 test("OV-05 cloud playback providers preserve per-provider voice IDs across switches", () => {
