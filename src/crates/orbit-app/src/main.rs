@@ -3,6 +3,7 @@
 mod agent_run;
 mod chat_models;
 mod chat_saves;
+mod chat_tools;
 mod chat_win;
 mod companion_voice;
 mod companion_win;
@@ -92,6 +93,7 @@ pub enum Ev {
     OpenSettings,
     ToggleChat,
     ChatModels(u64, chat_models::RefreshResult),
+    ChatTool(chat_tools::Proposal),
     McpConnectDone(
         Option<settings_ipc::Reply>,
         String,
@@ -409,6 +411,7 @@ struct App {
     // While removal owns the store, defer Settings reads until its final scan.
     model_removal: Option<Vec<settings_ipc::Reply>>,
     agent: agent_run::AgentState,
+    chat_tools: Option<chat_tools::Turn>,
     mcp: mcp_host::McpHost,
     upd: updater::UpdState,
     tray_menu: tray_icon::menu::Menu,
@@ -1942,6 +1945,7 @@ impl App {
     }
 
     fn reset_chat_session(&mut self, temporary: bool) {
+        self.cancel_chat_tools();
         self.shared.stop_chat();
         self.chat_busy = false;
         self.chat_turn = None;
@@ -2027,6 +2031,7 @@ impl App {
     }
 
     fn finish_chat(&mut self, channel: &'static str, payload: Value) {
+        self.cancel_chat_tools();
         self.chat_busy = false;
         self.chat_turn = None;
         self.chat_stopped_turn = None;
@@ -2434,6 +2439,27 @@ impl App {
                             return;
                         }
                         self.chat_transfer = None;
+                        let mut server = String::new();
+                        let plan = if let Some(scope) = a.get(5).filter(|v| !v.is_null()) {
+                            server = scope["id"].as_str().unwrap_or_default().to_owned();
+                            let plan = if shown != info {
+                                Err(pipeline::CHANGED)
+                            } else {
+                                self.mcp
+                                    .chat_plan(&cfg, scope, self.mcp_token(&server).as_deref())
+                            };
+                            match plan {
+                                Ok(p) => Some(p),
+                                Err(message) => {
+                                    if let Some(c) = self.chat.as_mut() {
+                                        c.emit("chat-error", &json!({"id":id,"message":message}));
+                                    }
+                                    return;
+                                }
+                            }
+                        } else {
+                            None
+                        };
                         let transfer_mode = a[4].as_str();
                         let mut transfer_info = None;
                         if let Some(mode @ ("empty" | "transfer")) = transfer_mode {
@@ -2504,6 +2530,10 @@ impl App {
                         self.chat_busy = true;
                         self.chat_turn = Some(id);
                         self.chat_stopped_turn = None;
+                        let ctrl = self.shared.begin_chat(pipeline::ChatTo::Window);
+                        self.chat_tools = plan
+                            .as_ref()
+                            .map(|_| chat_tools::Turn::new(server, ctrl.clone()));
                         self.rt.spawn(pipeline::run_chat(
                             shared,
                             id,
@@ -2517,13 +2547,15 @@ impl App {
                             },
                             info,
                             pipeline::ChatTo::Window,
-                            self.shared.begin_chat(pipeline::ChatTo::Window),
+                            ctrl,
                             a[3].as_bool() == Some(true),
+                            plan,
                         ));
                     }
                 }
             }
             "chat-stop" => {
+                self.cancel_chat_tools();
                 self.chat_stopped_turn = self.chat_turn;
                 self.shared.stop_chat();
             }
@@ -2612,6 +2644,10 @@ impl App {
                 let cfg = self.shared.store.load_settings();
                 let has_auth = self.mcp_has_key(server_id);
                 let token = self.mcp_token(server_id);
+                let automatic = self
+                    .chat_tools
+                    .as_ref()
+                    .is_some_and(|turn| turn.owns(call_id));
                 let reply = match self.mcp.decide_call(
                     &cfg,
                     has_auth,
@@ -2631,12 +2667,18 @@ impl App {
                     Ok(None) => json!({"ok": true, "approved": false}),
                     Err(error) => json!({"ok": false, "error": error}),
                 };
+                if automatic && reply["approved"] != true {
+                    self.cancel_chat_tools();
+                }
                 if let Some(c) = self.chat.as_ref() {
                     c.resolve(id, &reply);
                 }
             }
             "mcp-call-cancel" => {
                 if let Some(call_id) = a[0].as_u64() {
+                    if self.chat_tools.as_ref().is_some_and(|t| t.owns(call_id)) {
+                        self.cancel_chat_tools();
+                    }
                     self.mcp.cancel_call(call_id);
                 }
                 if let Some(id) = msg["id"].as_u64() {
@@ -2666,6 +2708,7 @@ impl App {
     }
 
     pub(crate) fn mcp_emit_state(&mut self, cfg: &Settings) {
+        self.cancel_chat_tools();
         let payload = self.mcp_status_payload(cfg);
         if let Some(c) = self.chat.as_mut() {
             c.emit("mcp-state", &payload);
@@ -3182,6 +3225,7 @@ fn main() {
         model_download: None,
         model_removal: None,
         agent: Default::default(),
+        chat_tools: None,
         mcp: mcp_host::McpHost::new(),
         upd: Default::default(),
         tray_menu: tray_menu.clone(),
@@ -3469,6 +3513,7 @@ fn main() {
                     c.resolve(id, &value);
                 }
             }
+            Ev::ChatTool(p) => app.propose_tool(p),
             Ev::McpConnectDone(reply, server_id, epoch, result) => {
                 let applied = app.mcp.finish_connect(&server_id, epoch, result);
                 let cfg = app.shared.store.load_settings();
@@ -3501,6 +3546,9 @@ fn main() {
                     result,
                     &secret_refs,
                 ) {
+                    if app.resolve_chat_tool(call_id, &payload) {
+                        return;
+                    }
                     if let Some(c) = app.chat.as_mut() {
                         c.emit("mcp-call-done", &payload);
                     }

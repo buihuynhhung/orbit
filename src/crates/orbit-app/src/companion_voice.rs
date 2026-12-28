@@ -386,6 +386,7 @@ impl App {
                         ChatTo::Voice,
                         cancel,
                         false,
+                        None,
                     ));
                 }
                 Effect::StartPlayback { session, turn } => {

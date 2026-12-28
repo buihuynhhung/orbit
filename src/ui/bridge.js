@@ -91,6 +91,7 @@
     chatMcpDecide: (callId, token, approve, serverId, toolName, args) => call("mcp-call-decide", callId, token, approve, serverId, toolName, args),
     chatMcpCancel: (callId) => call("mcp-call-cancel", callId),
     onMcpState: on("mcp-state"),
+    onChatToolStep: on("mcp-chat-step"),
     onMcpCallDone: on("mcp-call-done"),
     saveSettings: (s) => call("settings-save", s),
     speechModel: (action, id, version) => call("settings-speech-model", action, id, version),
@@ -131,8 +132,8 @@
     onChatHistoryUpdated: on("chat-history-updated"),
     onChatHistoryError: on("chat-history-error"),
     onChatReview: on("chat-review"),
-    chatSend: (id, messages, shown, review = false, transferMode = null) =>
-      transferMode
+    chatSend: (id, messages, shown, review = false, transferMode = null, tools = null) =>
+      tools ? send("chat-send", id, messages, shown, review, transferMode, tools) : transferMode
         ? send("chat-send", id, messages, shown, review, transferMode)
         : send("chat-send", id, messages, shown, review),
     chatStop: () => send("chat-stop"),

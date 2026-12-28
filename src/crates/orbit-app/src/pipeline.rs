@@ -1351,6 +1351,7 @@ impl ChatDraft {
 }
 
 /// One chat turn: the whole conversation goes out and the reply streams back.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_chat(
     shared: std::sync::Arc<Shared>,
     id: u64,
@@ -1359,6 +1360,7 @@ pub async fn run_chat(
     to: ChatTo,
     ctrl: CancellationToken,
     manual: bool,
+    tools: Option<orbit_core::mcp_chat::Plan>,
 ) {
     if ctrl.is_cancelled() {
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
@@ -1444,7 +1446,31 @@ pub async fn run_chat(
     if ctrl.is_cancelled() {
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
     }
-    match complete(provider.as_ref(), req, &ctrl, Some(&mut on_partial)).await {
+    let result = if let Some(plan) = tools.filter(|_| to == ChatTo::Window) {
+        let host = &ready.route().destination.host;
+        let approved = shared.store.destination_approved(host);
+        let key = || provider_key_name(ready.route().provider).and_then(|k| shared.store.key(k));
+        let original_key = key();
+        crate::chat_tools::run(
+            plan,
+            id,
+            provider.as_ref(),
+            req,
+            &ctrl,
+            || {
+                let next = shared.store.load_settings();
+                !review_changed(ready, &cfg, &next)
+                    && cfg.mcp == next.mcp
+                    && key() == original_key
+                    && (!approved || shared.store.destination_approved(host))
+            },
+            |p| shared.send(Ev::ChatTool(p)),
+        )
+        .await
+    } else {
+        complete(provider.as_ref(), req, &ctrl, Some(&mut on_partial)).await
+    };
+    match result {
         Ok(text) if to == ChatTo::Window => {
             shared.send(chat_completed(id, text, &draft.messages, ready));
         }

@@ -18,6 +18,7 @@ pub mod icons;
 pub mod kind;
 pub mod layout;
 pub mod mcp;
+pub mod mcp_chat;
 pub mod ocr_text;
 pub mod place;
 pub mod privacy;

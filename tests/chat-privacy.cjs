@@ -601,3 +601,69 @@ test("an earlier screenshot cannot attach to a newer capture on another route", 
   f.send("B");
   assert.deepEqual(f.turns()[0].a[1][0].attachments.map(m => m.name), ["current.png"]);
 });
+
+async function armTools(f) {
+  f.window.__emit("chat-info", a);
+  f.get("mcp-btn").onclick();
+  const req = f.sent.filter(m => m.ch === "mcp-chat-status").at(-1);
+  f.window.__resolve(req.id, {servers:[{
+    id:"work",name:"Work",host:"example.test",enabled:true,status:"connected",sessionEpoch:3,permissionEpoch:5,
+    tools:[{name:"search",allowed:true},{name:"secret",allowed:false}]
+  }]});
+  await new Promise(setImmediate);
+  assert.equal(f.get("mcp-select").children.length,1);
+  f.get("mcp-auto").onclick();
+  assert.equal(f.get("mcp-turn").hidden,false);
+}
+test("Chat opts in to one server for one turn and never replays tool exchanges",async()=>{
+  const f=page();
+  await armTools(f);
+  f.send("list labels");
+  assert.deepEqual(f.turns()[0].a.slice(4),[null,{id:"work",sessionEpoch:3,permissionEpoch:5}]);
+  const step={turn:1,tool:"search",preview:{callId:101,token:"synthetic",serverId:"work",host:"example.test",toolName:"search",arguments:'{"query":"private fixture"}'}};
+  f.window.__emit("mcp-chat-step",{...step,turn:8});
+  assert.equal(f.get("mcp-drawer").hidden,true);
+  f.window.__emit("mcp-chat-step",step);
+  assert.equal(f.get("mcp-drawer").hidden,false);
+  assert.equal(f.get("mcp-review-args").textContent,step.preview.arguments);
+  f.get("mcp-approve").onclick();
+  f.get("mcp-approve").onclick();
+  const decisions=f.sent.filter(m=>m.ch==="mcp-call-decide");
+  assert.equal(decisions.length,1);
+  assert.deepEqual(decisions[0].a,[101,"synthetic",true,"work","search",{query:"private fixture"}]);
+  f.window.__resolve(decisions[0].id,{approved:true,ok:true,callId:101});
+  await new Promise(setImmediate);
+  f.window.__emit("chat-done",{id:1,text:"Two labels."});
+  assert.equal(f.get("mcp-turn").hidden,true);
+  f.send("again");
+  const next=f.turns()[1].a;
+  assert.equal(next.length,4);
+  assert.deepEqual(next[1].map(m=>m.content),["list labels","Two labels.","again"]);
+  assert.equal(JSON.stringify(next).includes("private fixture"),false);
+});
+test("Esc denies an automatic proposal and reset disarms MCP",async()=>{
+  const f=page();
+  await armTools(f);
+  f.send("preview");
+  f.window.__emit("mcp-chat-step",{turn:1,tool:"search",preview:{callId:102,token:"test",serverId:"work",toolName:"search",arguments:"{}"}});
+  f.keydown({key:"Escape"});
+  const decision=f.sent.find(m=>m.ch==="mcp-call-decide");
+  assert.equal(decision.a[2],false);
+  f.window.__resolve(decision.id,{ok:true,approved:false});
+  f.window.__emit("chat-stopped",{id:1});
+  assert.equal(f.get("input").value,"preview");
+  assert.equal(f.get("mcp-turn").hidden,true);
+  await armTools(f);
+  f.get("new").onclick();
+  assert.equal(f.get("mcp-turn").hidden,true);
+});
+test("Changing provider or disconnecting clears unused consent",async()=>{
+  for(const event of ["chat-info","mcp-state"]){
+    const f=page();
+    await armTools(f);
+    f.window.__emit(event,event==="chat-info"?b:{servers:[]});
+    assert.equal(f.get("mcp-turn").hidden,true);
+    f.send("plain");
+    assert.equal(f.turns()[0].a.length,4);
+  }
+});
