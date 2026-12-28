@@ -2,6 +2,7 @@
 //! double-clicking opens the chat, dragging moves it, right-clicking hides it until it is shown again from the tray.
 //! Only the pure parts live here (skins, sizes, placement, the custom picture), so they can be tested on any machine.
 
+pub mod router;
 pub mod voice_session;
 
 /// The built-in characters, then `custom` for a picture the user chose.

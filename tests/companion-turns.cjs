@@ -37,6 +37,43 @@ function panel() {
   return { sent, buttons, get, ask, emit, open };
 }
 
+test("Enter submits the current user request through the single Companion route", () => {
+  const {get, sent, open, ask, emit} = panel();
+  open("A", 8);
+  ask();
+  emit("companion-done", {id:9, text:"open Paint"});
+  get("p-input").value = " mở Chrome rồi tìm thời tiết ";
+  get("p-form").submit({preventDefault() {}});
+  get("p-form").submit({preventDefault() {}});
+  const turns = sent.filter(m => m.ch === "companion-ask");
+  assert.equal(turns.length, 2);
+  assert.equal(turns[1].a[1].at(-1).content, "mở Chrome rồi tìm thời tiết");
+  assert.deepEqual(turns[1].a.slice(3), [8, false]);
+  assert.ok(!bridge.includes("companion-act"));
+});
+
+test("a local app launch leaves no pending draft or chat turn", () => {
+  const {get, sent, open, ask, emit} = panel();
+  get("p-input").value = "mở notepad";
+  get("p-form").submit({preventDefault() {}});
+  emit("companion-stopped", {id:1, launched:true});
+  emit("companion-set", {panel:false});
+  open("A", 2);
+  assert.equal(get("p-input").value, "");
+  ask();
+  assert.deepEqual(sent.filter(m => m.ch === "companion-ask").at(-1).a[1],
+    [{role:"user",content:"question"}]);
+});
+
+test("a failed launch keeps the first draft and its explanation visible", () => {
+  const {get, emit} = panel();
+  get("p-input").value = "mở Example";
+  get("p-form").submit({preventDefault() {}});
+  emit("companion-error", {id:1, message:"Try the installed name."});
+  assert.equal(get("p-input").value, "mở Example");
+  assert.equal(get("p-log").hidden, false);
+});
+
 test("review cancellation returns the Companion draft without appending a turn", () => {
   const {get, sent, emit} = panel();
   get("p-input").value = " question ";

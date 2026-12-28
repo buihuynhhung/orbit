@@ -4,7 +4,9 @@ use crate::overlay::{Overlay, Win};
 use crate::pipeline::{self, ChatTo};
 use crate::{clipboard, context_now, platform, sys, App, Ev, RingSource};
 use base64::Engine;
+use orbit_core::agent::{companion_intent, CompanionIntent};
 use orbit_core::chat::{Attachment, AttachmentKind};
+use orbit_core::companion::router::Action as PanelAction;
 use orbit_core::companion::{
     app_label, command_to_type, frame, is_browser, link_to_open, panel_height, place,
     risky_command, valid_command, valid_image, valid_link, valid_saying, Rect, AUTO, BUBBLE_H,
@@ -47,6 +49,8 @@ pub struct CompanionState {
     serial: u64,
     pub(super) session: u64,
     turn: Option<Turn>,
+    guiding: bool,
+    may_propose: bool,
     command: Option<String>,
     link: Option<String>,
     /// FK-10: permission for this panel session. A password at open vetoes sharing.
@@ -73,6 +77,8 @@ impl CompanionState {
         if let Some(turn) = self.turn.take() {
             turn.cancel.cancel();
         }
+        self.guiding = false;
+        self.may_propose = false;
         self.point = None;
         self.reply = None;
         self.command = None;
@@ -95,6 +101,19 @@ impl CompanionState {
         self.serial = id;
         true
     }
+}
+
+fn panel_intent(messages: &[orbit_core::chat::ChatMessage], review: &Value) -> CompanionIntent {
+    let Some(last) = messages.last() else {
+        return CompanionIntent::Answer;
+    };
+    if review.as_bool() != Some(false)
+        || last.role != orbit_core::chat::Role::User
+        || last.attachments.is_some()
+    {
+        return CompanionIntent::Answer;
+    }
+    companion_intent(&last.content)
 }
 
 enum Action {
@@ -569,7 +588,7 @@ impl App {
                     self.dismiss();
                 }
             }
-            "companion-ask" => self.companion_ask(a),
+            "companion-ask" => self.companion_ask(target, a),
             "companion-new" if a[0].as_u64() == Some(self.companion.session) => {
                 self.cancel_companion()
             }
@@ -848,9 +867,129 @@ impl App {
         }
     }
 
-    /// A question typed in the panel: the panel's short conversation goes to the model, the reply streams back into it.
-    fn companion_ask(&mut self, a: &Value) {
-        let manual = a[4].as_bool() == Some(true);
+    fn consume_panel_task(&mut self, id: u64) {
+        if let Some(w) = self.companion.win.as_mut() {
+            w.emit("companion-stopped", &json!({"id": id, "launched": true}));
+        }
+        self.companion_panel_close();
+    }
+
+    fn launch_panel_app(&mut self, id: u64, name: String) {
+        let turn = Turn {
+            serial: id,
+            target: self.companion.target.clone(),
+            cancel: CancellationToken::new(),
+        };
+        self.companion.turn = Some(turn.clone());
+        self.companion_thinking(true);
+        let shared = self.shared.clone();
+        let panel = self.companion.win.as_ref().map_or(0, Overlay::native_id);
+        self.rt.spawn_blocking(move || {
+            let launched = sys::shell::launch_installed(&name, || {
+                !turn.cancel.is_cancelled() && turn.still_here(panel)
+            });
+            if !turn.cancel.is_cancelled() {
+                shared.send(Ev::Chat(
+                    "companion-launch",
+                    json!({"id": id, "ok": launched}),
+                ));
+            }
+        });
+    }
+
+    pub(crate) fn review_companion_action(
+        &mut self,
+        target: &EventLoopWindowTarget<Ev>,
+        id: u64,
+        action: PanelAction,
+    ) {
+        if self.companion.current(Some(id)).is_none() {
+            return;
+        }
+        if !std::mem::take(&mut self.companion.may_propose) {
+            self.companion_chat_event("companion-stopped", &json!({"id":id}));
+            return;
+        }
+        self.dispatch_panel_action(target, id, action, true);
+    }
+
+    fn dispatch_panel_action(
+        &mut self,
+        target: &EventLoopWindowTarget<Ev>,
+        id: u64,
+        action: PanelAction,
+        proposed: bool,
+    ) {
+        use orbit_core::control_model::{control_route, route_label};
+        let cfg = self.shared.store.load_settings();
+        let error = if self.agent_busy() {
+            Some("Computer control is already running. Press Esc to stop it.")
+        } else if matches!(action, PanelAction::Plan(_)) && !cfg.agent_control {
+            Some("Turn on Computer control in Settings > Voice to run this task.")
+        } else {
+            None
+        };
+        if let Some(message) = error {
+            self.cancel_companion();
+            if let Some(w) = self.companion.win.as_mut() {
+                w.emit("companion-error", &json!({"id":id,"message":message}));
+            }
+            return;
+        }
+        if proposed {
+            let panel = self.companion.win.as_ref().map_or(0, Overlay::native_id);
+            let valid = || {
+                self.companion.panel.is_some()
+                    && !self.vc.busy()
+                    && self
+                        .companion
+                        .current(Some(id))
+                        .is_some_and(|t| t.still_here(panel))
+                    && (!self.companion.seen.load(Ordering::SeqCst)
+                        || !window_revoked(&self.companion.see_ok))
+            };
+            let tr = |s: &str| orbit_core::i18n::tr(self.ui_lang, s, &[]);
+            let (prompt, detail) = match &action {
+                PanelAction::Open(name) => (tr("Open this installed app?"), name.clone()),
+                PanelAction::Plan(task) => {
+                    let route = match control_route(&cfg) {
+                        Ok(route) => route_label(&route),
+                        Err(message) => {
+                            self.companion_chat_event(
+                                "companion-error",
+                                &json!({"id":id,"message":message}),
+                            );
+                            return;
+                        }
+                    };
+                    (
+                        tr("Send this request to the control model for a plan?"),
+                        format!("{route}\n\n{task}"),
+                    )
+                }
+            };
+            if !valid()
+                || !sys::dialog::ask_yes_no("Orbit", &prompt, &detail)
+                || !valid()
+                || self.shared.store.load_settings() != cfg
+            {
+                self.companion_chat_event("companion-stopped", &json!({"id":id}));
+                return;
+            }
+            self.cancel_companion();
+        }
+        match action {
+            PanelAction::Open(name) => self.launch_panel_app(id, name),
+            PanelAction::Plan(task) => {
+                self.consume_panel_task(id);
+                self.start_agent(target, task);
+            }
+        }
+    }
+
+    /// Route the validated user turn before any window capture or provider request.
+    fn companion_ask(&mut self, target: &EventLoopWindowTarget<Ev>, a: &Value) {
+        let manual = a[4].as_bool() != Some(false);
         let Some(id) = a[0].as_u64() else { return };
         if !self.companion.accept_question(a[3].as_u64(), id) {
             return;
@@ -871,6 +1010,33 @@ impl App {
             Some(mut messages) => {
                 let shared = self.shared.clone();
                 let cfg = shared.store.load_settings();
+                let intent = panel_intent(&messages, &a[4]);
+                match intent {
+                    CompanionIntent::Open(name) => {
+                        return self.dispatch_panel_action(
+                            target,
+                            id,
+                            PanelAction::Open(name),
+                            false,
+                        )
+                    }
+                    CompanionIntent::Control => {
+                        if let Some(last) = messages.last() {
+                            self.dispatch_panel_action(
+                                target,
+                                id,
+                                PanelAction::Plan(last.content.clone()),
+                                false,
+                            );
+                        }
+                        return;
+                    }
+                    CompanionIntent::Guide => self.companion.guiding = true,
+                    CompanionIntent::Answer => {
+                        self.companion.may_propose =
+                            !manual && messages.last().is_some_and(|m| m.attachments.is_none())
+                    }
+                }
                 let info = pipeline::chat_info(&cfg);
                 if let Err(message) =
                     pipeline::accept_chat(&mut self.companion.origin, messages.len(), &info, &info)
@@ -1018,6 +1184,17 @@ impl App {
             return;
         };
         let panel = self.companion.win.as_ref().map_or(0, Overlay::native_id);
+        if ch == "companion-launch" {
+            if payload["ok"] == true {
+                self.consume_panel_task(turn.serial);
+            } else {
+                self.cancel_companion();
+                if let Some(w) = self.companion.win.as_mut() {
+                    w.emit("companion-error", &json!({"id": turn.serial, "message": "Could not open the app. Try its full installed name."}));
+                }
+            }
+            return;
+        }
         if ch != "companion-typed" && (ch == "companion-stopped" || !turn.still_here(panel)) {
             self.cancel_companion();
             if let Some(w) = self.companion.win.as_mut() {
@@ -1026,6 +1203,7 @@ impl App {
             return;
         }
         if ch != "companion-delta" && ch != "companion-typed" {
+            self.companion.may_propose = false;
             self.companion_thinking(false);
         }
         let mut payload = payload.clone();
@@ -1033,6 +1211,7 @@ impl App {
         let mut open = None;
         let mut point = false;
         if ch == "companion-done" {
+            self.companion.guiding |= payload["guidance"] == true;
             if payload["windowIncluded"] != true {
                 self.companion.seen.store(false, Ordering::SeqCst);
             }
@@ -1054,7 +1233,8 @@ impl App {
             }
             let auto = self.shared.store.load_settings().companion_auto_run;
             // A suggested reply is always click-only, even if it contains a URL or fenced code.
-            let actionable = eligible && self.companion.reply.is_none();
+            let actionable =
+                eligible && !self.companion.guiding && !point && self.companion.reply.is_none();
             if let Some(url) = link_to_open(&text).filter(|_| actionable) {
                 self.companion.link = Some(url.clone());
                 payload["link"] = json!(url);
@@ -1207,6 +1387,23 @@ impl App {
 mod capture_tests {
     use super::*;
     use orbit_core::chat::{ChatMessage, Role};
+
+    #[test]
+    fn only_send_can_launch_the_latest_validated_request() {
+        let messages = orbit_core::chat::parse_chat(&json!([
+            {"role":"user", "content":"mở notepad"},
+            {"role":"assistant", "content":"open Paint"},
+            {"role":"user", "content":"where is Save?"}
+        ]))
+        .unwrap();
+        let first = &messages[..1];
+        use CompanionIntent::*;
+        assert_eq!(panel_intent(first, &json!(false)), Open("notepad".into()));
+        assert_eq!(panel_intent(first, &json!(true)), Answer);
+        assert_eq!(panel_intent(first, &Value::Null), Answer);
+        assert_eq!(panel_intent(&messages[..2], &json!(false)), Answer);
+        assert_eq!(panel_intent(&messages, &json!(false)), Guide);
+    }
 
     const CLEAR: WindowCheck = WindowCheck {
         foreground: 42,

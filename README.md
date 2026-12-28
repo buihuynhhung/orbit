@@ -88,6 +88,19 @@ A small character (robot, cat, girl or a picture of your own) sits in a corner o
 
 <img src="media/readme/companion-moods.png" width="100%" alt="The companion greeting with Good morning, as a robot and as a girl, and its happy, sad and asleep moods">
 
+### Ask or act from the character
+
+Type in the character’s panel and press **Enter**. Orbit recognizes common Vietnamese and English requests locally. For other wording, the configured chat model can answer, ask a question, highlight a visible control, or suggest an action in the same request. **Ctrl+Enter** previews a chat request without AI routing.
+
+Orbit asks before acting on an AI suggestion. An app name must appear in your latest message and match a single installed app. For computer control, the confirmation shows the destination and the exact request to send for planning. You still review the plan before execution. The model cannot supply a replacement task or invoke MCP tools from this panel.
+
+| Example | What happens |
+|---|---|
+| “What does this error mean?” | Orbit answers in chat. |
+| “Nút Lưu ở đâu?” | Orbit explains where to look and can highlight the control when the window is shared. |
+| “Mở Chrome” or “Open Visual Studio Code” | Orbit looks up the installed application locally. If there is no unique match, use the full installed name. |
+| “Mở Notepad rồi gõ xin chào” | Orbit proposes a plan when **Computer control** is on in **Settings > Voice**. Review it before Orbit acts. Press **Esc** to stop the task. |
+
 ### Ask about the window you are in
 
 Turn on *Let the companion see the window* in **Settings > General**, under Companion (off by default, and Orbit asks before it turns on). Unless you exclude the app or remove the capture in preview, your panel question can include a picture of the window the panel opened over and, on Windows, the names of the buttons, links and text Orbit reads in it with UI Automation. The companion answers about what is on your screen, using the words written there.

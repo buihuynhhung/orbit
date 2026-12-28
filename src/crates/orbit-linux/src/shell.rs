@@ -29,6 +29,18 @@ pub fn run_app(exe: &str) -> bool {
         .is_ok()
 }
 
+/// Use only visible, installed desktop entries. Never interpret the name as a command.
+pub fn launch_installed(name: &str, active: impl Fn() -> bool) -> bool {
+    use gio::prelude::*;
+    let apps: Vec<_> = gio::AppInfo::all()
+        .into_iter()
+        .filter(|a| a.should_show())
+        .collect();
+    let labels: Vec<_> = apps.iter().map(|a| a.display_name()).collect();
+    orbit_core::agent::installed_app_index(name, labels.iter().map(|s| s.as_str()))
+        .is_some_and(|i| active() && apps[i].launch(&[], None::<&gio::AppLaunchContext>).is_ok())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

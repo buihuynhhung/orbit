@@ -206,7 +206,7 @@ impl App {
         self.agent.ctrl.is_some()
     }
 
-    /// Fork: a task typed in the chat (or the companion). Opening one app needs no model and no switch; anything more is the
+    /// Fork: a task typed in the full chat. Opening one app needs no model and no switch; anything more is the
     /// full computer-control loop, which stays behind the Computer control switch and its plan approval.
     pub(crate) fn run_task(&mut self, target: &EventLoopWindowTarget<Ev>, task: String) {
         let task = task.trim().to_string();
