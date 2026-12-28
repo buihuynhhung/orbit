@@ -1,6 +1,6 @@
 # Engineering roadmap
 
-The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0). The current branch implements [MCP Integration 1.9.0](#19-model-context-protocol-client-and-tool-permissions). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
+The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0). The next proposed milestone is [Intelligent Companion 2.0.0](#20-coordinated-voice-desktop-and-tool-workflows). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
 
 ## P0 · Address before the next release
 
@@ -90,7 +90,7 @@ The [project status](PROJECT_STATUS.md) records releases and test evidence throu
 
 ## Release sequence · 1.1.0 to 2.0.0
 
-Each release targets one complete user workflow. Versions through 1.8.0 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
+Each release targets one complete user workflow. Versions through 1.9.0 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
 
 | Version | Milestone | User outcome |
 | --- | --- | --- |
@@ -104,7 +104,7 @@ Each release targets one complete user workflow. Versions through 1.8.0 have shi
 | [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0) | Voice Companion | Speak once or continue a conversation. Mute the microphone or interrupt a reply. |
 | [1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) | Smarter Computer Use | Review, pause and recover multi-step desktop tasks. |
 | [1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) | Multi-model Agent | Choose a control model independently of Chat and text actions. |
-| 1.9.0 | MCP Integration | Connect tools and control their permissions. |
+| [1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0) | MCP Integration | Run tools from Chat with separate permissions for each server and tool. |
 | 2.0.0 | Intelligent Companion | Coordinate voice, context and approved tools in one task. |
 
 ## 1.1.0 · Smart Context
@@ -645,6 +645,8 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 
 ### 19. Model Context Protocol client and tool permissions
 
+**Released on 2026-12-27 UTC** in [v1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0) via [PR #53](https://github.com/buihuynhhung/orbit/pull/53). See [CI and package verification](PROJECT_STATUS.md#190-mcp-integration).
+
 **Scope.** Add an MCP client with server configuration, connection status, tool discovery and per-server, per-tool permissions in [Settings](../src/ui/settings/settings.html). Preview the destination and arguments before external changes. Support timeouts, cancellation, disconnect and revocation. Treat server descriptions and tool results as untrusted input.
 
 **Acceptance**
@@ -658,6 +660,8 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 ## 2.0.0 · Intelligent Companion
 
 ### 20. Coordinated voice, desktop and tool workflows
+
+**Proposed.** Start with a text-only task using a mock MCP server. Check that denying a tool blocks dependent steps before adding voice and desktop control.
 
 **Scope.** Combine profiles, privacy previews, model selection, optional history, voice, desktop control and MCP in one reviewable task. Show the proposed steps, data destinations and required permissions. Track confirmed outcomes and let users stop or revise a task. Keep each capability independently optional.
 

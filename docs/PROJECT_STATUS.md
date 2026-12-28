@@ -1,8 +1,12 @@
 # Orbit Companion project status
 
-## 1.9.0 MCP Integration (working tree)
+## 1.9.0 MCP Integration
 
-Implemented on branch `antigravity/mcp-integration-1.9.0` (from `17cf568`; **unreleased**, no tag or publication created; [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) at `2df5acc` remains the latest published release).
+[v1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0) shipped on 2026-12-27 at 23:22 UTC (2026-12-28 in Vietnam). [PR #53](https://github.com/buihuynhhung/orbit/pull/53) merged at `2653fd3`. The release workflow tagged `5e63c9a` and pushed it to `main`.
+
+PR checks passed on [Windows](https://github.com/buihuynhhung/orbit/actions/runs/52185044001) and [Linux](https://github.com/buihuynhhung/orbit/actions/runs/52185044009). Both passed again on the merge commit ([Windows](https://github.com/buihuynhhung/orbit/actions/runs/52186377752), [Linux](https://github.com/buihuynhhung/orbit/actions/runs/52186377680)).
+
+The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/52186377703) verified 12 downloads against the builder checksums before publishing two Windows x64 files and five files each for Linux x86_64 and aarch64. The published [SHA256SUMS](https://github.com/buihuynhhung/orbit/releases/download/v1.9.0/SHA256SUMS) matched the workflow digest `9084dfbc5a881bca0bdc10fdb4229037248fe24a78ed03be77c8f9f283792a9e`.
 
 - **Pure rules & settings:** Added [mcp.rs](../src/crates/orbit-core/src/mcp.rs) (URL validation, endpoint fingerprinting, per-server/per-tool `deny`/`ask`/`allow` policy, mandatory preview for mutating or destructive tools, deterministic canonical JSON hashing, `ToolApprovalScope` token binding, secret redaction and untrusted output framing) and `mcp` settings in [settings.rs](../src/crates/orbit-core/src/settings.rs) with migration, partial saves and unknown-field preservation.
 - **Transport & runtime:** Added Streamable HTTP client [orbit-providers/src/mcp.rs](../src/crates/orbit-providers/src/mcp.rs) (JSON and SSE discovery, redirect rejection via a dedicated HTTP client, zero automatic retries on `tools/call`, timeout and cancellation guards, token sanitization) and host manager [mcp_host.rs](../src/crates/orbit-app/src/mcp_host.rs) (session/permission epochs, single-use approvals, uncertain-outcome timeout reporting, disconnect/revocation dropping late results, credential isolation under `mcp:<id>`).
@@ -16,14 +20,13 @@ Implemented on branch `antigravity/mcp-integration-1.9.0` (from `17cf568`; **unr
 - Filtered workspace tests (`cargo test --workspace --locked --no-fail-fast -- --skip the_real_screen_can_be_captured --skip the_foreground_app_can_be_read`): **561 passed, 0 failed, 2 ignored, 2 filtered** (`orbit-agent` 39, `orbit-app` 150 + 1 ignored, `orbit-core` 289, `orbit-providers` 63, `orbit-win` 20 + 1 ignored + 2 filtered).
 - Embedded JS tests (`node --test tests/*.cjs`): **122/122 PASS** (17 files, including `mcp-settings.cjs` and `mcp-chat.cjs`).
 - Release Python tests (`results/tmp/ov01/venv/Scripts/python.exe -B -m unittest discover -s tests -p "test_release*.py" -v`): **15/15 PASS**.
-- Locked Windows release builds (VS Build Tools 18, Ninja, `LIBCLANG_PATH=results/tmp/ov01/venv/Lib/site-packages/clang/native`, current `1.8.0` manifests): `orbit.exe` = `7,481,344` bytes (`7.13 MiB`); `Orbit-Companion-Setup.exe` = `7,772,160` bytes (`7.41 MiB`). Neither binary was launched.
+- Locked Windows release builds (VS Build Tools 18, Ninja, `LIBCLANG_PATH=results/tmp/ov01/venv/Lib/site-packages/clang/native`, pre-release `1.8.0` manifests): `orbit.exe` = `7,481,344` bytes (`7.13 MiB`); `Orbit-Companion-Setup.exe` = `7,772,160` bytes (`7.41 MiB`). Neither binary was launched.
 - `src/Cargo.lock`: **unchanged** (no Cargo dependencies added or upgraded).
 - Regression coverage includes endpoint changes, credential echoes in discovery metadata, SSE replies on open streams, duplicate clicks, cancellation and late results.
 
 ### Open items
 
 - Live desktop checks of Settings → MCP, Chat Tools drawer, RTL/narrow layouts and real MCP servers on Windows, Linux X11 and GNOME Wayland remain open.
-- Hosted Linux build/CI checks and release rehearsal (`dry_run=true`, `bump=auto`) have not been run for this working tree.
 
 ## 1.8.0 Multi-model Agent
 

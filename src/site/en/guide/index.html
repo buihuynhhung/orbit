@@ -43,6 +43,7 @@
         <a href="#companion">5. Use the companion</a>
         <a href="#voice-companion">5.1. Talk to Orbit</a>
         <a href="#multi-model-agent">5.2. Choose a computer control model</a>
+        <a href="#mcp-tools">5.3. Connect MCP tools in Chat</a>
         <a href="#shortcuts">6. Shortcuts</a>
         <a href="#privacy">7. What leaves your PC</a>
         <a href="#updates">8. Get a new version</a>
@@ -139,6 +140,15 @@
         </ol>
         <p class="note">Orbit sends your task to the selected model to prepare a plan. Before you approve it, the model may also receive button and field names or, when needed, a screenshot. Custom never receives screenshots. For Ollama, choose an installed model. Orbit sends screenshots only when the model reports image support.</p>
 
+        <h3 id="mcp-tools">5.3. Connect MCP tools in Chat · <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0">MCP Integration 1.9.0</a></h3>
+        <ol>
+          <li>In <b>Settings → MCP</b>, enter the name and URL of a server that supports Streamable HTTP and select <b>Add server</b>. If the server requires a token, enter it under <b>Bearer token (optional)</b> and select <b>Save key</b>. Keep the token out of the URL.</li>
+          <li>Select <b>Connect</b> to list tools without running them. Each tool starts as <b>Blocked</b>. Choose <b>Ask before running</b> for one tool on this server.</li>
+          <li>Press <kbd>Alt</kbd> <kbd>Q</kbd>, open <b>Tools</b>, choose the tool and enter its JSON arguments. Use <code>{}</code> if it takes none. Select <b>Run tool</b>, check the server and arguments, then choose <b>Approve &amp; run</b> or <b>Deny</b>.</li>
+          <li>Review the external result. <b>Insert into message</b> adds it to your draft. You can edit or remove it before sending.</li>
+        </ol>
+        <p class="note">With <b>Allow</b>, tools marked read-only can run immediately. Orbit still requests approval for destructive tools and those without a read-only hint. If you see <b>Uncertain outcome</b>, check the server before trying again. The change may already have taken effect. To withdraw access, select <b>Revoke permissions</b> in <b>Settings → MCP</b>.</p>
+
         <h2 id="shortcuts">6. Shortcuts</h2>
         <table>
           <tr><th>Keys</th><th>What they do</th></tr>
@@ -157,6 +167,7 @@
         <p>You can change the hold shortcut for computer control in Settings → Voice.</p>
 
         <h2 id="privacy">7. What leaves your PC</h2>
+        <p>When you run an <a href="#mcp-tools">MCP tool</a>, the selected server receives the tool name and arguments. Tool permissions are separate from computer control. If you insert a result and send the message, your Chat model also receives that text.</p>
         <h3 id="offline-voice">Offline Voice · 1.5.0 (Local Dictation &amp; Playback Voices)</h3>
         <p>Separate microphone recognition from answer processing and read-aloud playback in <b>Settings → Voice</b>. On-device dictation runs <code>whisper.cpp</code> with the compiled <code>whisper-small-q5-1</code> bundle (<code>ggml-small-q5_1.bin</code>, <code>181.3 MiB</code>, MIT license) with no GPU or cloud account required.</p>
         <ol>

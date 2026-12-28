@@ -43,6 +43,7 @@
         <a href="#dung-nhan-vat">5. Dùng nhân vật</a>
         <a href="#voice-companion">5.1. Trò chuyện bằng giọng nói</a>
         <a href="#multi-model-agent">5.2. Chọn mô hình điều khiển máy tính</a>
+        <a href="#mcp-tools">5.3. Kết nối công cụ MCP trong Chat</a>
         <a href="#phim-tat">6. Phím tắt</a>
         <a href="#rieng-tu">7. Dữ liệu nào rời khỏi máy</a>
         <a href="#cap-nhat">8. Lên bản mới</a>
@@ -139,6 +140,15 @@
         </ol>
         <p class="note">Để lập kế hoạch, Orbit gửi yêu cầu đến mô hình đã chọn. Trước khi bạn duyệt, mô hình cũng có thể nhận tên nút và ô nhập hoặc ảnh màn hình nếu cần. Custom không nhận ảnh. Với Ollama, hãy chọn mô hình đã cài trên máy. Orbit chỉ gửi ảnh khi mô hình báo có hỗ trợ.</p>
 
+        <h3 id="mcp-tools">5.3. Kết nối công cụ MCP trong Chat · <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0">MCP Integration 1.9.0</a></h3>
+        <ol>
+          <li>Vào <b>Settings → MCP</b>, nhập tên và URL của máy chủ hỗ trợ Streamable HTTP rồi chọn <b>Add server</b>. Nếu cần xác thực, nhập token vào ô <b>Bearer token (optional)</b> và chọn <b>Save key</b>. Không đưa token vào URL.</li>
+          <li>Chọn <b>Connect</b> để xem danh sách công cụ. Bước này chưa chạy công cụ nào. Mặc định là <b>Blocked</b>. Chọn <b>Ask before running</b> cho công cụ bạn muốn thử trên máy chủ này.</li>
+          <li>Nhấn <kbd>Alt</kbd> <kbd>Q</kbd>, mở <b>Tools</b>, chọn công cụ và nhập tham số JSON. Dùng <code>{}</code> nếu công cụ không cần tham số. Chọn <b>Run tool</b>, kiểm tra máy chủ và tham số, rồi chọn <b>Approve &amp; run</b> hoặc <b>Deny</b>.</li>
+          <li>Đọc kỹ kết quả từ máy chủ. <b>Insert into message</b> chỉ chèn kết quả vào bản nháp. Bạn có thể sửa hoặc xóa nội dung trước khi gửi.</li>
+        </ol>
+        <p class="note">Với <b>Allow</b>, công cụ chỉ đọc có thể chạy ngay. Orbit vẫn yêu cầu xác nhận nếu công cụ được đánh dấu là có thể thay đổi dữ liệu hoặc không khai báo chế độ chỉ đọc. Nếu thấy <b>Uncertain outcome</b>, hãy kiểm tra trên máy chủ trước khi thử lại vì thao tác có thể đã hoàn tất. Để thu hồi quyền, chọn <b>Revoke permissions</b> trong <b>Settings → MCP</b>.</p>
+
         <h2 id="phim-tat">6. Phím tắt</h2>
         <table>
           <tr><th>Phím</th><th>Tác dụng</th></tr>
@@ -157,6 +167,7 @@
         <p>Bạn có thể đổi phím gọi điều khiển máy tính trong Settings → Voice.</p>
 
         <h2 id="rieng-tu">7. Dữ liệu nào rời khỏi máy</h2>
+        <p>Khi bạn chạy <a href="#mcp-tools">công cụ MCP</a>, máy chủ đã chọn nhận tên công cụ và tham số. Quyền này tách biệt với quyền điều khiển máy tính. Nếu bạn chèn kết quả vào tin nhắn rồi gửi, mô hình Chat cũng nhận nội dung đó.</p>
         <h3 id="offline-voice">Offline Voice · 1.5.0 (Giọng nói Offline &amp; Giọng đọc)</h3>
         <p>Tách riêng nhận diện giọng nói khỏi xử lý câu trả lời và đọc to trong <b>Settings → Voice</b>. Nhận diện cục bộ dùng <code>whisper.cpp</code> với gói <code>whisper-small-q5-1</code> (<code>ggml-small-q5_1.bin</code>, <code>181.3 MiB</code>, giấy phép MIT), không cần GPU hay tài khoản đám mây.</p>
         <ol>

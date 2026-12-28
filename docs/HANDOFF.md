@@ -1,10 +1,12 @@
 # Orbit Companion engineering handoff after 1.9.0
 
-1.9.0 (MCP Integration) is implemented on branch `antigravity/mcp-integration-1.9.0` (unreleased working tree; [v1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) at `2df5acc` is the latest published tag). See [MCP client and tool permissions](ARCHITECTURE.md#mcp-client-and-tool-permissions-190) and [project status](PROJECT_STATUS.md#190-mcp-integration-working-tree).
+[v1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0) shipped from `2653fd3` after [PR #53](https://github.com/buihuynhhung/orbit/pull/53) merged. The release commit is `5e63c9a`. See [CI and package verification](PROJECT_STATUS.md#190-mcp-integration) and [MCP client and tool permissions](ARCHITECTURE.md#mcp-client-and-tool-permissions-190).
 
 Trace MCP configuration and permissions from [Settings → MCP](../src/ui/settings/settings.html) and [Chat Tools](../src/ui/chat/chat.html) through [bridge.js](../src/ui/bridge.js), [settings_ipc.rs](../src/crates/orbit-app/src/settings_ipc.rs) and [mcp_host.rs](../src/crates/orbit-app/src/mcp_host.rs) to [orbit-providers/src/mcp.rs](../src/crates/orbit-providers/src/mcp.rs) and [orbit-core/src/mcp.rs](../src/crates/orbit-core/src/mcp.rs). Preserve single-use epoch-bound approval tokens, mandatory previews for mutating tools, zero retry on `tools/call`, redirect blocking, secret redaction and strict separation from Computer control.
 
-The next proposed milestone is [Intelligent Companion 2.0.0](ROADMAP.md#200--intelligent-companion). Live desktop checks for 1.9.0 MCP UI, RTL layouts and real servers remain open.
+Start with the [open 1.9.0 checks](ROADMAP.md#19-model-context-protocol-client-and-tool-permissions) on disposable Windows, X11 and GNOME Wayland desktops. Check keyboard focus, Esc, narrow and RTL layouts, and a real server with synthetic data. Remove the saved token before changing a server URL and confirm the new endpoint starts with blocked tools.
+
+The next proposed milestone is [Intelligent Companion 2.0.0](ROADMAP.md#20-coordinated-voice-desktop-and-tool-workflows). Use mock tools to check denial, cancellation and partial results before connecting real systems.
 
 The sections below preserve earlier handoffs.
 
