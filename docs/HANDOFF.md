@@ -1,10 +1,20 @@
-# Orbit Companion engineering handoff after 1.9.0
+# Orbit Companion engineering handoff after 1.9.3
+
+Start from [v1.9.3](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.3) at `6a3e35b`. See [release evidence](PROJECT_STATUS.md#193-mcp-in-chat) and [Chat tool calling](ARCHITECTURE.md#chat-tool-calling).
+
+- [Settings](../src/ui/settings/settings.html) owns connections and permissions. In [Chat](../src/ui/chat/chat.html), `permittedServers` snapshots eligible servers when MCP turns on. `serverHandles` resolves display names and ID collisions. `routeTools` sends no scope when off, server IDs and epochs for Auto, or a single server scope for a leading mention. A missing or ambiguous mention must never silently expand to Auto.
+- Follow `chatSend` through [the bridge](../src/ui/bridge.js), [the event loop](../src/crates/orbit-app/src/main.rs) and `chat_plan` in [the MCP host](../src/crates/orbit-app/src/mcp_host.rs). Keep [catalog checks](../src/crates/orbit-core/src/mcp_chat.rs) and [approval handling](../src/crates/orbit-app/src/chat_tools.rs) in Rust. A server mention leaves tool selection to the model. Preserve approval for writes, Composio execution and follow-up calls.
+- Run `node --test tests/chat-privacy.cjs tests/mcp-chat.cjs tests/mcp-settings.cjs` from the repository root. From `src/` run `cargo test --locked -p orbit-app chat_tools`. Use synthetic data for the [remaining desktop checks](ROADMAP.md#19-model-context-protocol-client-and-tool-permissions). Verify an ordinary message after a mention returns to Auto and that changing the destination or revoking access clears it.
+
+The next proposal is [Intelligent Companion 2.0.0](ROADMAP.md#20-coordinated-voice-desktop-and-tool-workflows).
+
+## 1.9.0 handoff
 
 [v1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0) shipped from `2653fd3` after [PR #53](https://github.com/buihuynhhung/orbit/pull/53) merged. The release commit is `5e63c9a`. See [CI and package verification](PROJECT_STATUS.md#190-mcp-integration) and [MCP client and tool permissions](ARCHITECTURE.md#mcp-client-and-tool-permissions-190).
 
 Trace MCP configuration and permissions from [Settings → MCP](../src/ui/settings/settings.html) and [Chat Tools](../src/ui/chat/chat.html) through [bridge.js](../src/ui/bridge.js), [settings_ipc.rs](../src/crates/orbit-app/src/settings_ipc.rs) and [mcp_host.rs](../src/crates/orbit-app/src/mcp_host.rs) to [orbit-providers/src/mcp.rs](../src/crates/orbit-providers/src/mcp.rs) and [orbit-core/src/mcp.rs](../src/crates/orbit-core/src/mcp.rs). Preserve single-use epoch-bound approval tokens, mandatory previews for mutating tools, zero retry on `tools/call`, redirect blocking, secret redaction and strict separation from Computer control.
 
-Start with the [open 1.9.0 checks](ROADMAP.md#19-model-context-protocol-client-and-tool-permissions) on disposable Windows, X11 and GNOME Wayland desktops. Check keyboard focus, Esc, narrow and RTL layouts, and a real server with synthetic data. Remove the saved token before changing a server URL and confirm the new endpoint starts with blocked tools.
+Start with the [MCP checks](ROADMAP.md#19-model-context-protocol-client-and-tool-permissions) on disposable Windows, X11 and GNOME Wayland desktops. Check keyboard focus, Esc, narrow and RTL layouts, and a real server with synthetic data. Remove the saved token before changing a server URL and confirm the new endpoint starts with blocked tools.
 
 The next proposed milestone is [Intelligent Companion 2.0.0](ROADMAP.md#20-coordinated-voice-desktop-and-tool-workflows). Use mock tools to check denial, cancellation and partial results before connecting real systems.
 
