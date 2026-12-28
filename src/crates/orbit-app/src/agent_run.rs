@@ -275,8 +275,17 @@ impl App {
                 );
             }
         };
-        let key = key_account(route.provider).and_then(|acct| self.shared.store.key(acct));
-        if key_required(route.provider) && key.is_none() {
+        let plan = if cfg!(windows) {
+            orbit_core::agent::notepad_plan(&task)
+        } else {
+            None
+        };
+        let key = if plan.is_some() {
+            None
+        } else {
+            key_account(route.provider).and_then(|acct| self.shared.store.key(acct))
+        };
+        if plan.is_none() && key_required(route.provider) && key.is_none() {
             let e = ProviderError::new(ErrorKind::NoKey, "No API key set. Add one in Settings.");
             return crate::pipeline::show_failure(
                 &self.shared,
@@ -297,12 +306,12 @@ impl App {
             self.agent.pause_id = Some(id);
         }
         self.claim_escape(EscOwner::Agent);
-        let (dest, dest_local) = destination_fields(&route);
+        let (dest, dest_local) = planner_destination(&route, plan.is_some());
         self.agent_render(
             target,
             json!({
                 "phase": "running",
-                "phaseLabel": "Running",
+                "phaseLabel": if plan.is_some() { "Running" } else { "Thinking" },
                 "paused": false,
                 "text": task,
                 "task": task,
@@ -327,10 +336,14 @@ impl App {
                 tokio::time::sleep(RUN_CAP).await; // a run that hangs must never leave the next request ignored
                 cap.cancel();
             });
-            let vision = tokio::select! {
-                biased;
-                _ = ctrl.cancelled() => Err("Stopped.".to_string()),
-                result = control_vision(&route) => result,
+            let vision = if plan.is_some() {
+                Ok(false)
+            } else {
+                tokio::select! {
+                    biased;
+                    _ = ctrl.cancelled() => Err("Stopped.".to_string()),
+                    result = control_vision(&route) => result,
+                }
             };
             let vision = match vision {
                 Ok(vision) => vision,
@@ -340,13 +353,17 @@ impl App {
                 }
             };
             let key_at_start = key.clone();
-            let control =
-                BoundControl::new(route.clone(), build_control_model(&route, key, vision));
+            let control = plan.is_none().then(|| {
+                BoundControl::new(route.clone(), build_control_model(&route, key, vision))
+            });
             let mut deps = RealDeps {
                 shared: shared.clone(),
                 ctrl: ctrl.clone(),
                 pause: pause_ctrl,
                 control,
+                route,
+                plan,
+                editor: None,
                 key_at_start,
                 task: task.clone(),
             };
@@ -357,7 +374,11 @@ impl App {
             println!(
                 "agent run_ms={} provider={} status={:?}",
                 t.elapsed().as_millis(),
-                provider_id_str(route.provider),
+                if deps.fixed_plan() {
+                    "local"
+                } else {
+                    provider_id_str(deps.route.provider)
+                },
                 res.status
             );
             let _ = shared
@@ -572,7 +593,10 @@ struct RealDeps {
     shared: Arc<Shared>,
     ctrl: CancellationToken,
     pause: PauseControl,
-    control: BoundControl,
+    control: Option<BoundControl>,
+    route: ControlRoute,
+    plan: Option<Answer>,
+    editor: Option<(isize, isize)>,
     key_at_start: Option<String>,
     task: String,
 }
@@ -599,6 +623,14 @@ fn destination_fields(route: &ControlRoute) -> (String, bool) {
     (route_label(route), route_destination(route).local)
 }
 
+fn planner_destination(route: &ControlRoute, fixed: bool) -> (String, bool) {
+    if fixed {
+        ("Local".into(), true)
+    } else {
+        destination_fields(route)
+    }
+}
+
 fn current_route_checked(
     current: Result<ControlRoute, &str>,
     key_at_start: Option<&str>,
@@ -616,8 +648,11 @@ impl RealDeps {
         if !settings.agent_control {
             return Err("Computer control is off.".into());
         }
-        let key_now =
-            key_account(self.control.route().provider).and_then(|acct| self.shared.store.key(acct));
+        let key_now = if self.control.is_none() {
+            None
+        } else {
+            key_account(self.route.provider).and_then(|acct| self.shared.store.key(acct))
+        };
         current_route_checked(
             control_route(&settings),
             self.key_at_start.as_deref(),
@@ -731,7 +766,10 @@ impl AgentDeps for RealDeps {
     }
 
     async fn next(&mut self, view: View<'_>, history: &[String]) -> Result<Answer, String> {
-        self.control
+        let Some(control) = &self.control else {
+            return self.plan.clone().ok_or_else(|| "Input interrupted.".into());
+        };
+        control
             .next(
                 self.current_route(),
                 &StepRequest {
@@ -745,12 +783,18 @@ impl AgentDeps for RealDeps {
             .map_err(|e| e.message)
     }
 
+    fn fixed_plan(&self) -> bool {
+        self.control.is_none()
+    }
+
     fn can_see_screen(&self) -> bool {
-        self.control.capabilities().vision
+        self.control
+            .as_ref()
+            .is_some_and(|c| c.capabilities().vision)
     }
 
     fn route_is_current(&self) -> bool {
-        self.current_route().as_ref() == Ok(self.control.route())
+        self.current_route().as_ref() == Ok(&self.route)
     }
 
     async fn controls_snapshot(&mut self) -> Option<ControlSnapshot> {
@@ -768,6 +812,8 @@ impl AgentDeps for RealDeps {
     async fn observe(&mut self, expected_typed: Option<&str>) -> UiObservation {
         let s = self.shared.clone();
         let expected = expected_typed.map(str::to_string);
+        let fixed = self.fixed_plan();
+        let editor = self.editor;
         tokio::task::spawn_blocking(move || {
             let foreground = foreground_now();
             let window_id = keys::grab_foreground();
@@ -786,6 +832,22 @@ impl AgentDeps for RealDeps {
                 };
             }
             let stalled = input::foreground_hung();
+            if fixed {
+                let typed_verified = expected.as_deref().map(|text| {
+                    editor.is_some_and(|(root, edit)| {
+                        window_id == root
+                            && input::notepad_matches((root, edit), text)
+                            && keys::grab_foreground() == root
+                    })
+                });
+                return UiObservation {
+                    foreground,
+                    window_id,
+                    stalled,
+                    typed_verified,
+                    ..Default::default()
+                };
+            }
             let focused = s
                 .capture
                 .uia
@@ -830,6 +892,10 @@ impl AgentDeps for RealDeps {
     /// Waits until two small snapshots in a row settle. When `used_screen` is false, polls accessibility only
     /// so screenshot capture is never broadened when controls suffice.
     async fn settle_for(&mut self, max: Duration, used_screen: bool) {
+        if self.fixed_plan() {
+            // The launcher waits for the editor and insertion is synchronous.
+            return;
+        }
         if !used_screen {
             let t = Instant::now();
             tokio::time::sleep(SETTLE_MIN).await;
@@ -927,9 +993,11 @@ impl AgentDeps for RealDeps {
             })
             .take(MAX_STEPS_SHOWN - 1)
             .collect();
-        shown.push("Then it carries on by itself. Esc stops it at any time.".to_string());
+        if !self.fixed_plan() {
+            shown.push("Then it carries on by itself. Esc stops it at any time.".to_string());
+        }
         let mut v = view(&self.task, shown, true, false, None);
-        let (dest, dest_local) = destination_fields(self.control.route());
+        let (dest, dest_local) = planner_destination(&self.route, self.fixed_plan());
         v["phase"] = json!("review");
         v["phaseLabel"] = json!("Review plan");
         v["destination"] = json!(dest);
@@ -958,7 +1026,7 @@ impl AgentDeps for RealDeps {
             })
             .take(MAX_STEPS_SHOWN)
             .collect();
-        let (dest, dest_local) = destination_fields(self.control.route());
+        let (dest, dest_local) = planner_destination(&self.route, self.fixed_plan());
         let v = json!({
             "phase": "revalidate",
             "phaseLabel": "Focus changed",
@@ -1032,6 +1100,20 @@ impl AgentDeps for RealDeps {
                     .await,
                 )
             }
+            AgentAction::Type { text } if self.fixed_plan() => {
+                let Some(target) = self.editor else {
+                    return "Input interrupted.".into();
+                };
+                let text = text.clone();
+                input_result(
+                    tokio::task::spawn_blocking(move || {
+                        input::insert_notepad(target, &text, || {
+                            running() && keys::grab_foreground() == target.0
+                        })
+                    })
+                    .await,
+                )
+            }
             AgentAction::Type { text } => {
                 let t = text.clone();
                 let window = keys::grab_foreground();
@@ -1068,6 +1150,22 @@ impl AgentDeps for RealDeps {
                     .await,
                 )
             }
+            AgentAction::OpenApp { .. } if self.fixed_plan() => {
+                if self.shared.store.load_settings().excludes("notepad") {
+                    return "That app is excluded in Privacy settings; Orbit cannot control or capture it.".into();
+                }
+                self.editor = tokio::task::spawn_blocking(move || {
+                    input::open_blank_notepad(running, keys::grab_foreground)
+                })
+                .await
+                .ok()
+                .flatten();
+                if self.editor.is_some() {
+                    String::new()
+                } else {
+                    "Could not find a blank Notepad editor.".into()
+                }
+            }
             AgentAction::OpenApp { name } => {
                 let name = name.clone();
                 tokio::task::spawn_blocking(move || open_app(&name, running))
@@ -1088,11 +1186,12 @@ impl AgentDeps for RealDeps {
     fn status(&mut self, _text: &str) {}
 
     fn progress(&mut self, p: &AgentProgress) {
-        self.shared.send(Ev::AgentRender(progress_view(
-            p,
-            &self.task,
-            self.pause.is_paused(),
-        )));
+        let paused = self.pause.is_paused();
+        let mut view = progress_view(p, &self.task, paused);
+        if !paused && !self.fixed_plan() && p.phase == RunPhase::Running && p.steps.is_empty() {
+            view["phaseLabel"] = json!("Thinking");
+        }
+        self.shared.send(Ev::AgentRender(view));
     }
 }
 

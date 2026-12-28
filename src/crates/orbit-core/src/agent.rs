@@ -1425,9 +1425,41 @@ mod tests {
     }
 }
 
+/// Only an explicit, single quoted line. The literal is never parsed as a command.
+pub fn notepad_plan(task: &str) -> Option<Answer> {
+    static REQUEST: OnceLock<Regex> = OnceLock::new();
+    if task.chars().any(char::is_control) {
+        return None;
+    }
+    let captures = REQUEST.get_or_init(|| Regex::new(
+        r#"(?i)^(?:(?:hãy |vui lòng )?mở (?:ứng dụng )?notepad,? (?:rồi |và |sau đó )?(?:nhập|gõ|viết)|(?:please )?open notepad,? (?:and then |and |then )?type) (?:"([^"]{1,500})"|“([^”]{1,500})”)[.!]?$"#
+    ).unwrap()).captures(task.trim())?;
+    let text = captures.get(1).or_else(|| captures.get(2))?.as_str();
+    let steps = [
+        AgentAction::OpenApp {
+            name: "Notepad".into(),
+        },
+        AgentAction::Type { text: text.into() },
+        AgentAction::Done {
+            summary: "Done.".into(),
+        },
+    ]
+    .into_iter()
+    .map(|action| Step {
+        action,
+        say: String::new(),
+        risky: false,
+    })
+    .collect();
+    Some(Answer { steps, look: false })
+}
+
 /// Fork: a typed or spoken task that only opens one app ("open Notepad", "mở Notepad") runs without the model: Start, the
 /// name, Enter. Anything longer ("open Notepad and type...") goes to the full computer-control loop. Returns the app name.
 pub fn quick_open(task: &str) -> Option<String> {
+    if notepad_plan(task).is_some() {
+        return None;
+    }
     const VERBS: [&str; 9] = [
         "open ",
         "launch ",
@@ -1493,6 +1525,9 @@ pub enum CompanionIntent {
 
 pub fn companion_intent(text: &str) -> CompanionIntent {
     use CompanionIntent::*;
+    if notepad_plan(text).is_some() {
+        return Control;
+    }
     let lower = text.trim().trim_end_matches(['.', '!']).to_lowercase();
     let mut s = lower.trim();
     if s.is_empty() || s.chars().any(char::is_control) {
@@ -1618,6 +1653,39 @@ pub fn installed_app_index<'a>(query: &str, names: impl Iterator<Item = &'a str>
 #[cfg(test)]
 mod quick_open_tests {
     use super::*;
+
+    #[test]
+    fn quoted_notepad_task_is_one_literal_insertion() {
+        let task = r#"mở notepad rồi nhập "hello""#;
+        assert_eq!(companion_intent(task), CompanionIntent::Control);
+        assert_eq!(quick_open(task), None);
+        let plan = notepad_plan(task).unwrap();
+        assert!(!plan.look);
+        assert_eq!(plan.steps.len(), 3);
+        assert_eq!(
+            plan.steps[1].action,
+            AgentAction::Type {
+                text: "hello".into()
+            }
+        );
+        assert_eq!(
+            notepad_plan("Open Notepad and type “Hello!”")
+                .unwrap()
+                .steps[1]
+                .action,
+            AgentAction::Type {
+                text: "Hello!".into()
+            }
+        );
+        for invalid in [
+            "mở notepad rồi nhập \"hi\" rồi lưu",
+            "open notepad and type \"x\ny\"",
+            "how to open notepad and type \"hi\"",
+            "open word and type \"hi\"",
+        ] {
+            assert!(notepad_plan(invalid).is_none());
+        }
+    }
 
     #[test]
     fn enter_distinguishes_requests_from_guidance_and_questions() {
