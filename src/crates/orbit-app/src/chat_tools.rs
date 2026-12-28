@@ -15,6 +15,7 @@ mod tests;
 
 pub struct Proposal {
     pub turn: u64,
+    pub server: String,
     pub tool: String,
     pub args: Value,
     pub follow_up: bool,
@@ -22,14 +23,12 @@ pub struct Proposal {
     reply: oneshot::Sender<Reply>,
 }
 pub struct Turn {
-    pub server: String,
     pub cancel: CancellationToken,
     waiting: Option<(u64, oneshot::Sender<Reply>)>,
 }
 impl Turn {
-    pub fn new(server: String, cancel: CancellationToken) -> Self {
+    pub fn new(cancel: CancellationToken) -> Self {
         Self {
-            server,
             cancel,
             waiting: None,
         }
@@ -78,10 +77,12 @@ pub async fn run(
             Step::Final { answer } => return Ok(answer),
             Step::Call { tool, arguments } => (tool, arguments),
         };
+        let target = plan.target(&tool).ok_or_else(stopped)?;
         let (reply, rx) = oneshot::channel();
         emit(Proposal {
             turn,
-            tool,
+            server: target.server.clone(),
+            tool: target.tool.clone(),
             args,
             follow_up,
             cancel: cancel.clone(),
@@ -131,7 +132,7 @@ impl App {
         {
             return;
         }
-        let server = turn.server.clone();
+        let server = p.server;
         let mut cfg = self.shared.store.load_settings();
         review_policy(&mut cfg, &server, &p.tool, p.follow_up);
         let token = self.mcp_token(&server);
@@ -153,7 +154,7 @@ impl App {
         self.chat_tools.as_mut().unwrap().waiting = Some((id, p.reply));
         chat.emit(
             "mcp-chat-step",
-            &json!({"turn":p.turn,"tool":p.tool,"preview":preview}),
+            &json!({"turn":p.turn,"server":server,"tool":p.tool,"preview":preview}),
         );
         if let Some(d) = dispatch {
             self.mcp_dispatch_call(d);

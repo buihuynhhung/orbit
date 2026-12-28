@@ -159,25 +159,63 @@ impl McpHost {
         &self,
         cfg: &Settings,
         scope: &Value,
-        token: Option<&str>,
+        token_for: impl Fn(&str) -> Option<String>,
     ) -> Result<orbit_core::mcp_chat::Plan, &'static str> {
-        use orbit_core::mcp_chat::{Plan, UNAVAILABLE};
-        let id = scope["id"].as_str().ok_or(UNAVAILABLE)?;
-        let srv = cfg.mcp.server(id).ok_or(UNAVAILABLE)?;
-        let rt = self.runtime.get(id).ok_or(UNAVAILABLE)?;
-        if rt.status != ConnectionStatus::Connected
-            || scope["sessionEpoch"].as_u64() != Some(rt.session_epoch)
-            || scope["permissionEpoch"].as_u64() != Some(self.permission_epoch)
-            || rt.endpoint_fingerprint.as_ref()
-                != Some(&destination_of(&srv.url, token.is_some()).fingerprint)
-        {
-            return Err(UNAVAILABLE);
+        use orbit_core::mcp_chat::{Catalog, Plan, INVALID, UNAVAILABLE};
+        let opt = |key: &str| {
+            scope
+                .get(key)
+                .map(|v| v.as_str().ok_or(INVALID))
+                .transpose()
+        };
+        let pin = opt("tool")?;
+        let toolkit = opt("toolkit")?;
+        let scopes = match scope.get("servers") {
+            Some(Value::Array(list))
+                if pin.is_none()
+                    && toolkit.is_none()
+                    && !list.is_empty()
+                    && list.len() <= orbit_core::mcp::MAX_MCP_SERVERS =>
+            {
+                list.as_slice()
+            }
+            Some(_) => return Err(INVALID),
+            None => std::slice::from_ref(scope),
+        };
+        let mut groups = Vec::new();
+        let mut keys = Vec::new();
+        let mut seen = HashSet::new();
+        for item in scopes {
+            let id = item["id"].as_str().ok_or(UNAVAILABLE)?;
+            if !seen.insert(id) {
+                return Err(INVALID);
+            }
+            let srv = cfg.mcp.server(id).ok_or(UNAVAILABLE)?;
+            let rt = self.runtime.get(id).ok_or(UNAVAILABLE)?;
+            let token = token_for(id);
+            if rt.status != ConnectionStatus::Connected
+                || item["sessionEpoch"].as_u64() != Some(rt.session_epoch)
+                || item["permissionEpoch"].as_u64() != Some(self.permission_epoch)
+                || rt.endpoint_fingerprint.as_ref()
+                    != Some(&destination_of(&srv.url, token.is_some()).fingerprint)
+            {
+                return Err(UNAVAILABLE);
+            }
+            keys.extend(token);
+            groups.push(Catalog {
+                server: id,
+                tools: rt
+                    .tools
+                    .iter()
+                    .filter(|tool| evaluate_call_policy(&cfg.mcp, id, tool) != CallPolicy::Blocked)
+                    .collect(),
+            });
         }
-        Plan::new(
-            rt.tools
-                .iter()
-                .filter(|tool| evaluate_call_policy(&cfg.mcp, id, tool) != CallPolicy::Blocked),
-            &token.into_iter().collect::<Vec<_>>(),
+        Plan::routed(
+            &groups,
+            &keys.iter().map(String::as_str).collect::<Vec<_>>(),
+            pin,
+            toolkit,
         )
     }
 

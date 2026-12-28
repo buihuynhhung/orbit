@@ -217,7 +217,10 @@
   #mcp-review-dest { overflow-wrap: anywhere; unicode-bidi: plaintext; }
   #mcp-review-args { direction: ltr; text-align: left; }
   #mcp-drawer > * { flex-shrink: 0; }
-  #mcp-select {
+  #mcp-mentions { max-height: 24vh; overflow: auto; margin-inline: 14px; }
+  #mcp-mentions button { display: block; text-align: start; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mcp-mentions [aria-selected="true"] { background: var(--fill-hover); outline: 1px solid currentColor; outline-offset: -2px; }
+  #mcp-mode, #mcp-select {
     width: 100%; height: 34px; padding: 0 10px; border-radius: 10px; border: 0;
     background: var(--bg); color: var(--ink); font: 400 13px/1 var(--font);
     box-shadow: inset 0 0 0 1px var(--edge);
@@ -269,6 +272,13 @@
         </div>
       </div>
       <div id="mcp-status" class="h-status" role="status"></div>
+      <label for="mcp-mode">Chat tools</label>
+      <select id="mcp-mode" aria-describedby="mcp-hint">
+        <option value="mention">Mention only</option>
+        <option value="auto">Auto</option>
+        <option value="off">Off</option>
+      </select>
+      <div id="mcp-hint" class="h-preview">Start with @ to choose a tool. Auto shares permitted tool definitions and results from connected servers with this chat model.</div>
       <select id="mcp-select" aria-label="MCP tools"></select>
       <div id="mcp-meta" class="h-meta"></div>
       <div id="mcp-desc" class="h-preview"></div>
@@ -337,6 +347,7 @@
   <div id="log" role="log" aria-live="polite">
     <div id="empty"><b>Ask anything</b><span id="privacy"></span></div>
   </div>
+  <div id="mcp-mentions" role="listbox" aria-label="MCP tools" hidden></div>
   <div id="mcp-turn" hidden role="status">
     <b>MCP</b><span id="mcp-turn-name" data-notr dir="auto"></span>
     <button id="mcp-off" type="button">Cancel</button>
@@ -377,7 +388,8 @@
   let pickerOpen = false, pickerCatalog = null, pickerSelectedId = null, pickerReq = 0, refreshReq = 0;
   let openingSession = null;
   let historyOpen = false, historyItems = [], historyEnabled = false, historyReq = 0, renamingId = null;
-  let toolScope = null;
+  let toolScope = null, autoServers = null, routing = "mention";
+  let mentions = [], highlighted = 0, loadingTools = false;
   let mcpOpen = false, mcpState = { servers: [] }, mcpTools = [], mcpReview = null, mcpActiveCallId = null, mcpSubmitting = false;
   let savedView = null;
   let pendingSwitch = null; // { prevInfo, prevProviderId, prevModel, prevWasOverride, localToRemote }
@@ -534,7 +546,7 @@
   }
 
   function finish() {
-    if (live?.tools) clearToolTurn();
+    if (live?.tools) { clearToolTurn(); showAuto(); }
     live = null;
     setBusy(false);
     syncEmpty();
@@ -572,6 +584,8 @@
     const text = input.value.trim();
     if (mcpReview || mcpSubmitting || (toolScope && mcpActiveCallId) || openingSession === session || (!text && !visibleFiles().length) || busy || dict !== "idle") return;
     if (!shown) return;
+    const scope = routeTools(text);
+    if (scope === false || (scope && mcpActiveCallId)) return;
     const boundary = crossesBoundary();
     let transferMode = null;
     if (boundary) {
@@ -619,9 +633,12 @@
     setBusy(true);
     syncEmpty();
     toBottom();
-    live.tools = toolScope;
+    hideMentions();
+    live.tools = scope;
     toolScope = null;
     if (live.tools) {
+      if (scope.tool || scope.toolkit) $("mcp-turn-name").textContent = scope.id + " · " + (scope.tool || scope.toolkit);
+      $("mcp-turn").hidden = false;
       $("mcp-btn").disabled = true;
       $("mcp-off").hidden = true;
       closeMcp(false);
@@ -706,7 +723,7 @@
   }
 
   function resetPage() {
-    clearToolTurn();
+    resetRouting();
     session++;
     input.value = "";
     grow();
@@ -843,14 +860,24 @@
   if ($("temp-btn")) $("temp-btn").onclick = () => reset(true);
   if ($("temp-exit")) $("temp-exit").onclick = () => reset(false);
   $("settings").onclick = () => window.orbit.chatSettings();
-  input.addEventListener("input", grow);
+  input.addEventListener("input", () => { grow(); suggestTools(); });
   input.addEventListener("keydown", (e) => {
+    if (mentions.length && !e.isComposing && !e.shiftKey && !e.ctrlKey && ["ArrowDown","ArrowUp","Enter","Tab"].includes(e.key)) {
+      e.preventDefault();
+      if (e.key === "Enter" || e.key === "Tab") chooseMention(mentions[highlighted]);
+      else {
+        highlighted = (highlighted + (e.key === "ArrowDown" ? 1 : -1) + mentions.length) % mentions.length;
+        highlightMention();
+      }
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(e.ctrlKey); }
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !e.isComposing) {
       e.preventDefault();
-      if (mcpReview) { void decideMcp(false); }
+      if (mentions.length) hideMentions();
+      else if (mcpReview) { void decideMcp(false); }
       else if (mcpOpen) closeMcp(true);
       else if (historyOpen) closeHistory(true);
       else if (pickerOpen) closePicker(true);
@@ -1338,6 +1365,7 @@
     session++;
     input.value = "";
     grow();
+    resetRouting();
     const msgRoute = res.destinationChanged
       ? (conv.origin && conv.origin.fingerprint) || "saved-origin"
       : (res.info && res.info.route) || null;
@@ -1399,7 +1427,7 @@
 
   function showDestination(i) {
     if (!i || !i.route) return;
-    if (toolScope && (shown?.route !== i.route || shown?.model !== i.model || shown?.temporary !== i.temporary)) clearToolTurn();
+    if (shown && (shown.route !== i.route || shown.model !== i.model || shown.temporary !== i.temporary)) resetRouting();
     shown = i;
     historyEnabled = !!i.historyEnabled;
     const isTemp = !!i.temporary;
@@ -1457,11 +1485,153 @@
     }
   }
 
-  if ($("mcp-off")) $("mcp-off").onclick = clearToolTurn;
+  function scopeOf({id, sessionEpoch, permissionEpoch}) {
+    return {id, sessionEpoch, permissionEpoch};
+  }
+
+  function resetRouting() {
+    autoServers = null;
+    if (routing === "auto") routing = "mention";
+    if ($("mcp-mode")) $("mcp-mode").value = routing;
+    hideMentions();
+    clearToolTurn();
+  }
+
+  function showAuto() {
+    if (!autoServers) return;
+    $("mcp-turn-name").textContent = "Auto · " + autoServers.map(s => s.id).join(", ");
+    $("mcp-turn").hidden = false;
+    $("mcp-off").hidden = false;
+  }
+
+  function updateServers(st) {
+    mcpState = st;
+    const valid = token => st.servers.some(s => s.id === token.id && s.enabled && s.status === "connected"
+      && s.sessionEpoch === token.sessionEpoch && s.permissionEpoch === token.permissionEpoch);
+    if ((toolScope && !valid(toolScope)) || (autoServers && !autoServers.every(valid))) {
+      autoServers = null;
+      if (live?.tools) {
+        routing = "mention";
+        $("mcp-mode").value = routing;
+      } else resetRouting();
+    }
+    if (mentions.length) suggestTools();
+  }
+
+  if ($("mcp-mode")) $("mcp-mode").onchange = () => {
+    const mode = $("mcp-mode").value;
+    $("mcp-mode").value = routing;
+    if (busy || mcpReview || mcpActiveCallId || mcpSubmitting) return;
+    const servers = [...new Set(flattenMcpTools(mcpState).map(e => e.server))];
+    if (mode === "auto" && !servers.length) return mcpNote("No permitted MCP tools are connected.", true);
+    resetRouting();
+    routing = mode;
+    $("mcp-mode").value = mode;
+    if (mode === "auto") autoServers = servers.map(scopeOf);
+    showAuto();
+    closeMcp(true);
+  };
+
+  function handles(query) {
+    const apps = {gmail:"GMAIL", github:"GITHUB", calendar:"GOOGLECALENDAR", drive:"GOOGLEDRIVE", slack:"SLACK", notion:"NOTION"};
+    const custom = query.match(/(?:^|::)composio:([a-z0-9]{1,48})$/i);
+    if (custom) apps["composio:" + custom[1].toLowerCase()] = custom[1].toUpperCase();
+    const entries = [];
+    for (const {server, tool} of flattenMcpTools(mcpState)) {
+      // Keep native names distinct even if they look like server or app selectors.
+      const full = server.id + "::";
+      entries.push({name:tool.name, full:full + encodeURIComponent(tool.name), server, target:{tool:tool.name}});
+      if (tool.name === "COMPOSIO_SEARCH_TOOLS") {
+        for (const [name, toolkit] of Object.entries(apps)) {
+          const collision = server.tools.some(t => t.allowed && t.name.toLowerCase() === name);
+          if (collision && !name.startsWith("composio:") && custom) continue;
+          const handle = collision ? "composio:" + toolkit.toLowerCase() : name;
+          entries.push({name:handle, full:full + handle, server, target:{toolkit}});
+        }
+      }
+    }
+    return entries;
+  }
+
+  function routeTools(text) {
+    if (routing === "off") return null;
+    if (!text.startsWith("@")) return toolScope || (autoServers && {servers:autoServers});
+    const [handle, task] = text.slice(1).split(/\s+/, 2);
+    const qualified = handle.includes("::");
+    const entries = handles(handle);
+    const matches = entries.filter(e => (qualified ? e.full : e.name).toLowerCase() === handle.toLowerCase());
+    if (!task || matches.length !== 1) {
+      note("Choose one available @tool and enter a request.");
+      suggestTools();
+      return false;
+    }
+    return {...scopeOf(matches[0].server), ...matches[0].target};
+  }
+
+  function hideMentions() {
+    mentions = [];
+    if ($("mcp-mentions")) $("mcp-mentions").hidden = true;
+    input.removeAttribute?.("aria-activedescendant");
+  }
+
+  function chooseMention(entry) {
+    input.value = "@" + entry.full + " ";
+    hideMentions();
+    grow();
+    input.focus();
+  }
+
+  function highlightMention() {
+    const rows = $("mcp-mentions").children;
+    for (let i = 0; i < rows.length; i++) rows[i].setAttribute("aria-selected", String(i === highlighted));
+    input.setAttribute("aria-activedescendant", rows[highlighted].id);
+    rows[highlighted].scrollIntoView?.({block:"nearest"});
+  }
+
+  function suggestTools() {
+    hideMentions();
+    const match = input.value.trimStart().match(/^@(\S*)$/);
+    if (!input.value.trimStart().startsWith("@") || routing === "off" || busy) return;
+    if (!mcpState.servers.length && !loadingTools && window.orbit.chatMcpStatus) {
+      loadingTools = true;
+      const previous = mcpState;
+      window.orbit.chatMcpStatus().then(st => {
+        if (mcpState === previous && Array.isArray(st?.servers)) updateServers(st);
+        if (mcpState.servers.length) suggestTools();
+      }).finally(() => { loadingTools = false; });
+      return;
+    }
+    if (!match) return;
+    const query = match[1].toLowerCase();
+    const rank = e => e.name.toLowerCase() === query ? 0 : e.name.toLowerCase().startsWith(query) ? 1 : 2;
+    mentions = handles(query).filter(e => [e.name,e.full].some(n => n.toLowerCase().includes(query)))
+      .sort((a,b) => rank(a) - rank(b)).slice(0, 50);
+    if (!mentions.length) return;
+    const box = $("mcp-mentions");
+    box.replaceChildren();
+    for (const [i, entry] of mentions.entries()) {
+      const row = document.createElement("button");
+      row.id = "mention-" + i;
+      row.type = "button";
+      row.tabIndex = -1;
+      row.setAttribute("role","option");
+      row.setAttribute("data-notr","");
+      row.textContent = "@" + entry.full + " · " + entry.server.name + (entry.target.toolkit ? " · Composio" : "");
+      row.onclick = () => chooseMention(entry);
+      box.appendChild(row);
+    }
+    box.hidden = false;
+    input.setAttribute("aria-controls", box.id);
+    highlighted = 0;
+    highlightMention();
+  }
+
+  if ($("mcp-off")) $("mcp-off").onclick = resetRouting;
   if ($("mcp-auto")) $("mcp-auto").onclick = () => {
     const server = mcpTools[Number($("mcp-select").value)]?.server;
-    if (!server || busy || mcpReview || mcpActiveCallId || mcpSubmitting) return;
-    toolScope = { id: server.id, sessionEpoch: server.sessionEpoch, permissionEpoch: server.permissionEpoch };
+    if (routing === "off" || !server || busy || mcpReview || mcpActiveCallId || mcpSubmitting) return;
+    resetRouting();
+    toolScope = scopeOf(server);
     $("mcp-turn-name").textContent = server.name + " · " + server.host;
     $("mcp-turn").hidden = false;
     $("mcp-off").hidden = false;
@@ -1492,7 +1662,7 @@
     if (!sel) return;
     const idx = parseInt(sel.value, 10);
     const entry = mcpTools[idx];
-    if ($("mcp-auto")) $("mcp-auto").disabled = !entry || busy || !!mcpReview || !!mcpActiveCallId;
+    if ($("mcp-auto")) $("mcp-auto").disabled = routing === "off" || !entry || busy || !!mcpReview || !!mcpActiveCallId;
     if (!entry) {
       if ($("mcp-meta")) $("mcp-meta").textContent = "";
       if ($("mcp-desc")) $("mcp-desc").textContent = "";
@@ -1537,6 +1707,7 @@
   }
 
   async function openMcp() {
+    hideMentions();
     if (mcpOpen) { closeMcp(true); return; }
     if (live?.tools) return;
     closePicker(false);
@@ -1546,7 +1717,7 @@
     if ($("mcp-btn")) $("mcp-btn").setAttribute("aria-expanded", "true");
     if (typeof window.orbit.chatMcpStatus === "function") {
       const st = await window.orbit.chatMcpStatus();
-      if (st && Array.isArray(st.servers)) mcpState = st;
+      if (st && Array.isArray(st.servers)) updateServers(st);
     }
     renderMcpTools();
   }
@@ -1556,7 +1727,7 @@
     $("mcp-drawer")?.classList.toggle("auto-review", false);
     if ($("mcp-review")) $("mcp-review").hidden = true;
     if ($("mcp-run")) $("mcp-run").disabled = !mcpTools.length || !!mcpActiveCallId;
-    if ($("mcp-auto")) $("mcp-auto").disabled = !mcpTools.length || busy || !!mcpActiveCallId;
+    if ($("mcp-auto")) $("mcp-auto").disabled = routing === "off" || !mcpTools.length || busy || !!mcpActiveCallId;
   }
 
   async function runMcpTool() {
@@ -1615,7 +1786,7 @@
 
   if (window.orbit.onChatToolStep) window.orbit.onChatToolStep((step) => {
     if (!live?.tools || step.turn !== live.id) return;
-    $("mcp-turn-name").textContent = live.tools.id + " · " + step.tool;
+    $("mcp-turn-name").textContent = (step.server || live.tools.id) + " · " + step.tool;
     if (!step.preview) return;
     closePicker(false);
     closeHistory(false);
@@ -1686,9 +1857,7 @@
           $("mcp-cancel").hidden = true;
         }
         if (mcpReview && st.pendingCalls && !st.pendingCalls.includes(mcpReview.preview.callId)) clearMcpReview();
-        if (toolScope && !st.servers.some(s => s.id === toolScope.id && s.status === "connected"
-            && s.sessionEpoch === toolScope.sessionEpoch && s.permissionEpoch === toolScope.permissionEpoch)) clearToolTurn();
-        mcpState = st;
+        updateServers(st);
         if (mcpOpen) renderMcpTools();
       }
     });

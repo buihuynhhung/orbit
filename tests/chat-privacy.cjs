@@ -667,3 +667,80 @@ test("Changing provider or disconnecting clears unused consent",async()=>{
     assert.equal(f.turns()[0].a.length,4);
   }
 });
+
+function smartTools(ids = ["work"]) {
+  const f = page();
+  f.window.__emit("chat-info", a);
+  const servers = ids.map(id => ({id,name:id,enabled:true,status:"connected",sessionEpoch:3,permissionEpoch:5,
+    tools:["search","secret","COMPOSIO_SEARCH_TOOLS","COMPOSIO_MULTI_EXECUTE_TOOL"].map(name => ({name,allowed:name!=="secret"}))}));
+  f.window.__emit("mcp-state",{servers});
+  const mode = value => { f.get("mcp-mode").value = value; f.get("mcp-mode").onchange(); };
+  return {...f, mode, servers};
+}
+test("Auto snapshots permitted servers across turns and expires on revocation", () => {
+  const f = smartTools(["a","b"]);
+  f.mode("auto");
+  f.window.__emit("mcp-state",{servers:[...f.servers,{...f.servers[0],id:"later"}]});
+  f.send("find labels");
+  assert.deepEqual(f.turns()[0].a[5].servers.map(s=>s.id),["a","b"]);
+  f.window.__emit("chat-done",{id:1,text:"ok"});
+  f.send("again");
+  assert.deepEqual(f.turns()[1].a[5], f.turns()[0].a[5]);
+  f.window.__emit("chat-done",{id:2,text:"ok"});
+  f.window.__emit("mcp-state",{servers:[f.servers[0]]});
+  f.send("ordinary");
+  assert.equal(f.turns()[2].a.length,4);
+});
+test("Auto resets on model changes and Off treats @ as text", () => {
+  const f = smartTools();
+  f.mode("auto");
+  f.window.__emit("chat-info",{...a,model:"another"});
+  f.send("plain");
+  assert.equal(f.turns()[0].a.length,4);
+  f.window.__emit("chat-done",{id:1,text:"ok"});
+  f.mode("off");
+  f.send("@search labels");
+  assert.equal(f.turns()[1].a.length,4);
+});
+test("explicit mention overrides Auto without guessing denied or ambiguous names", () => {
+  const f = smartTools(["a","b"]);
+  f.mode("auto");
+  for (const text of ["@secret try","@search try","@gmail try","@unknown try","@b::search"]) f.send(text);
+  assert.equal(f.turns().length,0);
+  f.send("@b::search try");
+  assert.deepEqual(f.turns()[0].a[5],{id:"b",tool:"search",sessionEpoch:3,permissionEpoch:5});
+});
+test("Composio suggestions support Escape, keyboard selection and app scoping", () => {
+  const f = smartTools();
+  const input = f.get("input");
+  input.value="@gm";
+  input.input();
+  assert.equal(f.get("mcp-mentions").children.length,1);
+  f.keydown({key:"Escape"});
+  assert.ok(f.get("mcp-mentions").hidden);
+  input.input();
+  input.keydown({key:"Tab",preventDefault:noop});
+  assert.equal(input.value,"@work::gmail ");
+  f.send(input.value+"list labels");
+  assert.deepEqual(f.turns()[0].a[5],{id:"work",toolkit:"GMAIL",sessionEpoch:3,permissionEpoch:5});
+});
+test("custom Composio apps and namespaced native tools resolve independently",()=>{
+  const f=smartTools();
+  f.servers[0].tools.push({name:"mail:read",allowed:true});
+  f.send("@composio:linear list issues");
+  assert.equal(f.turns()[0].a[5].toolkit,"LINEAR");
+  f.window.__emit("chat-done",{id:1,text:"ok"});
+  f.send("@work::mail%3Aread list");
+  assert.equal(f.turns()[1].a[5].tool,"mail:read");
+});
+test("a pasted @ request fetches the catalog without opening Tools or auto-sending",async()=>{
+  const f = smartTools([]);
+  f.get("input").value="@calendar list events";
+  f.get("input").input();
+  const req=f.sent.find(m=>m.ch==="mcp-chat-status");
+  f.window.__resolve(req.id,{servers:smartTools().servers});
+  await new Promise(setImmediate);
+  assert.equal(f.turns().length,0);
+  f.send(f.get("input").value);
+  assert.equal(f.turns()[0].a[5].toolkit,"GOOGLECALENDAR");
+});
