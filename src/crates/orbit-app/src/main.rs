@@ -1325,7 +1325,7 @@ impl App {
             self.shared
                 .answer_destination(self.cs.confirmation_id, false);
         }
-        self.cs.review = None;
+        self.take_review();
         self.end_edit(false);
         if let Some(c) = cancel {
             self.cs.cancel = Some(c);
@@ -1487,18 +1487,22 @@ impl App {
         self.close_popup();
     }
 
-    pub(crate) fn close_popup(&mut self) {
-        let had_chat_review = self
-            .cs
-            .review
+    // Finish the Chat UI state even when the caller needs the handle to send a decision.
+    fn take_review(&mut self) -> Option<pipeline::ReviewHandle> {
+        let review = self.cs.review.take();
+        if review
             .as_ref()
-            .is_some_and(|r| r.flow == orbit_core::privacy::Flow::Chat);
-        self.cs.review = None;
-        if had_chat_review {
+            .is_some_and(|r| r.flow == orbit_core::privacy::Flow::Chat)
+        {
             if let Some(c) = self.chat.as_mut() {
                 c.emit("chat-review", &json!({"active": false}));
             }
         }
+        review
+    }
+
+    pub(crate) fn close_popup(&mut self) {
+        self.take_review();
         if self.cs.kind == "review" {
             if let Some(c) = self.card.as_mut() {
                 c.emit("review-clear", &Value::Null);
@@ -1721,9 +1725,9 @@ impl App {
                 let Some(send) = review.decide(&msg["a"]) else {
                     return;
                 };
-                let answer = self.cs.review.take().unwrap().answer;
+                let review = self.take_review().unwrap();
                 self.close_popup();
-                let _ = answer.send(send);
+                self.shared.answer_review(review, send);
             }
             "popup-ask" => self.start_edit(),
             "popup-followup" => {

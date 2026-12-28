@@ -251,7 +251,11 @@
   #profilelist .name { text-align: start; }
   #p-privacy .row { flex-wrap: wrap; gap: 8px; }
   #p-privacy .name { overflow-wrap: anywhere; }
-  #requestpreview, #stt { max-width: 100%; }
+  #requestpreview { border: 0; padding: 0; margin: 0; min-width: 0; }
+  #requestpreview input { accent-color: var(--accent); }
+  #requestpreview label, #privacyadvanced summary { cursor: pointer; }
+  #privacyadvanced summary { margin: 18px 6px 10px; font-weight: 600; }
+  #stt { max-width: 100%; }
   #sttrow { flex-wrap: wrap; }
   #speechmodels .row, #speechmodels .ctl { flex-wrap: wrap; }
   #speechmodels .name { flex-basis: 210px; overflow-wrap: anywhere; }
@@ -592,17 +596,25 @@
     <section id="p-privacy" role="tabpanel" aria-labelledby="tab-privacy" hidden>
       <h1>Privacy</h1>
       <p class="lede">Changes save as you make them.</p>
-      <div class="group" id="privacycontrols">
-        <div class="row">
-          <label class="name" for="requestpreview">Request preview</label>
-          <select id="requestpreview" disabled aria-describedby="previewnote">
-            <option value="standard">Standard</option>
-            <option value="remote">Remote requests only</option>
-            <option value="always">Always preview</option>
-          </select>
-        </div>
-      </div>
+      <h2 class="sect" id="previewtitle">When should Orbit ask before sending?</h2>
+      <fieldset class="group" id="requestpreview" disabled aria-labelledby="previewtitle" aria-describedby="previewnote">
+        <label class="row">
+          <input type="radio" name="requestPreview" value="always">
+          <span class="name">Always ask<small>Review every text action and message before sending.</small></span>
+        </label>
+        <label class="row">
+          <input type="radio" name="requestPreview" value="standard" checked>
+          <span class="name">Ask when needed (recommended)<small>Ask once per new remote destination. Skip local requests.</small></span>
+        </label>
+        <label class="row">
+          <input type="radio" name="requestPreview" value="accept">
+          <span class="name">Always accept<small>Send text and messages without asking, even to new servers.</small></span>
+        </label>
+      </fieldset>
       <p class="note" id="previewnote">Press Ctrl+Enter to preview an action, follow-up or message before sending.</p>
+      <details id="privacyadvanced">
+      <summary>Advanced settings</summary>
+      <div class="group" id="privacycontrols"></div>
       <h2 class="sect" id="excludedtitle">Excluded applications</h2>
       <p class="note">Block automatic window images, accessibility text, app names and titles. Selected text and explicit display sharing remain available.</p>
       <fieldset id="exclusionfields" disabled aria-labelledby="excludedtitle">
@@ -628,6 +640,7 @@
       <p class="note" role="status" id="destempty" hidden>No approved destinations.</p>
       <p class="note" role="alert" id="desterror"></p>
       <span hidden id="revokequestion">Revoke all destination approvals?</span>
+      </details>
     </section>
 
     <section id="p-profiles" role="tabpanel" aria-labelledby="tab-profiles" hidden>
@@ -1616,22 +1629,25 @@
   }
   $("destrefresh").onclick = () => refreshDestinations();
   $("revokeall").onclick = () => refreshDestinations(null);
+  const previewOptions = $("requestpreview");
+  function showPreviewMode(mode) {
+    for (const radio of previewOptions.elements) radio.checked = radio.value === mode;
+  }
   let savedPreview;
   $("requestpreview").onchange = async e => {
-    const select = e.target;
-    select.disabled = true;
-    const value = select.value;
+    const {value} = e.target;
+    previewOptions.disabled = true;
     try {
       const r = await window.orbit.saveSettings({ requestPreview: value });
       if (!r.ok) throw new Error();
       savedPreview = value;
       say("Saved", true);
     } catch {
-      select.value = savedPreview;
+      showPreviewMode(savedPreview);
       say("Could not save. Try again.", false);
     } finally {
-      select.disabled = false;
-      if (!$("p-privacy").hidden && document.activeElement === document.body) select.focus();
+      previewOptions.disabled = false;
+      if (!$("p-privacy").hidden && document.activeElement === document.body) previewOptions.querySelector(":checked").focus();
     }
   };
   // Only an explicit recognition change may update this route. The general
@@ -1876,7 +1892,8 @@
     $("companion").setAttribute("aria-checked", String(d.settings.companion));
     $("companionskin").value = d.settings.companionSkin;
     $("sharectx").checked = d.settings.shareContext;
-    $("requestpreview").value = savedPreview = d.settings.requestPreview || "standard";
+    savedPreview = d.settings.requestPreview || "standard";
+    showPreviewMode(savedPreview);
     $("requestpreview").disabled = false;
     $("sharectx").setAttribute("aria-checked", String(d.settings.shareContext));
     $("autorun").checked = d.settings.companionAutoRun;

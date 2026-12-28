@@ -159,7 +159,7 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 
 ## Dữ liệu nào rời khỏi máy
 
-**Privacy & Control · [1.2.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.2.0).** Trong Settings → Privacy, bạn có thể thu hồi quyền theo máy chủ và cổng. Standard giữ cách hỏi quyền hiện tại. Remote requests only xem trước cả yêu cầu tới máy trong mạng LAN. Always preview áp dụng cả với máy cục bộ. Nhấn Ctrl+Enter để xem trước một lần khi chọn tác vụ văn bản, hỏi tiếp, dùng Chat hoặc Companion.
+**Settings → Privacy** áp dụng cho tác vụ văn bản, câu hỏi tiếp theo, Chat và Companion. **Ask when needed** (mặc định) chỉ hỏi lần đầu với mỗi máy chủ và cổng ngoài máy tính của bạn, kể cả trong mạng LAN. **Always ask** cho xem trước mỗi yêu cầu. **Always accept** gửi ngay cả khi gặp máy chủ mới và không lưu thêm quyền. Chế độ cũ **Remote requests only** chuyển thành **Always ask** khi nâng cấp. Nhấn **Ctrl+Enter** để xem trước một lần. Orbit vẫn hỏi trước khi chuyển lịch sử trò chuyện sang nơi nhận khác. Vào **Advanced settings** để quản lý chia sẻ, loại trừ ứng dụng hoặc thu hồi quyền.
 
 **Voice Companion · [1.6.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.6.0)** — Trong bảng Companion, chọn **Voice**, xem nơi nhận âm thanh, nội dung trò chuyện và câu trả lời rồi chọn **Single turn** hoặc **Continuous**. Ngừng nói nửa giây để kết thúc câu hỏi. **Interrupt** ngắt câu trả lời rồi mới mở lại mic. **Mute** giữ mic tắt đến khi bạn bật lại. Chọn **End**, nhấn Esc hoặc đóng bảng để kết thúc phiên. Orbit không chia sẻ cửa sổ hay lưu phiên thoại vào lịch sử chat. Để dùng ngoại tuyến, chọn nhận diện cục bộ, máy chủ chat cục bộ và giọng hệ thống ngoại tuyến.
 

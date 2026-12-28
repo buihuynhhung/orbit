@@ -796,7 +796,7 @@ pub(crate) mod recoverable {
             orbit_dir: None,
         };
         assert_eq!(restarted.load_settings(), next);
-        assert_eq!(next.request_preview, PreviewMode::Remote);
+        assert_eq!(next.request_preview, PreviewMode::Always);
         assert_eq!(next.context_profiles, initial.context_profiles);
         assert!(!restarted.destination_approved("localhost:80"));
         assert!(restarted.destination_approved("localhost:81"));
@@ -1103,7 +1103,7 @@ pub(crate) mod recoverable {
         assert_eq!(cfg.provider, ProviderId::Ollama);
         assert_eq!(cfg.model, "qwen3.5:4b");
         assert_eq!(cfg.custom_url, "http://127.0.0.1:18080/v1");
-        assert_eq!(cfg.request_preview, PreviewMode::Remote);
+        assert_eq!(cfg.request_preview, PreviewMode::Always);
         assert!(cfg.excludes("keepassxc"));
         assert!(cfg.context_profiles.enabled);
         assert_eq!(

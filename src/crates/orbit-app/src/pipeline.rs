@@ -180,6 +180,12 @@ impl Shared {
         }
     }
 
+    pub fn answer_review(&self, review: ReviewHandle, decision: Decision) {
+        // Serialize explicit first-host approvals with revocation, just like the action card.
+        let _guard = self.confirm.lock().unwrap();
+        review.respond(decision, &self.store);
+    }
+
     pub fn confirming(&self, id: u64) -> bool {
         let state = self.confirm.lock().unwrap();
         state.id == id && state.pending.is_some()
@@ -297,10 +303,18 @@ pub struct ReviewHandle {
     pub id: u64,
     pub flow: orbit_core::privacy::Flow,
     pub host: String,
+    remember: bool,
     pub answer: tokio::sync::oneshot::Sender<Decision>,
 }
 
 impl ReviewHandle {
+    fn respond(self, decision: Decision, store: &Store) {
+        let remember = self.remember && decision.is_some();
+        if self.answer.send(decision).is_ok() && remember {
+            store.approve_destination(&self.host);
+        }
+    }
+
     pub fn decide(&self, args: &Value) -> Option<Decision> {
         let args = args.as_array()?;
         if args.first()?.as_u64()? != self.id || self.answer.is_closed() {
@@ -423,12 +437,22 @@ impl Pending {
                 return Ok(None);
             };
             let initial_approved = host_approved(&data.route().destination.host);
-            if reviewing {
-                let decision = wait_review(data, &ctrl, |payload, answer| {
+            // Chat uses its cancellable review card so Stop and Esc restore the draft.
+            // A manual preview, transfer or revalidation only authorizes one send.
+            let remember = !reviewing
+                && matches!(data.flow(), Flow::Chat | Flow::Companion)
+                && data.route().needs_destination_approval()
+                && !initial_approved;
+            if reviewing || remember {
+                let decision = wait_review(data, &ctrl, |mut payload, answer| {
+                    if remember {
+                        payload["rememberDestination"] = json!(true);
+                    }
                     let handle = ReviewHandle {
                         id: data.id(),
-                        flow: data.preview().flow,
+                        flow: data.flow(),
                         host: data.route().destination.host.clone(),
+                        remember,
                         answer,
                     };
                     emit(Ev::ShowPopup(
@@ -482,7 +506,7 @@ impl Pending {
             }
             if changed
                 && matches!(
-                    data.preview().flow,
+                    data.flow(),
                     Flow::Chat | Flow::Companion | Flow::VoiceCompanion
                 )
                 && chat_route_id(data, cfg) != chat_route_id(data, &next)
@@ -848,7 +872,10 @@ pub async fn run_pick(
     let label = label_of(pid);
     let to = &route.destination;
     let reviewing = needs_review(&route, manual);
-    if !reviewing && !destination_ok(&shared, &id, &label, to).await {
+    if !reviewing
+        && route.needs_destination_approval()
+        && !destination_ok(&shared, &id, &label, to).await
+    {
         return;
     }
 
@@ -966,7 +993,10 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, man
     let label = label_of(pid);
     let to = &route.destination;
     let reviewing = needs_review(&route, manual);
-    if !reviewing && !destination_ok(&shared, &prev.id, &label, to).await {
+    if !reviewing
+        && route.needs_destination_approval()
+        && !destination_ok(&shared, &prev.id, &label, to).await
+    {
         return;
     }
     let ctrl = shared.begin();
@@ -2229,7 +2259,7 @@ mod privacy8 {
         for receiver in [&a, &b] {
             for mode in [
                 PreviewMode::Standard,
-                PreviewMode::Remote,
+                PreviewMode::Accept,
                 PreviewMode::Always,
             ] {
                 let mut cfg = fixture_config(receiver);
@@ -2670,7 +2700,7 @@ mod privacy8 {
             {"role":"user","content":"earlier"},{"role":"assistant","content":"answer"},
             {"role":"user","content":"now","attachments":[{"kind":"text","name":"window.txt","mime":"text/plain","data":"private words"}]}
         ])).unwrap();
-        cfg.request_preview = PreviewMode::Remote;
+        cfg.request_preview = PreviewMode::Accept;
         let local = Prepared::chat(&cfg, &messages, None, true);
         assert!(!needs_review(local.route(), false));
         assert!(needs_review(local.route(), true));
@@ -2728,7 +2758,7 @@ mod privacy8 {
     fn pc04_review_projects_only_prepared_fields() {
         let mut cfg = custom(9011);
         cfg.custom_url = "https://user:SECRET@example.org/SECRET?key=SECRET".into();
-        cfg.request_preview = orbit_core::privacy::PreviewMode::Remote;
+        cfg.request_preview = orbit_core::privacy::PreviewMode::Always;
         cfg.share_context = true;
         let base = build_request("fix", "selected", "en", &[], &Default::default()).unwrap();
         let data = Prepared::follow_up(
@@ -3510,6 +3540,89 @@ mod privacy8 {
         assert!(captured_b[0].contains("\"model\":\"server-b/model-2\""));
         assert!(captured_b[1].contains("\"model\":\"server-b/model-2\""));
         assert!(captured_b[1].contains("MARKER_B"));
+    }
+
+    #[test]
+    fn only_a_live_explicit_first_send_persists_destination_consent() {
+        let tmp = crate::store::recoverable::Temp::new();
+        for (remember, send, closed) in [
+            (true, false, false),
+            (true, true, true),
+            (false, true, false),
+            (true, true, false),
+        ] {
+            let (answer, mut rx) = tokio::sync::oneshot::channel();
+            let review = ReviewHandle {
+                id: 42,
+                flow: orbit_core::privacy::Flow::Chat,
+                host: "first.invalid".into(),
+                remember,
+                answer,
+            };
+            assert!(review.decide(&json!([41, true, []])).is_none());
+            let args = if send {
+                json!([42, true, []])
+            } else {
+                json!([42, false])
+            };
+            let decision = review.decide(&args).unwrap();
+            if closed {
+                rx.close();
+            }
+            review.respond(decision, &tmp.0);
+            assert_eq!(
+                tmp.0.destination_approved("first.invalid"),
+                remember && send && !closed
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn text_chat_only_remembers_first_remote_approval_in_standard_mode() {
+        use orbit_core::privacy::PreviewMode::{Accept, Always, Standard};
+        let messages =
+            orbit_core::chat::parse_chat(&json!([{"role":"user","content":"hello"}])).unwrap();
+        for companion in [false, true] {
+            for (mode, approved, manual, expected) in [
+                (Standard, false, false, Some(true)),
+                (Standard, true, false, None),
+                (Standard, false, true, Some(false)),
+                (Always, true, false, Some(false)),
+                (Accept, false, false, None),
+                (Accept, false, true, Some(false)),
+            ] {
+                let cfg = Settings {
+                    provider: ProviderId::Openai,
+                    request_preview: mode,
+                    ..Default::default()
+                };
+                let prepared = Prepared::chat(&cfg, &messages, None, companion);
+                let reviewing = needs_review_prepared(&prepared, manual);
+                let mut pending = Pending::new(prepared, CancellationToken::new());
+                let mut observed = None;
+                let result = pending
+                    .authorize_checked(
+                        &mut cfg.clone(),
+                        reviewing,
+                        None,
+                        |ev| {
+                            if let Ev::ShowPopup(Popup::Review { handle, payload }, _) = ev {
+                                observed = Some(handle.remember);
+                                assert_eq!(payload["rememberDestination"] == true, handle.remember);
+                                handle.answer.send(None).unwrap();
+                            }
+                        },
+                        || cfg.clone(),
+                        |c, r| provider_for(c, r.provider, &r.model, |_| Some("test".into())),
+                        |_| true,
+                        |_| approved,
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(observed, expected);
+                assert_eq!(result.is_some(), expected.is_none());
+            }
+        }
     }
 
     #[tokio::test]
