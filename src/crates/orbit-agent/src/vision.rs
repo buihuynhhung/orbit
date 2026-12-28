@@ -66,7 +66,10 @@ impl Gemini {
 pub fn request_body(model: &str, task: &str, history: &[String], view: View<'_>) -> Value {
     let mut gen =
         json!({"maxOutputTokens": 1024, "responseMimeType": "application/json", "temperature": 0});
-    if !model.contains("lite") {
+    if model.starts_with("gemini-4-") || model.starts_with("gemini-3") {
+        gen = json!({"maxOutputTokens": 4096, "responseMimeType": "application/json",
+            "thinkingConfig": {"thinkingLevel": "LOW"}});
+    } else if model.starts_with("gemini-2.5-flash") && !model.contains("lite") {
         gen["thinkingConfig"] = json!({"thinkingBudget": 0});
     }
     let mut parts = vec![json!({ "text": prompt_text(task, history, view) })];
@@ -128,7 +131,17 @@ impl ControlModel for Gemini {
                 .unwrap_or_default();
             parse_step_text(&text)
         };
-        guarded_step(cancel, TIMEOUT, work).await
+        guarded_step(cancel, TIMEOUT, work)
+            .await
+            .map_err(|mut error| {
+                if error.kind == orbit_providers::ErrorKind::Timeout {
+                    error.message = format!(
+                        "Gemini did not respond within {} seconds. Try again.",
+                        TIMEOUT.as_secs()
+                    );
+                }
+                error
+            })
     }
 }
 
@@ -158,7 +171,7 @@ mod tests {
 
     #[test]
     fn a_fresh_task_says_nothing_yet_and_long_tasks_are_cut() {
-        let b = request_body("gemini-flash", &"x".repeat(2000), &[], View::Text);
+        let b = request_body("gemini-2.5-flash", &"x".repeat(2000), &[], View::Text);
         let text = b["contents"][0]["parts"][0]["text"].as_str().unwrap();
         assert!(text.contains("(nothing yet)"));
         assert!(text.contains("No screenshot is attached"));
@@ -169,6 +182,14 @@ mod tests {
         );
         assert!(text.contains(&"x".repeat(1000)) && !text.contains(&"x".repeat(1001)));
         assert_eq!(b["generationConfig"]["thinkingConfig"]["thinkingBudget"], 0);
+    }
+
+    #[test]
+    fn hydrogen_control_uses_level_without_budget() {
+        let body = request_body("gemini-4-hydrogen", "test", &[], View::Text);
+        let gen = &body["generationConfig"];
+        assert_eq!(gen["thinkingConfig"], json!({"thinkingLevel": "LOW"}));
+        assert!(gen.get("temperature").is_none());
     }
 
     #[test]

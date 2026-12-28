@@ -92,6 +92,10 @@ pub trait AgentDeps: Send {
     async fn observe(&mut self, _expected_typed: Option<&str>) -> UiObservation {
         UiObservation::default()
     }
+    /// A fixed plan cannot be regenerated after an interrupted or failed step.
+    fn fixed_plan(&self) -> bool {
+        false
+    }
     /// Whether the selected control model accepts screenshots.
     fn can_see_screen(&self) -> bool {
         true
@@ -441,6 +445,13 @@ pub async fn run_agent_with_control(
         }
 
         let t = Instant::now();
+        if look > 0 && deps.fixed_plan() {
+            return result_with_last(
+                AgentStatus::Failed,
+                last_failure.as_deref().unwrap_or("Input interrupted."),
+                confirmed.last(),
+            );
+        }
         let mut current_snapshot: Option<ControlSnapshot> = None;
         let mut listed: Option<(String, Rect)> = None;
         let mut shot: Option<(Vec<u8>, Rect)> = None;
@@ -1084,6 +1095,15 @@ pub async fn run_agent_with_control(
                         false,
                     );
                 }
+                VerifyOutcome::Unverified
+                    if deps.fixed_plan() && matches!(a, AgentAction::Type { .. }) =>
+                {
+                    return result_with_last(
+                        AgentStatus::Failed,
+                        "Could not verify the typed text.",
+                        confirmed.last(),
+                    );
+                }
                 VerifyOutcome::Unverified => {
                     consecutive_failures = 0;
                     last_failure = None;
@@ -1180,6 +1200,8 @@ mod tests {
         answers: VecDeque<Answer>,
         pictures: Vec<bool>,
         approved: Vec<usize>,
+        fixed: bool,
+        verified_text: Option<bool>,
         controls: Option<String>,
     }
 
@@ -1205,12 +1227,23 @@ mod tests {
             answers: VecDeque::new(),
             pictures: vec![],
             approved: vec![],
+            fixed: false,
+            verified_text: None,
             controls: None,
         }
     }
 
     #[async_trait]
     impl AgentDeps for Mock {
+        fn fixed_plan(&self) -> bool {
+            self.fixed
+        }
+        async fn observe(&mut self, expected: Option<&str>) -> UiObservation {
+            UiObservation {
+                typed_verified: expected.and(self.verified_text),
+                ..Default::default()
+            }
+        }
         async fn shoot(&mut self) -> Option<(Vec<u8>, Rect)> {
             if self.shoot_fails > 0 {
                 self.shoot_fails -= 1;
@@ -2344,6 +2377,29 @@ mod tests {
         assert_eq!(r.status, AgentStatus::Stopped);
         assert_eq!(m.execs, 1);
         assert_eq!(r.last_confirmed, None);
+    }
+
+    #[tokio::test]
+    async fn fixed_notepad_plan_requires_approval_and_verified_text_without_replanning() {
+        for (approve, verified, done, count) in [
+            (true, Some(true), true, 2),
+            (true, None, false, 2),
+            (true, Some(false), false, 2),
+            (false, None, false, 0),
+        ] {
+            let mut m = mock(vec![]);
+            m.fixed = true;
+            m.approve = approve;
+            m.verified_text = verified;
+            m.answers.push_back(
+                orbit_core::agent::notepad_plan(r#"mở notepad rồi nhập "hello""#).unwrap(),
+            );
+            let r = run(&mut m).await;
+            assert_eq!(r.status == AgentStatus::Done, done);
+            assert_eq!(m.execs, count);
+            assert_eq!(m.pictures, [false]);
+            assert_eq!(m.approved, [2]);
+        }
     }
 
     #[tokio::test]

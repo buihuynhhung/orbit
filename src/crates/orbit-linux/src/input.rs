@@ -12,6 +12,22 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 
+// The fixed Notepad plan is Windows-only.
+pub fn open_blank_notepad(
+    _active: impl Fn() -> bool,
+    _foreground: impl Fn() -> isize,
+) -> Option<(isize, isize)> {
+    None
+}
+
+pub fn notepad_matches(_target: (isize, isize), _expected: &str) -> bool {
+    false
+}
+
+pub fn insert_notepad(_target: (isize, isize), _text: &str, _active: impl Fn() -> bool) -> bool {
+    false
+}
+
 fn fake(kind: u8, detail: u8, px: i32, py: i32) {
     if let Some(x) = x() {
         let _ = x

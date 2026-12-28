@@ -99,7 +99,7 @@ Orbit asks before acting on an AI suggestion. An app name must appear in your la
 | “What does this error mean?” | Orbit answers in chat. |
 | “Nút Lưu ở đâu?” | Orbit explains where to look and can highlight the control when the window is shared. |
 | “Mở Chrome” or “Open Visual Studio Code” | Orbit looks up the installed application locally. If there is no unique match, use the full installed name. |
-| “Mở Notepad rồi gõ xin chào” | Orbit proposes a plan when **Computer control** is on in **Settings > Voice**. Review it before Orbit acts. Press **Esc** to stop the task. |
+| Mở Notepad rồi nhập "hello" | On Windows, Orbit plans this quoted line locally. Enable **Computer control** in **Settings > Voice** and approve the plan. Orbit checks for a blank Notepad editor before typing. Press **Esc** to stop. |
 
 ### Ask about the window you are in
 
