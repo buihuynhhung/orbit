@@ -214,6 +214,7 @@ section h2 { font-size: clamp(1.8rem, 3.8vw, 2.6rem); }
 .panel-head small { font-weight: 600; font-size: .75rem; color: var(--muted); background: var(--bg-2); border-radius: 999px; padding: 2px 9px; }
 .p-user { background: var(--accent); color: #fff; border-radius: 14px; padding: 8px 12px; margin-left: 16%; }
 .p-bot { background: var(--bg-2); border-radius: 14px; padding: 9px 12px; margin: 8px 12% 10px 0; }
+.guide code { overflow-wrap: anywhere; }
 .p-bot code { display: block; margin-top: 6px; padding: 6px 10px; background: color-mix(in srgb, var(--text) 8%, transparent); }
 .p-bot q { display: block; margin-top: 6px; quotes: none; font-weight: 600; }
 .p-action {

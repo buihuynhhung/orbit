@@ -10,7 +10,7 @@
 <p align="center">Phát triển từ <a href="https://github.com/Yasine8710/orbit">Orbit của Yasine8710</a>. Trang giới thiệu và hướng dẫn sử dụng: <a href="https://orbitcompanion.vercel.app/">orbitcompanion.vercel.app</a>.</p>
 
 <p align="center">
-  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0">1.9.0 · MCP Integration</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#mcp-tools">Kết nối máy chủ MCP</a>
+  <a href="https://github.com/buihuynhhung/orbit/releases/tag/v1.9.3">1.9.3 · MCP trong Chat</a> · <a href="https://orbitcompanion.vercel.app/huong-dan/#mcp-tools">Bật MCP và chọn máy chủ</a>
 </p>
 
 <p align="center">
@@ -114,7 +114,7 @@ Chip *Looking at Zalo* trong khung chat cho biết nó đang nhìn cửa sổ n�
 | **Share what I am working in** | Tắt sẵn. Khi bật, tên ứng dụng và tiêu đề cửa sổ phía trước có thể được gửi kèm, trừ khi bạn loại trừ ứng dụng hoặc bỏ chọn thông tin này khi xem trước. |
 | **Do it** | Bạn có thể mở một ứng dụng ngay cả khi tắt điều khiển máy tính. Với tác vụ nhiều bước, vào **Settings → Voice**, bật **Computer control**, chọn **Control model** rồi xem kế hoạch trước khi cho Orbit thao tác. |
 | **Tự hỏi lại khi model bận** | Khi nhà cung cấp quá tải (503 và tương tự), Orbit hỏi lại sau 2 giây và 5 giây rồi báo rõ là model đang bận. |
-| **MCP trong Chat** | Kết nối máy chủ và cấp quyền cho công cụ trong **Settings → MCP**. Khi **MCP OFF**, Orbit chỉ gửi tin nhắn. Bấm **MCP** để bật chế độ AI tự chọn công cụ. Gõ @ ở đầu tin nhắn để chọn một máy chủ cho lượt này, ví dụ `@composio` tìm thư chưa đọc. Mô hình nhận mô tả và kết quả công cụ. Kiểm tra đích và tham số trước khi duyệt. |
+| **MCP trong Chat** | Kết nối máy chủ và cấp quyền cho công cụ trong **Settings → MCP**. Khi **MCP OFF**, Orbit chỉ gửi tin nhắn. Bấm **MCP** để bật chế độ AI tự chọn công cụ. Gõ @ ở đầu tin nhắn để chọn máy chủ cho lượt này. Nếu máy chủ có tên Composio, hãy thử `@composio tìm thư chưa đọc`. Mô hình nhận mô tả và kết quả công cụ. Kiểm tra đích và tham số trước khi duyệt. |
 | **Không tự cập nhật ngầm** | Bộ cài bản gốc chưa ký số và cài im lặng, nên ở đây tắt kiểm tra cập nhật. Bạn tự cài từng bản phát hành. |
 
 Danh sách đầy đủ kèm lý do có trong [documentation/01-vision-and-scope.md](documentation/01-vision-and-scope.md) (mục 1.5) và [parity spec](documentation/02-feature-parity-spec.md) (FK-01 đến FK-10).

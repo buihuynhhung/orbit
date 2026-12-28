@@ -1,6 +1,6 @@
 # Engineering roadmap
 
-The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0). The next proposed milestone is [Intelligent Companion 2.0.0](#20-coordinated-voice-desktop-and-tool-workflows). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
+The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.9.3](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.3). The next proposed milestone is [Intelligent Companion 2.0.0](#20-coordinated-voice-desktop-and-tool-workflows). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
 
 ## P0 · Address before the next release
 
@@ -90,7 +90,7 @@ The [project status](PROJECT_STATUS.md) records releases and test evidence throu
 
 ## Release sequence · 1.1.0 to 2.0.0
 
-Each release targets one complete user workflow. Versions through 1.9.0 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
+Each release targets one complete user workflow. Versions through 1.9.3 have shipped. Later versions are planning targets. Use the acceptance checks and linked evidence to track readiness. Reserve patch releases for fixes to shipped features.
 
 | Version | Milestone | User outcome |
 | --- | --- | --- |
@@ -105,6 +105,9 @@ Each release targets one complete user workflow. Versions through 1.9.0 have shi
 | [1.7.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.7.0) | Smarter Computer Use | Review, pause and recover multi-step desktop tasks. |
 | [1.8.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.8.0) | Multi-model Agent | Choose a control model independently of Chat and text actions. |
 | [1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0) | MCP Integration | Run tools from Chat with separate permissions for each server and tool. |
+| [1.9.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.1) | AI tool calling | Let the model choose tools on one server for one turn. |
+| [1.9.2](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.2) | Automatic selection | Introduce automatic routing and explicit tool mentions. |
+| [1.9.3](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.3) | MCP in Chat | Toggle MCP on or off and use @ to select a server for one message. |
 | 2.0.0 | Intelligent Companion | Coordinate voice, context and approved tools in one task. |
 
 ## 1.1.0 · Smart Context
@@ -641,11 +644,13 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 - [x] Switch endpoints during an active task using two loopback receivers. Verify the new endpoint receives no prior screenshots, control data or task history without preview and fresh consent. A provider failure never silently redirects a task.
 - [ ] Run live provider benchmarks and desktop acceptance checks on Windows, Linux X11 and GNOME Wayland to record real targeting accuracy, latency and cost per qualifying adapter.
 
-## 1.9.0 · MCP Integration
+## 1.9.0–1.9.3 · MCP in Chat
 
 ### 19. Model Context Protocol client and tool permissions
 
-**Released on 2026-12-27 UTC** in [v1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0) via [PR #53](https://github.com/buihuynhhung/orbit/pull/53). See [CI and package verification](PROJECT_STATUS.md#190-mcp-integration).
+**Current release.** [1.9.3](PROJECT_STATUS.md#193-mcp-in-chat) shipped on 2026-12-28 UTC. The Chat toggle and server mentions replace the earlier manual drawer and tool shortcuts. Server management stays in Settings.
+
+**Initial release on 2026-12-27 UTC** in [v1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0) via [PR #53](https://github.com/buihuynhhung/orbit/pull/53). See [CI and package verification](PROJECT_STATUS.md#190-mcp-integration).
 
 **Scope.** Add an MCP client with server configuration, connection status, tool discovery and per-server, per-tool permissions in [Settings](../src/ui/settings/settings.html). Preview the destination and arguments before external changes. Support timeouts, cancellation, disconnect and revocation. Treat server descriptions and tool results as untrusted input.
 
@@ -655,7 +660,9 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 - [x] Preview a write to a synthetic resource. Denial sends no call. Approval applies only to the reviewed server, tool and arguments. Changing any of them invalidates approval.
 - [x] Simulate a timeout after a write, disconnect and revoke permission. Report an uncertain outcome without replaying the write. Ignore late results and block subsequent calls until reauthorized.
 - [x] A tool result requesting additional access cannot grant it or trigger another action. Verify credentials stay out of model input, logs and conversation history.
-- [ ] Verify MCP server management, Chat Tools drawer, RTL/narrow layouts and live loopback/remote servers on Windows, Linux X11 and GNOME Wayland.
+- [x] Exercise Composio search and execution with a loopback server and simulated model. Denial, cancellation or an uncertain result stops the turn.
+- [x] Check default Off, automatic selection, duplicate server names, a one-message @ selection, Esc denial and reset on revocation in the embedded Chat tests. Exercise narrow and RTL layouts in isolated Edge.
+- [ ] Check focus, keyboard navigation and permission changes on native Windows, Linux X11 and GNOME Wayland desktops. Use a disposable account and synthetic data for a live server check. Record the OS, server and observed result.
 
 ## 2.0.0 · Intelligent Companion
 

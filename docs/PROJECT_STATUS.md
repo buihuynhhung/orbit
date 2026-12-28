@@ -1,5 +1,18 @@
 # Orbit Companion project status
 
+## 1.9.3 MCP in Chat
+
+[v1.9.3](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.3) shipped on 2026-12-28 at 04:14 UTC. [PR #57](https://github.com/buihuynhhung/orbit/pull/57) merged at `2ad485e`. The [release workflow](https://github.com/buihuynhhung/orbit/actions/runs/52221188940) tagged `6a3e35b` and published the Windows installer and portable ZIP, Linux packages for x86_64 and aarch64, and [SHA256SUMS](https://github.com/buihuynhhung/orbit/releases/download/v1.9.3/SHA256SUMS). Both [Windows](https://github.com/buihuynhhung/orbit/actions/runs/52221188857) and [Linux](https://github.com/buihuynhhung/orbit/actions/runs/52221188924) CI passed on the merge commit.
+
+**Current behavior.** Configure servers and grant permissions in Settings → MCP. Chat starts with MCP off. Turning it on lets the model select permitted tools automatically. A leading @ selects a server for one message. The model receives permitted definitions and results. Review prompts still show the server, tool and arguments. See the [English guide](../src/site/en/guide/index.html#mcp-tools) and [Vietnamese guide](../src/site/huong-dan/index.html#mcp-tools).
+
+**Evidence.** Before merge, 569 Rust tests passed on Windows, with two ignored and two desktop probes excluded. All 131 embedded JavaScript tests and 15 release tests passed. The Windows installer and portable ZIP passed payload checks. Isolated Edge checks covered server selection, Esc denial, return to Auto and plain text when off at 520 × 420 RTL and 940 × 700 LTR. A post-merge user test also passed. The reported test did not specify a platform or server. Keep the [native and live server checks](ROADMAP.md#19-model-context-protocol-client-and-tool-permissions) open.
+
+### Earlier 1.9 releases
+
+- [1.9.2](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.2) introduced Auto and tool or app mentions in [PR #56](https://github.com/buihuynhhung/orbit/pull/56). Version 1.9.3 replaced the mode selector and individual tool shortcuts with a toggle and server mentions.
+- [1.9.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.1) introduced model-directed tool calls for one server and one turn in [PR #55](https://github.com/buihuynhhung/orbit/pull/55). The [loopback tests](../src/crates/orbit-app/src/chat_tools/tests.rs) cover Composio discovery, search, approval and execution with synthetic data.
+
 ## 1.9.0 MCP Integration
 
 [v1.9.0](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.0) shipped on 2026-12-27 at 23:22 UTC (2026-12-28 in Vietnam). [PR #53](https://github.com/buihuynhhung/orbit/pull/53) merged at `2653fd3`. The release workflow tagged `5e63c9a` and pushed it to `main`.
