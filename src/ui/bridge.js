@@ -744,7 +744,10 @@
       if (live.text) {
         live.a.classList.remove("typing");
         history.push({ role: "assistant", content: live.text });
-      } else undo();
+      } else {
+        undo();
+        if (p.launched) input.value = "";
+      }
       finish();
     });
     window.orbit.onCompanionError((p) => {
@@ -752,6 +755,10 @@
       undo();
       msgEl("assistant error", p.message);
       finish();
+      hint.hidden = true;
+      plog.hidden = false;
+      measure();
+      toBottom();
     });
 
     // ---- from Rust ----

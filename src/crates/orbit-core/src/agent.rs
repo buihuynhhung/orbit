@@ -1482,9 +1482,194 @@ pub fn quick_open(task: &str) -> Option<String> {
     Some(name)
 }
 
+/// Only the latest typed user turn is eligible. Neither history nor model output is a task.
+#[derive(Debug, PartialEq)]
+pub enum CompanionIntent {
+    Answer,
+    Guide,
+    Open(String),
+    Control,
+}
+
+pub fn companion_intent(text: &str) -> CompanionIntent {
+    use CompanionIntent::*;
+    let lower = text.trim().trim_end_matches(['.', '!']).to_lowercase();
+    let mut s = lower.trim();
+    if s.is_empty() || s.chars().any(char::is_control) {
+        return Answer;
+    }
+    for group in [
+        &["orbit, ", "orbit ", "hey orbit, "][..],
+        &[
+            "bạn có thể ",
+            "tôi muốn bạn ",
+            "mình muốn bạn ",
+            "i want you to ",
+            "bạn ",
+            "could you ",
+            "can you ",
+            "would you ",
+        ],
+        &[
+            "hãy ",
+            "vui lòng ",
+            "làm ơn ",
+            "giúp mình ",
+            "giúp tôi ",
+            "please ",
+        ],
+    ] {
+        if let Some(rest) = group.iter().find_map(|p| s.strip_prefix(p)) {
+            s = rest.trim_start();
+        }
+    }
+    static GUIDE: OnceLock<Regex> = OnceLock::new();
+    if GUIDE.get_or_init(|| Regex::new(
+        r"\b(ở đâu|chỗ nào|nút nào|bấm đâu|click đâu|chỉ (cho )?(tôi|mình|chỗ|vị trí)|hướng dẫn|where (is|are|do|can|should|to)|which (button|menu)|show me where|point (to|at)|how (do|can|to))\b"
+    ).unwrap()).is_match(s) {
+        return Guide;
+    }
+    static QUESTION: OnceLock<Regex> = OnceLock::new();
+    if s.contains(['?', '？']) || QUESTION.get_or_init(|| Regex::new(
+        r"\b(thế nào|như nào|làm sao|ra sao|tại sao|vì sao|là gì|là sao|được không|có nên|có phải|không được|bị lỗi|không lên|không chạy|để làm gì|nghĩa là|what|why|how|doesn't|not working|failed|error)\b"
+    ).unwrap()).is_match(s) {
+        return Answer;
+    }
+    for suffix in [
+        " nhé",
+        " nha",
+        " please",
+        " giúp mình",
+        " giúp tôi",
+        " cho mình",
+        " cho tôi",
+        " for me",
+    ] {
+        s = s.strip_suffix(suffix).unwrap_or(s).trim_end();
+    }
+    static OPEN: OnceLock<Regex> = OnceLock::new();
+    if let Some(prefix) = OPEN.get_or_init(|| Regex::new(
+        r"^(?:mở|mo|bật|khởi động|chạy|open|launch|start|run)\s+(?:(?:giúp|cho) (?:tôi|mình)\s+)?(?:(?:ứng dụng|phần mềm|chương trình|ung dung|the app|app)\s+)?"
+    ).unwrap()).find(s) {
+        let name = s[prefix.end()..].trim().trim_matches('"').trim();
+        if name.is_empty() {
+            return Answer;
+        }
+        if name == "file explorer" {
+            return Open(name.to_owned());
+        }
+        // A category or a pronoun is not an installed app name. Let the chat model
+        // resolve the reference or ask for a specific application.
+        static UNSPECIFIED: OnceLock<Regex> = OnceLock::new();
+        if UNSPECIFIED.get_or_init(|| Regex::new(
+            r"^(?:(?:để )?(?:nghe nhạc|xem phim|xem video|đọc pdf|soạn thảo văn bản)|nó|đó|cái đó|ứng dụng|phần mềm|it|that app|(?:a |an |the )?(?:music player|media player|video player|text editor|pdf reader|app))$"
+        ).unwrap()).is_match(name) {
+            return Answer;
+        }
+        static PURPOSE: OnceLock<Regex> = OnceLock::new();
+        if name.contains(" để ") || PURPOSE.get_or_init(|| Regex::new(
+            r"\bto (?:search|find|look up|check|open|go|visit|type|write|play|watch|read|create|edit|send|save|download)\b"
+        ).unwrap()).is_match(name) {
+            return Control;
+        }
+        static STEPS: OnceLock<Regex> = OnceLock::new();
+        if STEPS.get_or_init(|| Regex::new(
+            r"\b(rồi|và|sau đó|and then|then|tìm kiếm|trang web|thư mục|tệp|website|tab mới|new tab|settings page)\b|\band (type|click|search|write|open|go|press|enter|create|find|send|paste|save|visit|close|navigate)\b|^(file |folder )|\.[a-z]{2,}(?:/|$)"
+        ).unwrap()).is_match(name) || name.contains(['/', '\\', ':', ',', ';', '=', '&', '|', '>', '<']) || name.starts_with("www.") || name.ends_with(".exe") {
+            return Control;
+        }
+        if name.chars().count() <= 100 && name.chars().all(|c| c.is_alphanumeric() || " .-+()_'".contains(c)) {
+            return Open(name.to_owned());
+        }
+        return Control;
+    }
+    static ACTION: OnceLock<Regex> = OnceLock::new();
+    if ACTION.get_or_init(|| Regex::new(
+        r"^(?:nhấn|bấm|click|nhấp|gõ|nhập|dán|cuộn|kéo|đóng|thu nhỏ|phóng to|chuyển sang|truy cập|vào trang|vào web|tìm (?:trên|kiếm trên) (?:google|web|youtube)|tạo (?:thư mục|file|tệp|tab)|lưu (?:file|tệp|tài liệu)|chụp màn hình|tắt (?:ứng dụng|cửa sổ|máy)|press|type|paste|scroll|drag|close|minimize|maximize|switch to|navigate to|go to|search (?:google|youtube|the web)|create (?:a )?(?:file|folder)|save (?:the )?file|take a screenshot)(?:\s|$)"
+    ).unwrap()).is_match(s) {
+        Control
+    } else {
+        Answer
+    }
+}
+
+/// Match only a unique installed app. An alias never breaks a tie.
+pub fn installed_app_index<'a>(query: &str, names: impl Iterator<Item = &'a str>) -> Option<usize> {
+    if query.is_empty() {
+        return None;
+    }
+    let alias = match query {
+        "vs code" | "vscode" => "visual studio code",
+        "chrome" => "google chrome",
+        "edge" => "microsoft edge",
+        "word" => "microsoft word",
+        "excel" => "microsoft excel",
+        "firefox" => "mozilla firefox",
+        other => other,
+    };
+    let mut matches = names.enumerate().filter_map(|(i, name)| {
+        let name = name.trim().to_lowercase();
+        (name == query || name == alias).then_some(i)
+    });
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
 #[cfg(test)]
 mod quick_open_tests {
-    use super::quick_open;
+    use super::*;
+
+    #[test]
+    fn enter_distinguishes_requests_from_guidance_and_questions() {
+        use CompanionIntent::*;
+        for (text, intent) in [
+            ("mở notepad", Open("notepad".into())),
+            (
+                "Orbit, mở giúp mình Google Chrome nhé!",
+                Open("google chrome".into()),
+            ),
+            (
+                "Please launch Visual Studio Code",
+                Open("visual studio code".into()),
+            ),
+            ("mở ứng dụng Zalo", Open("zalo".into())),
+            ("Mở File Explorer", Open("file explorer".into())),
+            ("Mở youtube.com", Control),
+            ("Open Chrome and search for books", Control),
+            ("Mở Notepad thế nào?", Answer),
+            ("mở Chrome bị lỗi", Answer),
+            ("nút mở ở đâu?", Guide),
+            ("Bấm nút nào để lưu?", Guide),
+            ("Show me where to click", Guide),
+            ("Mở Chrome rồi tìm thời tiết", Control),
+            ("Mở Chrome để tìm giá iPhone", Control),
+            ("Open Chrome to search for weather", Control),
+            ("Open Microsoft To Do", Open("microsoft to do".into())),
+            ("Mở ứng dụng nghe nhạc giúp tôi", Answer),
+            ("Mở ứng dụng đó", Answer),
+            ("Open a music player", Answer),
+            ("Mở Google Chrome", Open("google chrome".into())),
+            ("Bấm vào nút Lưu", Control),
+            ("click Save", Control),
+            ("gõ xin chào", Control),
+            ("open https://example.org", Control),
+            ("open cmd /c echo hi", Control),
+            ("Giải thích cách mở ứng dụng", Answer),
+            ("Đừng mở Chrome", Answer),
+            ("What does this error mean?", Answer),
+        ] {
+            assert_eq!(companion_intent(text), intent, "{text}");
+        }
+    }
+
+    #[test]
+    fn launch_needs_one_installed_match() {
+        let apps = ["Visual Studio Code", "Google Chrome", "Zalo", "Zalo"];
+        assert_eq!(installed_app_index("vs code", apps.into_iter()), Some(0));
+        assert_eq!(installed_app_index("chrome", apps.into_iter()), Some(1));
+        assert_eq!(installed_app_index("zalo", apps.into_iter()), None);
+        assert_eq!(installed_app_index("studio", apps.into_iter()), None);
+    }
 
     #[test]
     fn one_app_opens_directly() {

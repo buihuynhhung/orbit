@@ -94,6 +94,7 @@ pub enum Ev {
     ToggleChat,
     ChatModels(u64, chat_models::RefreshResult),
     ChatTool(chat_tools::Proposal),
+    CompanionProposal(u64, orbit_core::companion::router::Action),
     McpConnectDone(
         Option<settings_ipc::Reply>,
         String,
@@ -3514,6 +3515,7 @@ fn main() {
                 }
             }
             Ev::ChatTool(p) => app.propose_tool(p),
+            Ev::CompanionProposal(id, action) => app.review_companion_action(target, id, action),
             Ev::McpConnectDone(reply, server_id, epoch, result) => {
                 let applied = app.mcp.finish_connect(&server_id, epoch, result);
                 let cfg = app.shared.store.load_settings();

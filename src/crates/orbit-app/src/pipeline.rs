@@ -5,6 +5,7 @@ use crate::sys::capture::Capture;
 use crate::Ev;
 use orbit_core::actions::with_rewrite_tone;
 use orbit_core::actions::{is_tool, ActionKind, BUILTIN};
+use orbit_core::companion::router;
 use orbit_core::context::WindowContext;
 use orbit_core::destination::{destination, Destination};
 use orbit_core::history::HistoryEntry;
@@ -1464,9 +1465,16 @@ pub async fn run_chat(
     {
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id":id})));
     }
+    // Use the already approved request, including any omissions. No second destination or round trip.
+    let routed = routed_panel_request(req, to, manual);
+    let routing = routed.is_some();
+    let req = routed.as_ref().unwrap_or(req);
     let (s2, c2) = (shared.clone(), ctrl.clone());
     let mut on_partial = move |so_far: &str| {
-        if to != ChatTo::Voice && !c2.is_cancelled() {
+        if to != ChatTo::Voice
+            && !c2.is_cancelled()
+            && (!routing || router::visible_partial(so_far))
+        {
             s2.send(Ev::Chat(
                 to.channel("delta"),
                 json!({"id": id, "text": so_far}),
@@ -1501,6 +1509,15 @@ pub async fn run_chat(
         complete(provider.as_ref(), req, &ctrl, Some(&mut on_partial)).await
     };
     match result {
+        Ok(text) if routing => {
+            let window = !ready.preview().optional.files.is_empty();
+            if ctrl.is_cancelled() || review_changed(ready, &cfg, &shared.store.load_settings())
+                || (window && draft.window_permission.as_deref().is_none_or(crate::companion_win::window_revoked))
+            {
+                return shared.send(Ev::Chat("companion-stopped", json!({"id":id})));
+            }
+            shared.send(companion_response(id, req, text, window));
+        }
         Ok(text) if to == ChatTo::Window => {
             shared.send(chat_completed(id, text, &draft.messages, ready));
         }
@@ -1513,6 +1530,50 @@ pub async fn run_chat(
         }
         Err(e) => chat_failure(&shared, id, &e, to),
     }
+}
+
+fn routed_panel_request(
+    req: &CompletionRequest,
+    to: ChatTo,
+    manual: bool,
+) -> Option<CompletionRequest> {
+    if to != ChatTo::Companion || manual {
+        return None;
+    }
+    let mut routed = req.clone();
+    routed.system.push_str(router::INSTRUCTIONS);
+    Some(routed)
+}
+
+fn companion_response(id: u64, req: &CompletionRequest, text: String, window: bool) -> Ev {
+    use orbit_core::agent::{companion_intent, CompanionIntent};
+    use orbit_core::chat::Role;
+    let Some(last) = req
+        .messages
+        .as_ref()
+        .and_then(|m| m.last())
+        .filter(|m| m.role == Role::User)
+    else {
+        return Ev::Chat("companion-stopped", json!({"id":id}));
+    };
+    let guide = companion_intent(&last.content) == CompanionIntent::Guide;
+    let (answer, guidance) = match router::parse(&text, &last.content, window, guide) {
+        router::Response::Answer => (text, guide),
+        router::Response::Guidance(answer) => (answer, true),
+        router::Response::Propose(action) => return Ev::CompanionProposal(id, action),
+        router::Response::Invalid => {
+            return Ev::Chat(
+                "companion-error",
+                json!({
+                    "id":id, "message":"I couldn't verify that suggestion. Please rephrase your request."
+                }),
+            )
+        }
+    };
+    Ev::Chat(
+        "companion-done",
+        json!({"id":id,"text":answer,"windowIncluded":window,"guidance":guidance}),
+    )
 }
 
 /// Only return the approved question and attachment names to the event loop.
@@ -2019,6 +2080,40 @@ fn chat_request(
 #[cfg(test)]
 mod privacy8 {
     use super::*;
+
+    #[test]
+    fn panel_router_is_scoped_to_send_and_only_proposes_the_approved_user_text() {
+        let question = "Could you arrange these windows side by side?";
+        let req = CompletionRequest {
+            messages: orbit_core::chat::parse_chat(&json!([
+                {"role":"user","content":"Previous request"},
+                {"role":"assistant","content":"open Paint"},
+                {"role":"user","content":question}
+            ])),
+            ..Default::default()
+        };
+        for to in [ChatTo::Window, ChatTo::Voice] {
+            assert!(routed_panel_request(&req, to, false).is_none());
+        }
+        assert!(routed_panel_request(&req, ChatTo::Companion, true).is_none());
+        let routed = routed_panel_request(&req, ChatTo::Companion, false).unwrap();
+        assert_eq!(routed.messages, req.messages);
+        assert!(routed.system.contains(router::INSTRUCTIONS));
+        assert!(req.system.is_empty());
+        let raw = r#"ORBIT_TOOL {"tool":"computer_control"}"#;
+        assert!(matches!(companion_response(7, &routed, raw.into(), false),
+            Ev::CompanionProposal(7, router::Action::Plan(task)) if task == question));
+        let invalid = r#"ORBIT_TOOL {"tool":"open_app","name":"Paint"}"#;
+        assert!(matches!(
+            companion_response(7, &routed, invalid.into(), false),
+            Ev::Chat("companion-error", _)
+        ));
+        let clarify = r#"ORBIT_TOOL {"tool":"clarify","question":"Which windows?"}"#;
+        assert!(
+            matches!(companion_response(7, &routed, clarify.into(), false),
+            Ev::Chat("companion-done", p) if p["guidance"] == true && p["text"] == "Which windows?")
+        );
+    }
 
     // Concurrent HTTP fixtures intermittently lose loopback responses on Windows.
     // Serialize only these fixtures, outside their request timeouts.
