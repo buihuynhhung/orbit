@@ -140,6 +140,7 @@ impl ChatWin {
 impl crate::App {
     /// All chat hides, including temporary screen capture, discard the active dictation first.
     pub(crate) fn hide_chat(&mut self) {
+        self.cancel_chat_tools();
         if self
             .cs
             .review

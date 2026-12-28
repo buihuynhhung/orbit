@@ -622,6 +622,7 @@ impl App {
             "settings-revoke" => match revoke_target(a) {
                 Ok(host) => match self.shared.revoke_destination(host) {
                     Ok(cancelled) => {
+                        self.cancel_chat_tools();
                         if (cancelled && self.cs.kind == "confirm")
                             || self
                                 .cs
@@ -694,6 +695,7 @@ impl App {
                     Err(error) => json!({"ok": false, "error": error}),
                     Ok(k) => match self.shared.store.secrets().set(&acc, &k) {
                         Ok(()) => {
+                            self.cancel_chat_tools();
                             self.agent.key_updated(&acc);
                             json!({"ok": true})
                         }
@@ -705,6 +707,7 @@ impl App {
                 None => json!({"ok": false, "error": "Unknown provider."}),
                 Some(acc) => {
                     self.shared.store.secrets().clear(&acc);
+                    self.cancel_chat_tools();
                     self.agent.key_updated(&acc);
                     json!({"ok": true})
                 }

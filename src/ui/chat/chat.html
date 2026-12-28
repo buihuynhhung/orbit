@@ -210,6 +210,13 @@
     overflow-y: auto;
   }
   #mcp-drawer[hidden], #mcp-review[hidden], #mcp-result[hidden] { display: none; }
+  #mcp-turn:not([hidden]) { display: flex; align-items: center; gap: 8px; padding: 5px 14px; font-size: 12px; color: var(--ink); }
+  #mcp-turn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  #mcp-auto { white-space: normal; height: auto; padding-block: 9px; justify-content: center; line-height: 1.25; }
+  #mcp-drawer.auto-review > :not(.h-head):not(#mcp-review) { display: none !important; }
+  #mcp-review-dest { overflow-wrap: anywhere; unicode-bidi: plaintext; }
+  #mcp-review-args { direction: ltr; text-align: left; }
+  #mcp-drawer > * { flex-shrink: 0; }
   #mcp-select {
     width: 100%; height: 34px; padding: 0 10px; border-radius: 10px; border: 0;
     background: var(--bg); color: var(--ink); font: 400 13px/1 var(--font);
@@ -265,6 +272,8 @@
       <select id="mcp-select" aria-label="MCP tools"></select>
       <div id="mcp-meta" class="h-meta"></div>
       <div id="mcp-desc" class="h-preview"></div>
+      <button id="mcp-auto" type="button" class="primary" disabled>Use this server for the next message</button>
+      <div class="h-meta">The chat model receives permitted tool definitions and results. This server receives tool arguments.</div>
       <label for="mcp-args">Arguments (JSON)</label>
       <textarea id="mcp-args" spellcheck="false">{}</textarea>
       <div class="h-actions" style="display:flex;gap:8px;justify-content:flex-end;">
@@ -328,6 +337,10 @@
   <div id="log" role="log" aria-live="polite">
     <div id="empty"><b>Ask anything</b><span id="privacy"></span></div>
   </div>
+  <div id="mcp-turn" hidden role="status">
+    <b>MCP</b><span id="mcp-turn-name" data-notr dir="auto"></span>
+    <button id="mcp-off" type="button">Cancel</button>
+  </div>
   <div id="files" aria-label="Attached files"></div>
   <div id="transfer-bar" hidden>
     <div id="transfer-msg"></div>
@@ -364,6 +377,7 @@
   let pickerOpen = false, pickerCatalog = null, pickerSelectedId = null, pickerReq = 0, refreshReq = 0;
   let openingSession = null;
   let historyOpen = false, historyItems = [], historyEnabled = false, historyReq = 0, renamingId = null;
+  let toolScope = null;
   let mcpOpen = false, mcpState = { servers: [] }, mcpTools = [], mcpReview = null, mcpActiveCallId = null, mcpSubmitting = false;
   let savedView = null;
   let pendingSwitch = null; // { prevInfo, prevProviderId, prevModel, prevWasOverride, localToRemote }
@@ -520,6 +534,7 @@
   }
 
   function finish() {
+    if (live?.tools) clearToolTurn();
     live = null;
     setBusy(false);
     syncEmpty();
@@ -555,7 +570,7 @@
   $("preview").onclick = () => send(true);
   function send(review = false) {
     const text = input.value.trim();
-    if (openingSession === session || (!text && !visibleFiles().length) || busy || dict !== "idle") return;
+    if (mcpReview || mcpSubmitting || (toolScope && mcpActiveCallId) || openingSession === session || (!text && !visibleFiles().length) || busy || dict !== "idle") return;
     if (!shown) return;
     const boundary = crossesBoundary();
     let transferMode = null;
@@ -604,7 +619,14 @@
     setBusy(true);
     syncEmpty();
     toBottom();
-    window.orbit.chatSend(live.id, outgoing, shown, review, transferMode);
+    live.tools = toolScope;
+    toolScope = null;
+    if (live.tools) {
+      $("mcp-btn").disabled = true;
+      $("mcp-off").hidden = true;
+      closeMcp(false);
+    }
+    window.orbit.chatSend(live.id, outgoing, shown, review, transferMode, live.tools);
   }
 
   // A failed or stopped turn leaves nothing behind: the question goes back into the box so it can be sent again.
@@ -684,6 +706,7 @@
   }
 
   function resetPage() {
+    clearToolTurn();
     session++;
     input.value = "";
     grow();
@@ -1376,6 +1399,7 @@
 
   function showDestination(i) {
     if (!i || !i.route) return;
+    if (toolScope && (shown?.route !== i.route || shown?.model !== i.model || shown?.temporary !== i.temporary)) clearToolTurn();
     shown = i;
     historyEnabled = !!i.historyEnabled;
     const isTemp = !!i.temporary;
@@ -1423,6 +1447,27 @@
   window.orbit.chatInfo().then((i) => { if (!shown) showDestination(i); });
 
   // ---- MCP tools drawer (1.9.0) ----
+  function clearToolTurn() {
+    toolScope = null;
+    if ($("mcp-btn")) $("mcp-btn").disabled = false;
+    if ($("mcp-turn")) $("mcp-turn").hidden = true;
+    if (mcpReview?.automatic) {
+      clearMcpReview();
+      closeMcp(false);
+    }
+  }
+
+  if ($("mcp-off")) $("mcp-off").onclick = clearToolTurn;
+  if ($("mcp-auto")) $("mcp-auto").onclick = () => {
+    const server = mcpTools[Number($("mcp-select").value)]?.server;
+    if (!server || busy || mcpReview || mcpActiveCallId || mcpSubmitting) return;
+    toolScope = { id: server.id, sessionEpoch: server.sessionEpoch, permissionEpoch: server.permissionEpoch };
+    $("mcp-turn-name").textContent = server.name + " · " + server.host;
+    $("mcp-turn").hidden = false;
+    $("mcp-off").hidden = false;
+    closeMcp(true);
+  };
+
   function mcpNote(text, isErr = false) {
     const el = $("mcp-status");
     if (!el) return;
@@ -1447,6 +1492,7 @@
     if (!sel) return;
     const idx = parseInt(sel.value, 10);
     const entry = mcpTools[idx];
+    if ($("mcp-auto")) $("mcp-auto").disabled = !entry || busy || !!mcpReview || !!mcpActiveCallId;
     if (!entry) {
       if ($("mcp-meta")) $("mcp-meta").textContent = "";
       if ($("mcp-desc")) $("mcp-desc").textContent = "";
@@ -1492,6 +1538,7 @@
 
   async function openMcp() {
     if (mcpOpen) { closeMcp(true); return; }
+    if (live?.tools) return;
     closePicker(false);
     closeHistory(false);
     mcpOpen = true;
@@ -1506,12 +1553,14 @@
 
   function clearMcpReview() {
     mcpReview = null;
+    $("mcp-drawer")?.classList.toggle("auto-review", false);
     if ($("mcp-review")) $("mcp-review").hidden = true;
     if ($("mcp-run")) $("mcp-run").disabled = !mcpTools.length || !!mcpActiveCallId;
+    if ($("mcp-auto")) $("mcp-auto").disabled = !mcpTools.length || busy || !!mcpActiveCallId;
   }
 
   async function runMcpTool() {
-    if (mcpSubmitting || mcpActiveCallId || mcpReview) return;
+    if (live?.tools || mcpSubmitting || mcpActiveCallId || mcpReview) return;
     const sel = $("mcp-select");
     const entry = sel && mcpTools[parseInt(sel.value, 10)];
     if (!entry || typeof window.orbit.chatMcpCall !== "function") return;
@@ -1536,21 +1585,7 @@
       return;
     }
     if (res.needsApproval && res.preview) {
-      mcpReview = { preview: res.preview, args };
-      if ($("mcp-review")) {
-        $("mcp-review").hidden = false;
-        $("mcp-review").classList.toggle("warn", !!res.preview.mutating);
-      }
-      if ($("mcp-review-badge")) {
-        $("mcp-review-badge").textContent = res.preview.destructive ? "Destructive" : res.preview.readOnly ? "Read-only" : "Changes data";
-        $("mcp-review-badge").classList.toggle("warn", !!res.preview.mutating);
-      }
-      if ($("mcp-review-dest")) {
-        const sc = res.preview.local ? "Local" : "Remote";
-        $("mcp-review-dest").textContent = [res.preview.serverName, res.preview.host, sc, res.preview.toolName].filter(Boolean).join(" · ");
-      }
-      if ($("mcp-review-args")) $("mcp-review-args").textContent = res.preview.arguments || "{}";
-      if ($("mcp-run")) $("mcp-run").disabled = true;
+      showMcpReview(res, args, false);
     } else if (res.callId) {
       mcpActiveCallId = res.callId;
       if ($("mcp-cancel")) $("mcp-cancel").hidden = false;
@@ -1558,10 +1593,45 @@
     }
   }
 
+  function showMcpReview(res, args, automatic) {
+    mcpReview = { preview: res.preview, args, automatic };
+    $("mcp-drawer").classList.toggle("auto-review", automatic);
+    if ($("mcp-review")) {
+      $("mcp-review").hidden = false;
+      $("mcp-review").classList.toggle("warn", !!res.preview.mutating);
+    }
+    if ($("mcp-review-badge")) {
+      $("mcp-review-badge").textContent = res.preview.destructive ? "Destructive" : res.preview.readOnly ? "Read-only" : "Changes data";
+      $("mcp-review-badge").classList.toggle("warn", !!res.preview.mutating);
+    }
+    if ($("mcp-review-dest")) {
+      const sc = res.preview.local ? "Local" : "Remote";
+      $("mcp-review-dest").textContent = [res.preview.serverName, res.preview.host, sc, res.preview.toolName].filter(Boolean).join(" · ");
+    }
+    if ($("mcp-review-args")) $("mcp-review-args").textContent = res.preview.arguments || "{}";
+    if ($("mcp-run")) $("mcp-run").disabled = true;
+    if ($("mcp-auto")) $("mcp-auto").disabled = true;
+  }
+
+  if (window.orbit.onChatToolStep) window.orbit.onChatToolStep((step) => {
+    if (!live?.tools || step.turn !== live.id) return;
+    $("mcp-turn-name").textContent = live.tools.id + " · " + step.tool;
+    if (!step.preview) return;
+    closePicker(false);
+    closeHistory(false);
+    mcpOpen = true;
+    $("mcp-drawer").hidden = false;
+    $("mcp-btn").setAttribute("aria-expanded", "true");
+    $("mcp-result").hidden = true;
+    showMcpReview(step, JSON.parse(step.preview.arguments), true);
+    $("mcp-deny").focus();
+  });
+
   async function decideMcp(approve) {
     if (!mcpReview || typeof window.orbit.chatMcpDecide !== "function") return;
-    const { preview, args } = mcpReview;
+    const { preview, args, automatic } = mcpReview;
     clearMcpReview();
+    if (automatic) closeMcp(true);
     mcpSubmitting = true;
     let res;
     try {
@@ -1569,6 +1639,7 @@
     } finally {
       mcpSubmitting = false;
     }
+    if (automatic) return;
     if (!res || !res.ok) {
       mcpNote((res && res.error) || "Approval expired.", true);
       return;
@@ -1615,6 +1686,8 @@
           $("mcp-cancel").hidden = true;
         }
         if (mcpReview && st.pendingCalls && !st.pendingCalls.includes(mcpReview.preview.callId)) clearMcpReview();
+        if (toolScope && !st.servers.some(s => s.id === toolScope.id && s.status === "connected"
+            && s.sessionEpoch === toolScope.sessionEpoch && s.permissionEpoch === toolScope.permissionEpoch)) clearToolTurn();
         mcpState = st;
         if (mcpOpen) renderMcpTools();
       }

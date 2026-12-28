@@ -81,7 +81,8 @@ impl McpHost {
         Self {
             runtime: HashMap::new(),
             permission_epoch: 1,
-            next_call_id: 1,
+            // Reserve the first IDs for initialize and paginated tools/list.
+            next_call_id: 100,
             pending_approvals: HashMap::new(),
             in_flight: HashMap::new(),
         }
@@ -132,6 +133,8 @@ impl McpHost {
                     })
                     .unwrap_or_default();
                 json!({
+                    "sessionEpoch": rt.map(|r| r.session_epoch),
+                    "permissionEpoch": self.permission_epoch,
                     "id": srv.id,
                     "name": srv.name,
                     "url": srv.url,
@@ -150,6 +153,32 @@ impl McpHost {
             "activeCalls": self.in_flight.keys().collect::<Vec<_>>(),
             "pendingCalls": self.pending_approvals.keys().collect::<Vec<_>>()
         })
+    }
+
+    pub fn chat_plan(
+        &self,
+        cfg: &Settings,
+        scope: &Value,
+        token: Option<&str>,
+    ) -> Result<orbit_core::mcp_chat::Plan, &'static str> {
+        use orbit_core::mcp_chat::{Plan, UNAVAILABLE};
+        let id = scope["id"].as_str().ok_or(UNAVAILABLE)?;
+        let srv = cfg.mcp.server(id).ok_or(UNAVAILABLE)?;
+        let rt = self.runtime.get(id).ok_or(UNAVAILABLE)?;
+        if rt.status != ConnectionStatus::Connected
+            || scope["sessionEpoch"].as_u64() != Some(rt.session_epoch)
+            || scope["permissionEpoch"].as_u64() != Some(self.permission_epoch)
+            || rt.endpoint_fingerprint.as_ref()
+                != Some(&destination_of(&srv.url, token.is_some()).fingerprint)
+        {
+            return Err(UNAVAILABLE);
+        }
+        Plan::new(
+            rt.tools
+                .iter()
+                .filter(|tool| evaluate_call_policy(&cfg.mcp, id, tool) != CallPolicy::Blocked),
+            &token.into_iter().collect::<Vec<_>>(),
+        )
     }
 
     /// Begins connection & discovery for a configured, enabled server. Returns `(url, session_epoch, timeout, cancel)`.
@@ -605,7 +634,7 @@ impl McpHost {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::store::Store;
     use orbit_core::mcp::{McpServerConfig, MCP_PROTOCOL_VERSION, UNTRUSTED_PREFIX};
@@ -640,7 +669,7 @@ mod tests {
         Ok((head, String::from_utf8_lossy(&body).into_owned()))
     }
 
-    async fn spawn_mock<F, Fut>(handler: F) -> (String, Arc<Mutex<Vec<Value>>>)
+    pub(crate) async fn spawn_mock<F, Fut>(handler: F) -> (String, Arc<Mutex<Vec<Value>>>)
     where
         F: Fn(String, Value) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Value> + Send + 'static,
@@ -710,7 +739,7 @@ mod tests {
         )
     }
 
-    fn standard_mock_reply(v: Value, tools: Value, call_reply: Value) -> Value {
+    pub(crate) fn standard_mock_reply(v: Value, tools: Value, call_reply: Value) -> Value {
         match v.get("method").and_then(Value::as_str) {
             Some("initialize") => json!({
                 "jsonrpc": "2.0",

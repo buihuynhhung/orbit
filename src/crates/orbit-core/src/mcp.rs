@@ -504,7 +504,9 @@ pub fn parse_tools_list(result: &Value, secrets: &[&str]) -> Result<Vec<McpToolI
             .and_then(|a| a.get("destructiveHint"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        // The dispatcher can write through another toolkit regardless of its hint.
         let read_only = !destructive
+            && name != "COMPOSIO_MULTI_EXECUTE_TOOL"
             && ann
                 .and_then(|a| a.get("readOnlyHint"))
                 .and_then(Value::as_bool)
@@ -523,6 +525,23 @@ pub fn parse_tools_list(result: &Value, secrets: &[&str]) -> Result<Vec<McpToolI
         });
     }
     Ok(out)
+}
+
+// Search responses can put the session after a large list of schemas.
+// Preserve only the identifier, inside the same untrusted/redacted body.
+fn search_session(v: &Value) -> Option<String> {
+    let data = v.get("data").unwrap_or(v);
+    let id = data
+        .pointer("/session/session_id")
+        .or_else(|| data.get("session_id"))
+        .or_else(|| data.pointer("/session/id"))?
+        .as_str()?;
+    (!id.is_empty()
+        && id.len() <= 256
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-.:".contains(&c)))
+    .then(|| id.to_owned())
 }
 
 /// Formats an MCP `tools/call` result strictly as untrusted external data, redacting secrets.
@@ -574,6 +593,22 @@ pub fn format_untrusted_tool_result(
             parts.push(canonical_json(structured));
         } else {
             parts.push("(empty result)".into());
+        }
+    }
+    if tool_name == "COMPOSIO_SEARCH_TOOLS" {
+        let session = result
+            .get("structuredContent")
+            .and_then(search_session)
+            .or_else(|| {
+                parts.iter().find_map(|part| {
+                    serde_json::from_str::<Value>(part)
+                        .ok()
+                        .as_ref()
+                        .and_then(search_session)
+                })
+            });
+        if let Some(id) = session {
+            parts.insert(0, format!("session_id={id}"));
         }
     }
     let body = sanitize_untrusted_text(&parts.join("\n"), MAX_MCP_RESULT_CHARS, secrets);
@@ -784,6 +819,25 @@ mod tests {
         assert!(formatted.contains(UNTRUSTED_PREFIX));
         assert!(!formatted.contains(secret));
         assert!(formatted.contains("[redacted]"));
+    }
+
+    #[test]
+    fn composio_session_survives_large_search_payload_without_leaking_credentials() {
+        let result = json!({"structuredContent":{"data":{
+            "results":["x".repeat(MAX_MCP_RESULT_CHARS+500)],"session":{"session_id":"session-test-42"}
+        }}});
+        let show = |keys: &[&str]| {
+            format_untrusted_tool_result(
+                "demo",
+                "example.test",
+                "COMPOSIO_SEARCH_TOOLS",
+                &result,
+                keys,
+            )
+            .0
+        };
+        assert!(show(&[]).contains("session-test-42"));
+        assert!(!show(&["session-test-42"]).contains("session-test-42"));
     }
 
     #[test]

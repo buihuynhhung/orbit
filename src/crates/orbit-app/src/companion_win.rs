@@ -1001,6 +1001,7 @@ impl App {
                             ChatTo::Companion,
                             turn.cancel,
                             manual,
+                            None,
                         )
                         .await;
                     }) {
