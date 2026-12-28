@@ -141,7 +141,11 @@ The plan approval and focus-revalidation HUD in [agent.html](../src/ui/agent/age
 
 [orbit-app/src/mcp_host.rs](../src/crates/orbit-app/src/mcp_host.rs) manages runtime sessions, session/permission epochs, single-use approvals and in-flight cancellation. Settings → MCP manages servers, optional Bearer tokens (`mcp:<id>` in DPAPI or Secret Service, key presence only in IPC), discovery and revocation. Changing a server URL requires removing its saved token first and resets tool permissions. Chat's Tools drawer previews and runs permitted tools, discards late results after disconnect/revocation/timeout, displays uncertain outcomes without replay, and inserts untrusted output into the draft only on explicit click without auto-sending. Tool approvals stay independent of Computer control, host approvals and Companion auto-run.
 
-### Chat tool calling (1.9.1)
+### Chat tool calling (1.9.1–1.9.2)
+
+Chat defaults to **Mention only**. A leading @ selects a permitted tool. Use @server-id::tool for duplicate names. With Composio search enabled, @gmail, @github, @calendar, @drive, @slack and @notion are shortcuts for toolkit searches. Use @composio:APP for other alphanumeric toolkit identifiers. Suggestions do not imply account authorization. App-scoped execution requires a prior search and every dispatched slug must match the selected app prefix. **Off** treats mentions as text and leaves manual tools available.
+
+**Auto** snapshots the connected servers that have permitted tools. The model receives the filtered catalog with server-qualified names when multiple servers are present. Rust resolves the name to a discovered server and tool. An explicit mention narrows that turn. Opening another conversation, changing destination or losing the session or permission snapshot clears Auto. A newly connected server requires enabling Auto again.
 
 In Chat → Tools, **Use this server for the next message** selects one connected server for one turn. The page sends only its ID and session and permission epochs alongside the normal Chat payload. Rust filters the catalog and checks the displayed route. After the usual privacy review, [pipeline.rs](../src/crates/orbit-app/src/pipeline.rs) uses the approved request and the same provider for the entire turn. Ordinary Chat retains streaming. Voice and Companion receive no tool catalog.
 

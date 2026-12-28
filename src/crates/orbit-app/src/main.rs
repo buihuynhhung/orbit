@@ -2439,14 +2439,11 @@ impl App {
                             return;
                         }
                         self.chat_transfer = None;
-                        let mut server = String::new();
                         let plan = if let Some(scope) = a.get(5).filter(|v| !v.is_null()) {
-                            server = scope["id"].as_str().unwrap_or_default().to_owned();
                             let plan = if shown != info {
                                 Err(pipeline::CHANGED)
                             } else {
-                                self.mcp
-                                    .chat_plan(&cfg, scope, self.mcp_token(&server).as_deref())
+                                self.mcp.chat_plan(&cfg, scope, |id| self.mcp_token(id))
                             };
                             match plan {
                                 Ok(p) => Some(p),
@@ -2531,9 +2528,8 @@ impl App {
                         self.chat_turn = Some(id);
                         self.chat_stopped_turn = None;
                         let ctrl = self.shared.begin_chat(pipeline::ChatTo::Window);
-                        self.chat_tools = plan
-                            .as_ref()
-                            .map(|_| chat_tools::Turn::new(server, ctrl.clone()));
+                        self.chat_tools =
+                            plan.as_ref().map(|_| chat_tools::Turn::new(ctrl.clone()));
                         self.rt.spawn(pipeline::run_chat(
                             shared,
                             id,
