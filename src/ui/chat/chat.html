@@ -497,6 +497,7 @@
 
   function setBusy(on) {
     busy = on;
+    if (!on) reviewing = false;
     if ($("mcp-btn")) $("mcp-btn").disabled = on || !!activation;
     $("send").hidden = on;
     $("preview").hidden = on;

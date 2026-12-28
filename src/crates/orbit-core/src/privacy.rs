@@ -56,8 +56,10 @@ impl Settings {
 pub enum PreviewMode {
     #[default]
     Standard,
-    Remote,
+    // Preserve review for every remote request when upgrading.
+    #[serde(alias = "remote")]
     Always,
+    Accept,
 }
 
 pub struct Route {
@@ -71,13 +73,13 @@ pub struct Route {
 }
 
 impl Route {
-    /// This selects automatic review only. Destination consent is independent.
     pub fn requires_preview(&self) -> bool {
-        match self.preview {
-            PreviewMode::Standard => false,
-            PreviewMode::Remote => !self.destination.local,
-            PreviewMode::Always => true,
-        }
+        self.preview == PreviewMode::Always
+    }
+
+    /// Applies only to ordinary text requests. Voice has its own consent.
+    pub fn needs_destination_approval(&self) -> bool {
+        self.preview == PreviewMode::Standard && !self.destination.local
     }
 
     pub fn resolve(cfg: &Settings, action: Option<&str>) -> Self {
@@ -526,6 +528,10 @@ impl Prepared {
         &self.request
     }
 
+    pub fn flow(&self) -> Flow {
+        self.flow
+    }
+
     pub fn preview(&self) -> Preview<'_> {
         // Inspect the trimmed messages, including only files retained by build_chat_request.
         let turns = self.request.messages.as_deref().unwrap_or_default();
@@ -685,7 +691,8 @@ mod tests {
         assert_eq!(cfg.request_preview, PreviewMode::Standard);
         for (mode, local, remote) in [
             ("standard", false, false),
-            ("remote", false, true),
+            ("remote", true, true),
+            ("accept", false, false),
             ("always", true, true),
         ] {
             cfg = validate_settings_with_current(&json!({"requestPreview":mode}), &cfg).unwrap();
@@ -698,7 +705,16 @@ mod tests {
                 ("https://server.invalid", remote),
             ] {
                 cfg.custom_url = url.into();
-                assert_eq!(Route::resolve(&cfg, None).requires_preview(), expected);
+                let route = Route::resolve(&cfg, None);
+                assert_eq!(route.requires_preview(), expected);
+                assert_eq!(
+                    route.needs_destination_approval(),
+                    mode == "standard" && !route.destination.local
+                );
+                assert_eq!(
+                    serde_json::to_value(cfg.request_preview).unwrap(),
+                    if mode == "remote" { "always" } else { mode }
+                );
                 for companion in [false, true] {
                     let messages =
                         parse_chat(&json!([{"role":"user","content":"sample"}])).unwrap();

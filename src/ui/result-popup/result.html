@@ -422,7 +422,9 @@
     const confirmationId = s.confirmationId;
     $("send").onclick = review ? () => decide(true) : () => window.orbit.popupSend(confirmationId);
     $("keys").hidden = s.kind === "loading";
-    $("keys").textContent = review ? "Ctrl+Alt+F to inspect · Esc cancels · Send once" : keysText(s);
+    $("keys").textContent = !review ? keysText(s)
+      : s.rememberDestination ? "Send also approves this destination for future requests."
+      : "Ctrl+Alt+F to inspect · Esc cancels · Send once";
     $("copy").hidden = s.kind !== "result";
     $("followup").hidden = s.kind !== "result";
     $("askrow").hidden = true;

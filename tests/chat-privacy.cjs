@@ -398,6 +398,18 @@ test("MS-03: Esc closes picker before chat window and preserves draft, attachmen
   assert.equal(f.sent.filter(m => m.ch === "chat-close").length, 1);
 });
 
+for (const event of ["chat-done", "chat-stopped", "chat-error"]) {
+  test(event + " releases first-destination review controls even if the close event is late", () => {
+    const f = page();
+    f.window.__emit("chat-info", a);
+    f.send("first");
+    f.window.__emit("chat-review", {active:true});
+    assert.equal(f.get("model-btn").disabled, true);
+    f.window.__emit(event, {id:1, text:"done", message:"failed"});
+    for (const id of ["model-btn", "history-btn", "temp-btn"]) assert.equal(f.get(id).disabled, false);
+  });
+}
+
 test("MS-03: switching is disabled during streaming, dictation and pending review, while Stop stays available", () => {
   const f = page();
   f.window.__emit("chat-info", {
