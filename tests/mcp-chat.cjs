@@ -29,12 +29,11 @@ function page() {
     addEventListener(name, cb) { this[name] = cb; },
   });
   const get = id => nodes[id] ??= el();
+  get("mcp-btn").setAttribute("aria-pressed","false");
   get("picker").hidden = true;
   get("history-drawer").hidden = true;
   get("mcp-drawer").hidden = true;
   get("mcp-review").hidden = true;
-  get("mcp-result").hidden = true;
-  get("mcp-args").value = '{"text":"hello"}';
   const document = {
     getElementById: get,
     createElement: el,
@@ -66,99 +65,32 @@ const stateFixture = {
   }],
 };
 
-test("MCP drawer previews mutating tool calls, denies on Esc, and never sends chat automatically", async () => {
+async function toggle(f, state) {
+  const pending = f.get("mcp-btn").onclick();
+  const req = f.sent.filter(m => m.ch === "mcp-chat-status").at(-1);
+  f.window.__resolve(req.id, state);
+  await pending;
+}
+test("MCP toggles directly without opening setup or executing tools", async () => {
   const f = page();
-  const openP = f.get("mcp-btn").onclick();
-  const statusReq = f.sent.find(m => m.ch === "mcp-chat-status");
-  f.window.__resolve(statusReq.id, stateFixture);
-  await openP;
-  assert.equal(f.get("mcp-drawer").hidden, false);
-  assert.equal(f.get("mcp-select").children.length, 1);
-
-  const runP = f.get("mcp-run").onclick();
-  f.get("mcp-run").onclick();
-  assert.equal(f.sent.filter(m => m.ch === "mcp-call").length, 1);
-  const callReq = f.sent.find(m => m.ch === "mcp-call");
-  assert.deepEqual(callReq.a, ["srv-a", "write_note", { text: "hello" }]);
-  f.window.__resolve(callReq.id, {
-    ok: true,
-    needsApproval: true,
-    preview: {
-      callId: 7,
-      token: "mcp:tok",
-      serverId: "srv-a",
-      serverName: "Notes",
-      host: "127.0.0.1:9001",
-      local: true,
-      toolName: "write_note",
-      readOnly: false,
-      destructive: false,
-      mutating: true,
-      arguments: '{"text":"hello"}',
-    },
-  });
-  await runP;
-  assert.equal(f.get("mcp-review").hidden, false);
-  assert.ok(f.get("mcp-review-dest").textContent.includes("127.0.0.1:9001"));
-
-  // First Esc denies the pending tool call without closing the drawer.
-  f.keydown({ key: "Escape" });
-  const decideReq = f.sent.find(m => m.ch === "mcp-call-decide");
-  assert.deepEqual(decideReq.a, [7, "mcp:tok", false, "srv-a", "write_note", { text: "hello" }]);
-  f.window.__resolve(decideReq.id, { ok: true, approved: false });
-  await new Promise(setImmediate);
-  assert.equal(f.get("mcp-review").hidden, true);
-  assert.equal(f.get("mcp-drawer").hidden, false);
-  assert.equal(f.sent.filter(m => m.ch === "chat-send").length, 0);
-
-  // Second Esc closes the drawer.
-  f.keydown({ key: "Escape" });
+  f.window.__emit("chat-info",{route:"local",model:"test"});
+  await toggle(f, stateFixture);
+  assert.equal(f.get("mcp-btn").attrs["aria-pressed"], "true");
   assert.equal(f.get("mcp-drawer").hidden, true);
+  assert.equal(f.sent.some(m=>["mcp-call","chat-send"].includes(m.ch)),false);
+  f.get("mcp-btn").onclick();
+  assert.equal(f.get("mcp-btn").attrs["aria-pressed"], "false");
+  assert.equal(f.sent.filter(m=>m.ch==="mcp-chat-status").length,1);
 });
-
-test("MCP timeout reports uncertain outcome and hides Insert button; normal result inserts without auto-send", async () => {
+test("MCP stays off without an allowed server and ignores late activation after reset", async () => {
   const f = page();
-  const openP = f.get("mcp-btn").onclick();
-  f.window.__resolve(f.sent.find(m => m.ch === "mcp-chat-status").id, stateFixture);
-  await openP;
-
-  async function start(callId) {
-    f.get("mcp-run").onclick();
-    const req = f.sent.filter(m => m.ch === "mcp-call").at(-1);
-    f.window.__resolve(req.id, { ok: true, needsApproval: false, callId });
-    await new Promise(setImmediate);
-  }
-  await start(8);
-  f.window.__emit("mcp-state", { ...stateFixture, activeCalls: [], pendingCalls: [] });
-  assert.equal(f.get("mcp-cancel").hidden, true);
-  assert.equal(f.get("mcp-run").disabled, false);
-  await start(9);
-  f.get("mcp-cancel").onclick();
-  f.window.__emit("mcp-call-done", { ok: true, callId: 9, text: "late" });
-  assert.notEqual(f.get("mcp-result-text").textContent, "late");
-  await start(1);
-  f.window.__emit("mcp-call-done", {
-    ok: false,
-    callId: 1,
-    timeout: true,
-    uncertain: true,
-    error: "Request timed out. The server may have already applied this change.",
-  });
-  assert.equal(f.get("mcp-result").hidden, false);
-  assert.equal(f.get("mcp-result-badge").textContent, "Uncertain outcome");
-  assert.equal(f.get("mcp-insert").hidden, true);
-
-  await start(2);
-  f.window.__emit("mcp-call-done", {
-    ok: true,
-    callId: 2,
-    uncertain: false,
-    untrusted: true,
-    text: "[External MCP tool output] synthetic",
-  });
-  assert.equal(f.get("mcp-result-badge").textContent, "Untrusted external data");
-  assert.equal(f.get("mcp-insert").hidden, false);
-  f.get("mcp-insert").onclick();
-  assert.equal(f.get("input").value, "[External MCP tool output] synthetic");
-  assert.equal(f.sent.filter(m => m.ch === "chat-send").length, 0);
+  f.window.__emit("chat-info",{route:"local",model:"test"});
+  await toggle(f, {servers:[]});
+  assert.equal(f.get("mcp-btn").attrs["aria-pressed"], "false");
+  const pending=f.get("mcp-btn").onclick();
+  const req=f.sent.filter(m=>m.ch==="mcp-chat-status").at(-1);
+  f.get("new").onclick();
+  f.window.__resolve(req.id,stateFixture);
+  await pending;
+  assert.equal(f.get("mcp-btn").attrs["aria-pressed"],"false");
 });

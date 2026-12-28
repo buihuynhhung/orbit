@@ -33,6 +33,8 @@ function page() {
     return node;
   };
   const get = id => nodes[id] ??= el();
+  get("mcp-drawer").hidden = true;
+  get("mcp-turn").hidden = true;
   get("picker").hidden = true;
   const document = {
     getElementById: get,
@@ -611,14 +613,12 @@ async function armTools(f) {
     tools:[{name:"search",allowed:true},{name:"secret",allowed:false}]
   }]});
   await new Promise(setImmediate);
-  assert.equal(f.get("mcp-select").children.length,1);
-  f.get("mcp-auto").onclick();
-  assert.equal(f.get("mcp-turn").hidden,false);
+  assert.equal(f.get("mcp-btn").attrs["aria-pressed"],"true");
 }
-test("Chat opts in to one server for one turn and never replays tool exchanges",async()=>{
+test("Chat reviews a server mention and never replays tool exchanges",async()=>{
   const f=page();
   await armTools(f);
-  f.send("list labels");
+  f.send("@work list labels");
   assert.deepEqual(f.turns()[0].a.slice(4),[null,{id:"work",sessionEpoch:3,permissionEpoch:5}]);
   const step={turn:1,tool:"search",preview:{callId:101,token:"synthetic",serverId:"work",host:"example.test",toolName:"search",arguments:'{"query":"private fixture"}'}};
   f.window.__emit("mcp-chat-step",{...step,turn:8});
@@ -637,8 +637,8 @@ test("Chat opts in to one server for one turn and never replays tool exchanges",
   assert.equal(f.get("mcp-turn").hidden,true);
   f.send("again");
   const next=f.turns()[1].a;
-  assert.equal(next.length,4);
-  assert.deepEqual(next[1].map(m=>m.content),["list labels","Two labels.","again"]);
+  assert.equal(next[5].servers[0].id,"work");
+  assert.deepEqual(next[1].map(m=>m.content),["@work list labels","Two labels.","again"]);
   assert.equal(JSON.stringify(next).includes("private fixture"),false);
 });
 test("Esc denies an automatic proposal and reset disarms MCP",async()=>{
@@ -653,8 +653,8 @@ test("Esc denies an automatic proposal and reset disarms MCP",async()=>{
   f.window.__emit("chat-stopped",{id:1});
   assert.equal(f.get("input").value,"preview");
   assert.equal(f.get("mcp-turn").hidden,true);
-  await armTools(f);
   f.get("new").onclick();
+  assert.equal(f.get("mcp-btn").attrs["aria-pressed"],"false");
   assert.equal(f.get("mcp-turn").hidden,true);
 });
 test("Changing provider or disconnecting clears unused consent",async()=>{
@@ -668,21 +668,21 @@ test("Changing provider or disconnecting clears unused consent",async()=>{
   }
 });
 
-function smartTools(ids = ["work"]) {
+async function smartTools(names = ["Composio","Work Notes"]) {
   const f = page();
   f.window.__emit("chat-info", a);
-  const servers = ids.map(id => ({id,name:id,enabled:true,status:"connected",sessionEpoch:3,permissionEpoch:5,
+  const servers = names.map((name,i) => ({id:"srv-"+i,name,host:"example.test",enabled:true,status:"connected",sessionEpoch:3,permissionEpoch:5,
     tools:["search","secret","COMPOSIO_SEARCH_TOOLS","COMPOSIO_MULTI_EXECUTE_TOOL"].map(name => ({name,allowed:name!=="secret"}))}));
-  f.window.__emit("mcp-state",{servers});
-  const mode = value => { f.get("mcp-mode").value = value; f.get("mcp-mode").onchange(); };
-  return {...f, mode, servers};
+  const pending = f.get("mcp-btn").onclick();
+  f.window.__resolve(f.sent.find(m=>m.ch==="mcp-chat-status").id,{servers});
+  await pending;
+  return {...f, servers};
 }
-test("Auto snapshots permitted servers across turns and expires on revocation", () => {
-  const f = smartTools(["a","b"]);
-  f.mode("auto");
+test("Auto keeps its original servers across turns and expires on disconnect", async () => {
+  const f = await smartTools();
   f.window.__emit("mcp-state",{servers:[...f.servers,{...f.servers[0],id:"later"}]});
   f.send("find labels");
-  assert.deepEqual(f.turns()[0].a[5].servers.map(s=>s.id),["a","b"]);
+  assert.deepEqual(f.turns()[0].a[5].servers.map(s=>s.id),["srv-0","srv-1"]);
   f.window.__emit("chat-done",{id:1,text:"ok"});
   f.send("again");
   assert.deepEqual(f.turns()[1].a[5], f.turns()[0].a[5]);
@@ -691,56 +691,58 @@ test("Auto snapshots permitted servers across turns and expires on revocation", 
   f.send("ordinary");
   assert.equal(f.turns()[2].a.length,4);
 });
-test("Auto resets on model changes and Off treats @ as text", () => {
-  const f = smartTools();
-  f.mode("auto");
-  f.window.__emit("chat-info",{...a,model:"another"});
-  f.send("plain");
+test("Off treats @ as plain text and shows no menu", async () => {
+  const f = await smartTools();
+  await f.get("mcp-btn").onclick();
+  f.get("input").value="@";
+  f.get("input").input();
+  assert.equal(f.get("mcp-mentions").hidden,true);
+  f.send("@composio list");
   assert.equal(f.turns()[0].a.length,4);
-  f.window.__emit("chat-done",{id:1,text:"ok"});
-  f.mode("off");
-  f.send("@search labels");
-  assert.equal(f.turns()[1].a.length,4);
 });
-test("explicit mention overrides Auto without guessing denied or ambiguous names", () => {
-  const f = smartTools(["a","b"]);
-  f.mode("auto");
-  for (const text of ["@secret try","@search try","@gmail try","@unknown try","@b::search"]) f.send(text);
+test("unknown handles, tool names and app shortcuts never broaden the server scope",async()=>{
+  const f=await smartTools();
+  for (const text of ["@secret try","@search try","@gmail try","@unknown try","@composio"]) f.send(text);
   assert.equal(f.turns().length,0);
-  f.send("@b::search try");
-  assert.deepEqual(f.turns()[0].a[5],{id:"b",tool:"search",sessionEpoch:3,permissionEpoch:5});
+  f.send("@Work-Notes find this");
+  assert.deepEqual(f.turns()[0].a[5],{id:"srv-1",sessionEpoch:3,permissionEpoch:5});
 });
-test("Composio suggestions support Escape, keyboard selection and app scoping", () => {
-  const f = smartTools();
-  const input = f.get("input");
-  input.value="@gm";
+test("suggestions show servers once and keyboard selection pins the whole Composio server",async()=>{
+  const f=await smartTools();
+  const input=f.get("input"), menu=f.get("mcp-mentions");
+  input.value="@";
   input.input();
-  assert.equal(f.get("mcp-mentions").children.length,1);
+  assert.equal(menu.children.length,2);
+  assert.ok(menu.children.every(c=>!c.textContent.includes("search")&&!c.textContent.includes("COMPOSIO_")));
   f.keydown({key:"Escape"});
-  assert.ok(f.get("mcp-mentions").hidden);
+  assert.ok(menu.hidden);
+  input.value="@com";
   input.input();
   input.keydown({key:"Tab",preventDefault:noop});
-  assert.equal(input.value,"@work::gmail ");
+  assert.equal(input.value,"@composio ");
   f.send(input.value+"list labels");
-  assert.deepEqual(f.turns()[0].a[5],{id:"work",toolkit:"GMAIL",sessionEpoch:3,permissionEpoch:5});
+  assert.deepEqual(f.turns()[0].a[5],{id:"srv-0",sessionEpoch:3,permissionEpoch:5});
 });
-test("custom Composio apps and namespaced native tools resolve independently",()=>{
-  const f=smartTools();
-  f.servers[0].tools.push({name:"mail:read",allowed:true});
-  f.send("@composio:linear list issues");
-  assert.equal(f.turns()[0].a[5].toolkit,"LINEAR");
-  f.window.__emit("chat-done",{id:1,text:"ok"});
-  f.send("@work::mail%3Aread list");
-  assert.equal(f.turns()[1].a[5].tool,"mail:read");
-});
-test("a pasted @ request fetches the catalog without opening Tools or auto-sending",async()=>{
-  const f = smartTools([]);
-  f.get("input").value="@calendar list events";
-  f.get("input").input();
-  const req=f.sent.find(m=>m.ch==="mcp-chat-status");
-  f.window.__resolve(req.id,{servers:smartTools().servers});
-  await new Promise(setImmediate);
+test("duplicate server names require an unambiguous ID",async()=>{
+  const f=await smartTools(["Notes","Notes"]);
+  f.send("@notes list");
   assert.equal(f.turns().length,0);
-  f.send(f.get("input").value);
-  assert.equal(f.turns()[0].a[5].toolkit,"GOOGLECALENDAR");
+  f.send("@srv-1 list");
+  assert.equal(f.turns()[0].a[5].id,"srv-1");
+});
+test("server mentions exclude denied and disconnected servers and reset on model change",async()=>{
+  const f=page();
+  f.window.__emit("chat-info",a);
+  const pending=f.get("mcp-btn").onclick();
+  const [first,second]=(await smartTools()).servers;
+  f.window.__resolve(f.sent.find(m=>m.ch==="mcp-chat-status").id,{servers:[
+    first,{...second,tools:[{allowed:false}]},{...second,id:"other",status:"disconnected"}]});
+  await pending;
+  f.get("input").value="@";
+  f.get("input").input();
+  assert.equal(f.get("mcp-mentions").children.length,1);
+  f.window.__emit("chat-info",{...a,model:"other"});
+  assert.ok(f.get("mcp-mentions").hidden);
+  f.send("plain");
+  assert.equal(f.turns()[0].a.length,4);
 });
