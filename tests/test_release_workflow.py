@@ -1,5 +1,10 @@
 """Exercise the actual release graph without invoking a publisher or using GitHub credentials."""
+import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -37,14 +42,72 @@ def reaches_publish(failing_os, failing_command):
     return succeeds("publish")
 
 
+BASH = shutil.which("bash", path=r"C:\Program Files\Git\bin" if os.name == "nt" else None)
+
+
 class WorkflowTests(unittest.TestCase):
-    def test_push_and_auto_rehearsal_use_the_same_selector(self):
-        step = next(s for s in JOBS["version"]["steps"] if s.get("id") == "next")
-        self.assertEqual(step["env"]["BUMP"], "${{ inputs.bump || 'auto' }}")
-        self.assertIn('scripts/set_version.py --next "$BUMP" $(git tag)', step["run"])
-        bump = FLOW["on"]["workflow_dispatch"]["inputs"]["bump"]
-        self.assertIn("auto", bump["options"])
-        self.assertEqual(bump["default"], "patch")
+    def test_push_and_pull_request_never_start_release(self):
+        self.assertEqual(list(FLOW["on"]), ["workflow_dispatch"])
+        inputs = FLOW["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(inputs["bump"]["default"], "select")
+        self.assertEqual(inputs["bump"]["options"], ["select", "major"])
+        self.assertEqual(inputs["dry_run"]["type"], "boolean")
+
+    def test_release_candidate_cli(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "scripts").mkdir()
+        shutil.copy(ROOT / "scripts/set_version.py", root / "scripts")
+        app = root / "src/crates/orbit-app/Cargo.toml"
+        app.parent.mkdir(parents=True)
+        app.write_text('version = "1.9.6"')
+        base = "60a86f1f5e3a0e73afa9494e371c79acfcf63505"
+        # CLI consumes the remote tag inventory on stdin, never a real Git remote.
+        for bump, tags, ok in [
+            ("major", [base + " refs/tags/v1.9.6"], True),
+            ("major", [], False),
+            ("major", ["bad refs/tags/v1.9.6"], False),
+            ("major", [base + " refs/tags/v1.9.6", base + " refs/tags/v1.9.7"], False),
+            ("major", [base + " refs/tags/v1.9.6", base + " refs/tags/v2.0.0"], False),
+            ("auto", [base + " refs/tags/v1.9.6"], False),
+            ("select", [base + " refs/tags/v1.9.6"], False),
+            ("patch", [base + " refs/tags/v1.9.6"], False),
+        ]:
+            with self.subTest(bump=bump, tags=tags):
+                result = subprocess.run([sys.executable, "-B", "scripts/set_version.py", "--candidate", bump],
+                                        cwd=root, input="\n".join(tags), text=True, capture_output=True)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                self.assertEqual(result.stdout.strip(), "2.0.0" if ok else "")
+
+    @unittest.skipUnless(BASH, "Bash required for the Ubuntu release gate")
+    def test_publish_preflight_offline(self):
+        preflight = next(cmd for cmd in commands("publish") if "gh api --paginate" in cmd)
+        mocks = r"""
+        git() {
+          case "$1 $2" in
+            "rev-parse HEAD") echo "$HEAD_SHA" ;;
+            "ls-remote --exit-code") echo "$MAIN_SHA" ;;
+            "ls-remote --refs") echo "60a86f1f5e3a0e73afa9494e371c79acfcf63505 refs/tags/v1.9.6" ;;
+            "merge-base --is-ancestor") test "$ANCESTOR" = yes ;;
+            *) return 99 ;;
+          esac
+        }
+        gh() { echo "$DUPLICATE"; return "$API_STATUS"; }
+        python3() { read -r line && test "$2" = --candidate && test "$3" = major && echo 2.0.0; }
+        """
+        sha = "a" * 40
+
+        env = dict(PATH=os.environ["PATH"], GITHUB_REF="refs/heads/main", GITHUB_SHA=sha,
+                   EXPECTED_SHA=sha, HEAD_SHA=sha, MAIN_SHA=sha, ANCESTOR="yes",
+                   BUMP="major", VERSION="2.0.0", DUPLICATE="", API_STATUS="0")
+        for change in ({}, {"GITHUB_REF": "refs/heads/topic"}, {"MAIN_SHA": "moved"},
+                       {"HEAD_SHA": "wrong"}, {"EXPECTED_SHA": ""}, {"ANCESTOR": "no"},
+                       {"VERSION": "1.9.7"}, {"DUPLICATE": "v2.0.0"}, {"API_STATUS": "1"}):
+            with self.subTest(change=change):
+                result = subprocess.run([BASH, "-c", mocks + preflight], env=env | change,
+                                        cwd=ROOT, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, not change, result.stderr)
 
     def test_mcp_integration_release_once_then_patch_from_highest_version(self):
         cases = [
@@ -107,7 +170,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(any("verify_release.py assemble" in c for c in commands("verify")))
         runs = commands("publish")
         check = next(i for i, cmd in enumerate(runs) if "verify_release.py check" in cmd)
-        for op in ("git tag ", "git push ", "gh release create"):
+        for op in ("git commit ", "git push --atomic ", "gh release create"):
             self.assertLess(check, next(i for i, cmd in enumerate(runs) if op in cmd))
 
     def test_cannot_skip_the_verified_download(self):
@@ -126,9 +189,24 @@ class WorkflowTests(unittest.TestCase):
     def test_dry_run_cannot_write(self):
         self.assertEqual(FLOW["on"]["workflow_dispatch"]["inputs"]["dry_run"]["default"], "true")
         self.assertEqual(JOBS["publish"]["if"],
-                         "github.ref == 'refs/heads/main' && (github.event_name == 'push' || !inputs.dry_run)")
+                         "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && "
+                         "toJSON(inputs.dry_run) == 'false' && inputs.bump == 'major' && inputs.expected_sha == github.sha")
         self.assertEqual(FLOW["permissions"], {"contents": "read"})
+        self.assertEqual(JOBS["publish"]["permissions"], {"contents": "write"})
         for name, job in JOBS.items():
             if name != "publish":
                 self.assertNotIn("write", job.get("permissions", {}).values())
-                self.assertFalse(any("git push" in c or "gh release" in c for c in commands(name)))
+                for cmd in commands(name):
+                    self.assertNotRegex(cmd, r"git (commit|push|tag) |gh release create")
+
+    def test_publish_rechecks_before_commit_and_guards_both_refs(self):
+        for job in ("version", "publish"):
+            script = "\n".join(commands(job))
+            self.assertIn('scripts/set_version.py --candidate "$BUMP"', script)
+            self.assertIn("git ls-remote --refs --tags origin", script)
+        for gate in ("gh api --paginate", 'git ls-remote --exit-code origin refs/heads/main',
+                     'git rev-parse HEAD', '--candidate', 'git merge-base --is-ancestor'):
+            self.assertLess(script.index(gate), script.index("git commit "))
+        self.assertIn('--force-with-lease="refs/heads/main:$GITHUB_SHA"', script)
+        self.assertIn('--force-with-lease="refs/tags/$tag:"', script)
+        self.assertNotIn("git checkout -B", script)

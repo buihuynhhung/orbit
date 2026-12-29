@@ -32,7 +32,7 @@ pub enum Win {
     Tutorial,
     Speech,
     Recorder,
-    Region(u8),
+    Region(u64, u8),
     Agent,
     Companion,
     /// Fork (FK-10): the frame around the spot a companion answer points at.

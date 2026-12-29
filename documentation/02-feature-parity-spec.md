@@ -9,16 +9,18 @@ Baseline: Orbit 0.0.18. Status values: `todo`, `wip`, `done`, `verified` (done a
 | ID | Feature | Behavior to match | Status |
 |---|---|---|---|
 | F-01 | Tray app, single instance | Tray icon (planet with a ring, white or black glyph to match the taskbar). A second launch opens Settings in the running instance. Tray menu has Quit, Settings, tutorial, restart-to-update when ready | done |
-| F-02 | Global ring shortcut | `Ctrl+Alt+Space` default. Rebindable. Registered on start, released on quit | done |
-| F-03 | Selection capture | Windows UI Automation first, simulated `Ctrl+C` fallback. Clipboard restored byte for byte. Warm capture around 30 ms | done |
-| F-04 | Ring menu | 8 actions then Screenshot and Screen text (10 entries). Opens at the pointer and follows it. Non-activating. Keys 1-9, arrows, Enter, Esc | done |
+| F-02 | Global ring shortcut | `Ctrl+Alt+Space` default. First tutorial step shows the configured shortcut. Rebindable. Registered on start, released on quit | done |
+| F-03 | Selection capture | Ring queues observation before display and validates the result off the event loop. Windows uses a single UIA range bound to the original window, PID and field. X11 requires a matching PRIMARY owner and version. No simulated copy on an uncertain source. | fixture only |
+| F-04 | Ring menu | Default menu with 8 actions then Screenshot and Screen text (10 entries). Opens at the pointer and follows it. Non-activating. Keys 1-9, arrows, Enter, Esc | done |
 | F-05 | Stack menu | Vertical list beside the pointer, chosen in Settings, General | done |
 | F-06 | Action ordering | Actions ordered by what was selected: word, sentence, paragraph, code, URL (selection-kind rules) | done |
-| F-07 | Result card | Streams for every provider. Fixed size, Show full answer and Show less, Follow up and Copy buttons with shortcuts printed on them | done |
+| F-06a | Smart Ring (optional) | Four actions plus More / Back in all four layouts. Status distinguishes reading, selected text, empty, unavailable and OCR. Local priorities respect profiles and freeze on interaction. | Rust fixtures and JS synthetic events, native pending |
+| F-06b | Ask and Write | Manual entry with explicit selection or OCR opt-in. No automatic replacement. Destination reviews and cancellation apply. | JS manual pane, Rust mock review and loopback HTTP, native pending |
+| F-07 | Result card | Stream and cancel at the pointer. Show route, full answer, Copy and Refine. Compare Before and After on verified transforms. | fixture only |
 | F-08 | Popup follow and auto-close | Follows the pointer until text exceeds the box. Auto-close after N seconds (default 10, 0 = never, max 120) | done |
-| F-09 | Follow-up | `Ctrl+Alt+F`. Question plus previous answer sent as context. Reply replaces the old one. Esc closes only the input | done |
+| F-09 | Follow-up | Ctrl+Alt+F. A different model, provider or endpoint requires one-time review of prior input, instruction and optional latest output. No window context. | loopback only |
 | F-10 | Copy | `Ctrl+Alt+C` copies and closes | done |
-| F-11 | Replace in place | `Ctrl+Alt+V` only. Never offered for Screen text results. No Replace button | done |
+| F-11 | Replace in place | Ctrl+Alt+V only on Windows for verified editable selections after Translate, Rewrite, Fix or Simplify. Other results are copy-only. | fixture only |
 | F-12 | Close | `Ctrl+Alt+D` or Esc. Shared Esc stack across windows | done |
 | F-13 | Paste box | Fallback text input when no selection can be read | done |
 | F-14 | Pointer highlight | Four corner brackets flash around the pointer when a shortcut fires; optional | done |
@@ -337,7 +339,7 @@ Features of this fork only (buihuynhhung/orbit), not in Orbit 0.0.18; the differ
 | ID | Feature | Behavior | Windows | Linux |
 |---|---|---|---|---|
 | FK-01 | Updates off | No scheduled check, download or silent install while `UPDATES_ENABLED` is false. F-86 stays `done` upstream and is inactive here | done | done |
-| FK-02 | Companion | Corner character, four skins, click for its chat panel (FK-07), double-click for the chat, drag to move, right-click to hide, tray item to show or hide, thinking state while an answer loads | done | done |
+| FK-02 | Companion | Optional corner character (off on fresh installs, saved choices retained, native 2.0 checks pending), four skins, click for its chat panel (FK-07), double-click for the chat, drag to move, right-click to hide, tray item to show or hide, thinking state while an answer loads | done | done |
 | FK-03 | Share what I am working in | App name and window title in front added to actions and chat. Off by default, notice before turning on | done | done |
 | FK-04 | Chat screen button | Display under the chat captured, shrunk to 1600 px, attached as a removable image | done | done |
 | FK-05 | Chat Do it and Companion Enter | Full Chat retains Do it. Companion Enter uses local rules and one approved AI response for answers, clarification, screen guidance and tool proposals. AI app and control proposals require native confirmation. Only a single matching app can launch. Windows plans opening Notepad and typing one quoted line locally, targeting a blank editor. Control requires opt-in and plan approval. Manual preview, voice and MCP stay separate. Native panel checks pending. | done | done |

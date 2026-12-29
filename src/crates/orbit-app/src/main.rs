@@ -43,6 +43,7 @@ use orbit_core::settings::{
     MenuStyle, MouseTrigger, PopupTextAlign, PopupTextDir, Settings, SpeechRoute,
     MAX_POPUP_FONT_SIZE, MIN_POPUP_FONT_SIZE, MIN_POPUP_WIDTH,
 };
+use orbit_core::smart_ring::{self, CaptureState, Composer};
 #[cfg(target_os = "linux")]
 use orbit_linux as sys;
 use orbit_providers::CancellationToken;
@@ -73,11 +74,15 @@ pub enum Ev {
     QuickOpen(i32, i32),
     HoldRelease,
     SelectionCandidate(i32, i32, bool),
-    ShowBadge(u64, i32, i32, Option<String>),
+    ShowBadge(u64, i32, i32, String, pipeline::Origin),
+    Replaced(u64, bool),
     Hotkey(u32),
     Ipc(Win, String),
     Loaded(Win),
-    Captured(u64, String),
+    Scoped(u64, Box<Ev>),
+    RingFinished(u64),
+    Captured(Option<String>),
+    Compose(tokio::sync::oneshot::Sender<String>, Composer),
     ShowPopup(Popup, Option<CancellationToken>),
     ReviewClosed(u64),
     Partial(String),
@@ -125,9 +130,9 @@ pub enum Ev {
     VoicePlayback(u64, speech::CompanionPlayback),
     VoiceEnable(bool),
     PressVoice(bool),
-    ScreenTool(String, screen_tool::Cap),
-    ScreensGrabbed(String, screen_tool::Cap, Vec<sys::shots::Shot>),
-    ScreenToolDone,
+    ScreenTool(String, pipeline::RingRun),
+    ScreensGrabbed(String, pipeline::RingRun, Vec<sys::shots::Shot>),
+
     AgentRender(Value),
     AgentAsk(Value, tokio::sync::oneshot::Sender<bool>),
     AgentResolve,
@@ -181,7 +186,6 @@ enum PopupKey {
     Follow,
     Dismiss,
     Settings,
-    Send,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -221,6 +225,7 @@ impl Target {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum EscOwner {
+    RingWork,
     Menu,
     Popup,
     Tutorial,
@@ -234,7 +239,7 @@ enum EscOwner {
 
 enum RingSource {
     Capture,
-    PreCaptured(String),
+    PreCaptured(String, pipeline::Origin),
     ScreenText(String),
 }
 
@@ -247,7 +252,7 @@ const H_MIN: f64 = 150.0;
 const FIXED_H: f64 = 340.0; // an answer box never grows past this until the user asks for the full answer
 const OFFSET: f64 = 12.0;
 const W_MIN: f64 = MIN_POPUP_WIDTH as f64 + 2.0 * M; // smallest card the corner grip allows, shadow margin included
-const CHORD_RELEASE: Duration = Duration::from_millis(150); // let the user release the hotkey keys before the capture sends Ctrl+C
+
 const AUTO_HIDE: Duration = Duration::from_secs(10);
 const MAX_NUMBER_KEYS: usize = 9;
 
@@ -260,7 +265,14 @@ struct RingState {
     touched: bool,
     style: Option<MenuStyle>,
     open_id: u64,
-    cap: Option<watch::Receiver<Option<String>>>,
+    next_job: u64,
+    job: Option<pipeline::Invocation>,
+    smart: bool,
+    capture: CaptureState,
+    catalog: Vec<Action>,
+    library: Vec<Action>,
+    page: usize,
+    cap: Option<pipeline::CaptureRx>,
     from_screen: bool,
     nav_ids: Vec<u32>,
     hide_at: Option<Instant>,
@@ -275,6 +287,34 @@ struct RingState {
 }
 
 impl RingState {
+    fn accept_event(&self, event: Ev) -> Option<(Option<u64>, Ev)> {
+        match event {
+            Ev::Scoped(id, event) if self.job.as_ref().is_some_and(|j| j.accepts(id)) => {
+                Some((Some(id), *event))
+            }
+            Ev::Scoped(..) => None,
+            event => Some((None, event)),
+        }
+    }
+    fn resolve_pick(&self, v: &Value) -> Option<(usize, Option<usize>)> {
+        if v["invocation"].as_u64() != Some(self.open_id) {
+            return None;
+        }
+        let args = v["a"].as_array()?;
+        if !(2..=3).contains(&args.len()) || args.get(2).is_some_and(|x| !x.is_boolean()) {
+            return None;
+        }
+        let parent = args[0].as_str()?;
+        let i = self.items.iter().position(|a| a.id == parent)?;
+        let child = if args[1].is_null() {
+            None
+        } else {
+            let id = args[1].as_str()?;
+            Some(self.items[i].subs.iter().position(|a| a.id == id)?)
+        };
+        Some((i, child))
+    }
+
     fn prepare(&mut self, cfg: &Settings, profile_id: Option<String>, screen_text: Option<&str>) {
         let global = ring_actions(&cfg.custom_actions, &cfg.builtin_overrides);
         let visible = profile_id
@@ -291,18 +331,89 @@ impl RingState {
                 subs: vec![],
             }));
         }
-        self.items = items;
+        self.smart = cfg.smart_ring;
+        self.page = 0;
+        self.capture = if screen_text.is_some() {
+            CaptureState::Screen
+        } else {
+            CaptureState::Reading
+        };
+        self.catalog.clear();
+        self.library.clear();
+        if self.smart {
+            self.catalog = items;
+            self.rebuild_smart(screen_text.unwrap_or_default());
+        } else {
+            self.items = items;
+        }
         self.index = 0;
         self.sub = None;
         self.touched = false;
         self.from_screen = screen_text.is_some();
         self.open_id += 1;
-        if let Some(text) = screen_text {
+        if let Some(text) = screen_text.filter(|_| !self.smart) {
             self.apply_capture(self.open_id, text);
         }
     }
 
+    fn rebuild_smart(&mut self, text: &str) {
+        self.library =
+            smart_ring::arrange(&self.catalog, self.capture, text, self.profile_id.is_some());
+        self.items = smart_ring::page(&self.library, self.page);
+    }
+
+    fn change_page(&mut self, id: &str) -> bool {
+        if !self.smart || !self.items.iter().any(|a| a.id == id) {
+            return false;
+        }
+        let page = match id {
+            "@more" => self.page + 1,
+            "@back" if self.page > 0 => self.page - 1,
+            _ => return false,
+        };
+        let items = smart_ring::page(&self.library, page);
+        if items.is_empty() {
+            return false;
+        }
+        self.items = items;
+        self.page = page;
+        self.touched = true;
+        self.index = 0;
+        self.sub = None;
+        self.open_id += 1;
+        self.wheel = Default::default();
+        true
+    }
+
+    fn finish_capture(&mut self, text: Option<&str>) -> bool {
+        if self.capture != CaptureState::Reading {
+            return false;
+        }
+        if let Some(text) = text {
+            return self.apply_capture(self.open_id, text);
+        }
+        self.capture = CaptureState::Unavailable;
+        if self.smart && !self.touched {
+            self.rebuild_smart("");
+        }
+        self.smart
+    }
+
     fn apply_capture(&mut self, id: u64, text: &str) -> bool {
+        if self.smart {
+            if self.open_id != id || self.capture != CaptureState::Reading {
+                return false;
+            }
+            self.capture = if text.trim().is_empty() {
+                CaptureState::Empty
+            } else {
+                CaptureState::Selection
+            };
+            if !self.touched {
+                self.rebuild_smart(text);
+            }
+            return true;
+        }
         if self.profile_id.is_some() || id != self.open_id || self.touched || text.is_empty() {
             return false;
         }
@@ -318,6 +429,10 @@ impl RingState {
 }
 
 struct CardState {
+    generation: u64,
+    owner: Option<u64>,
+    replace: Option<Arc<sys::capture::SelectionSource>>,
+    replacing: Option<CancellationToken>,
     review: Option<pipeline::ReviewHandle>,
     confirmation_id: u64,
     kind: &'static str,
@@ -352,6 +467,10 @@ struct Grab {
 impl Default for CardState {
     fn default() -> Self {
         CardState {
+            generation: 0,
+            owner: None,
+            replace: None,
+            replacing: None,
             confirmation_id: 0,
             review: None,
             kind: "loading",
@@ -386,7 +505,7 @@ struct App {
     ring: Option<Overlay>,
     card: Option<Overlay>,
     badge: Option<Overlay>,
-    badge_text: Option<String>,
+    badge_text: Option<(String, pipeline::Origin)>,
     badge_hide_at: Option<Instant>,
     badge_hovered: bool,
     badge_gen: u64,
@@ -400,6 +519,7 @@ struct App {
     manual: Option<Overlay>,
     manual_generation: u64,
     manual_tx: Option<tokio::sync::oneshot::Sender<String>>,
+    composer: Option<Composer>,
     manual_speech: Option<Arc<speech::PendingSelection>>,
     bound: HashMap<&'static str, (String, u32)>,
     chat: Option<chat_win::ChatWin>,
@@ -569,6 +689,7 @@ impl App {
     fn on_escape(&mut self) {
         match self.esc.last().copied() {
             Some(EscOwner::Menu) => self.ring_hide(),
+            Some(EscOwner::RingWork) => self.cancel_ring_work(),
             Some(EscOwner::Tutorial) => self.close_tutorial(),
             Some(EscOwner::Speech) => self.stop_speaking(),
             Some(EscOwner::Conversation) => self.vc_end(false),
@@ -577,7 +698,7 @@ impl App {
             Some(EscOwner::Agent) => self.agent_escape(),
             Some(EscOwner::AgentConfirm) => self.agent_resolve(false),
             Some(EscOwner::Popup) => {
-                if self.cs.editing && self.cs.kind != "review" {
+                if self.cs.editing && self.cs.kind == "result" {
                     self.end_edit(true);
                 } else {
                     self.dismiss();
@@ -627,6 +748,37 @@ impl App {
     }
 
     // ---- ring ----------------------------------------------------------------------------------
+
+    fn cancel_ring_work(&mut self) {
+        if let Some(job) = self.rs.job.take() {
+            job.cancel.cancel();
+            self.screen_tool = false;
+            if self.manual.is_some() && self.manual_speech.is_none() {
+                self.settle_manual(String::new());
+            }
+        }
+        self.release_escape(EscOwner::RingWork);
+    }
+    fn begin_ring_work(&mut self) -> pipeline::Invocation {
+        self.cancel_ring_work();
+        if self.cs.owner.is_some() {
+            self.close_popup();
+        }
+        self.rs.next_job += 1;
+        let job = pipeline::Invocation {
+            id: self.rs.next_job,
+            cancel: self.shared.begin(),
+        };
+        self.rs.job = Some(job.clone());
+        job
+    }
+    fn handoff(&mut self, job: pipeline::Invocation) -> pipeline::RingRun {
+        self.claim_escape(EscOwner::RingWork);
+        pipeline::RingRun {
+            shared: self.shared.clone(),
+            job,
+        }
+    }
 
     fn ring_open(&self) -> bool {
         self.ring.as_ref().is_some_and(|r| r.visible)
@@ -730,6 +882,7 @@ impl App {
         target: &EventLoopWindowTarget<Ev>,
         tx: tokio::sync::oneshot::Sender<String>,
         route: Option<Arc<speech::PendingSelection>>,
+        composer: Option<Composer>,
     ) {
         if route.as_ref().is_some_and(|r| !r.valid(&self.shared.store)) {
             return; // dropping the sender cancels a request queued before a route change
@@ -737,19 +890,37 @@ impl App {
         self.settle_manual(String::new()); // a box that is already open is abandoned
         self.manual_generation += 1;
         const W: f64 = 468.0; // card 420 plus a 24px transparent margin for its shadow
-        const H: f64 = 316.0;
-        let html = include_str!("../../../ui/manual-input/manual.html");
+        let h = if composer.is_some() { 356.0 } else { 316.0 };
+        let mode = match &composer {
+            None => "",
+            Some(c) if c.write => "write",
+            _ => "ask",
+        };
+        let reference = match &composer {
+            Some(c) if c.reference.is_some() => {
+                if c.screen {
+                    "screen"
+                } else {
+                    "selection"
+                }
+            }
+            _ => "",
+        };
+        let html = include_str!("../../../ui/manual-input/manual.html")
+            .replace("{{mode}}", mode)
+            .replace("{{reference}}", reference);
+        self.composer = composer;
         let mut w = Overlay::new(
             target,
             self.proxy.clone(),
             &mut self.web,
             Win::Manual(self.manual_generation),
-            html,
-            (W, H),
+            &html,
+            (W, h),
         );
         let (cx, cy) = screen::cursor();
         let m = screen::monitor_at(cx, cy);
-        let (pw, ph) = ((W * m.scale).round(), (H * m.scale).round());
+        let (pw, ph) = ((W * m.scale).round(), (h * m.scale).round());
         w.set_bounds(
             (m.work.x + (m.work.w - pw) / 2.0) as i32,
             (m.work.y + (m.work.h - ph) / 2.0) as i32,
@@ -763,6 +934,7 @@ impl App {
     }
 
     fn settle_manual(&mut self, text: String) {
+        self.composer = None;
         self.manual = None;
         self.manual_speech = None;
         if let Some(tx) = self.manual_tx.take() {
@@ -772,12 +944,24 @@ impl App {
 
     /// Opens the menu with an explicit text source (pre-captured, screen OCR, or captured on open).
     fn ring_show(&mut self, target: &EventLoopWindowTarget<Ev>, source: RingSource) {
-        let cfg = self.shared.store.load_settings();
-        let (from_screen, known_text) = match source {
-            RingSource::Capture => (false, None),
-            RingSource::PreCaptured(t) => (false, Some(t)),
-            RingSource::ScreenText(t) => (true, Some(t)),
+        // Pin focus now, but never wait for the field observation before showing the menu.
+        self.cancel_ring_work();
+        if let Some(cancel) = self.cs.replacing.take() {
+            cancel.cancel();
+        }
+        let activated = if matches!(source, RingSource::Capture) {
+            sys::capture::begin_selection()
+        } else {
+            None
         };
+        let job = self.begin_ring_work();
+        let cfg = self.shared.store.load_settings();
+        let (from_screen, known_text, selection) = match source {
+            RingSource::Capture => (false, None, None),
+            RingSource::PreCaptured(t, field) => (false, Some(t), Some(field)),
+            RingSource::ScreenText(t) => (true, Some(t), None),
+        };
+
         let profile = self.rs.lookup.on_open(&cfg.context_profiles);
         self.rs
             .prepare(&cfg, profile, known_text.as_deref().filter(|_| from_screen));
@@ -787,7 +971,9 @@ impl App {
         if let Some(r) = self.ring.as_ref() {
             r.zoom(self.rs.zoom); // the page scales; ring_place sizes the window to match
         }
-        let id = self.rs.open_id;
+        if self.rs.smart && !from_screen && known_text.is_some() {
+            self.rs.finish_capture(known_text.as_deref());
+        }
         let bounds = self.ring_place();
         self.ring_send(true);
         if let Some(r) = self.ring.as_mut() {
@@ -801,15 +987,28 @@ impl App {
         let (tx, rx) = watch::channel(None);
         self.rs.cap = Some(rx);
         if let Some(t) = known_text {
-            let _ = tx.send(Some(t)); // the text is already known
+            let _ = tx.send(Some((t, selection)));
         } else {
-            // Capture the selection once the ring is up, then move the relevant actions first.
             let shared = self.shared.clone();
             std::thread::spawn(move || {
-                std::thread::sleep(CHORD_RELEASE);
-                let text = shared.capture.capture_selection();
-                let _ = tx.send(Some(text.clone()));
-                let _ = shared.proxy.send_event(Ev::Captured(id, text));
+                let live = || !job.cancel.is_cancelled() && !tx.is_closed();
+                if !live() {
+                    return;
+                }
+                let captured = activated.and_then(|pending| {
+                    let field = pending.finish()?;
+                    let text = shared.capture.capture_bound(&field, live)?;
+                    if !live() {
+                        return None;
+                    }
+                    Some((text, Some(pipeline::Origin::capture(&cfg, field))))
+                });
+                if !live() {
+                    return;
+                }
+                let status = captured.as_ref().map(|(t, _)| t.clone());
+                let _ = tx.send(captured);
+                shared.send(Ev::Scoped(job.id, Box::new(Ev::Captured(status))));
             });
         }
         self.update_ticking();
@@ -868,7 +1067,7 @@ impl App {
                 json!({"id": a.id, "label": a.label, "icon": a.icon, "subs": subs})
             })
             .collect();
-        let payload = json!({"actions": actions, "index": self.rs.index, "sub": self.rs.sub, "reveal": reveal,
+        let payload = json!({"capture":self.rs.smart.then(||self.rs.capture.label()),"invocation":self.rs.open_id,"actions": actions, "index": self.rs.index, "sub": self.rs.sub, "reveal": reveal,
             "origin": [self.rs.origin.0, self.rs.origin.1], "down": self.rs.down});
         if let Some(r) = self.ring.as_mut() {
             r.emit("menu-state", &payload);
@@ -876,6 +1075,12 @@ impl App {
     }
 
     fn ring_hide(&mut self) {
+        if self.rs.cap.is_some() {
+            self.cancel_ring_work();
+        }
+        self.rs.catalog.clear();
+        self.rs.library.clear();
+        self.rs.cap = None;
         self.rs.profile_id = None;
         self.rs.open_id += 1; // a capture still in flight must not reorder a closed ring
         self.rs.hide_at = None;
@@ -888,8 +1093,8 @@ impl App {
         self.update_ticking();
     }
 
-    fn on_captured(&mut self, id: u64, text: String) {
-        if self.ring_open() && self.rs.apply_capture(id, &text) {
+    fn on_captured(&mut self, text: Option<String>) {
+        if self.ring_open() && self.rs.finish_capture(text.as_deref()) {
             self.ring_send(false);
         }
     }
@@ -899,8 +1104,22 @@ impl App {
         let (cx, cy) = screen::cursor();
         let m = screen::monitor_at(cx, cy);
         let s = m.scale * self.rs.zoom;
-        let subs = self.rs.items.iter().any(|a| !a.subs.is_empty());
+        // Reserve sub-action space even before a delayed classification changes the page.
+        let subs = if self.rs.smart {
+            &self.rs.library
+        } else {
+            &self.rs.items
+        }
+        .iter()
+        .any(|a| !a.subs.is_empty());
         let (w, h) = with_sub_room(style, menu_size(style, self.rs.items.len()), subs);
+        let status = if self.rs.smart { 44.0 } else { 0.0 };
+        let w = if self.rs.smart && style == MenuStyle::Dock {
+            w.max(248.0)
+        } else {
+            w
+        };
+        let h = h + status;
         let (pw, ph) = (w * s, h * s);
         let area = Rect {
             x: m.work.x,
@@ -915,7 +1134,16 @@ impl App {
             }
             MenuStyle::Arc | MenuStyle::Dock => {
                 let p = if style == MenuStyle::Arc {
-                    place_arc(cx, cy, area, s, w)
+                    place_arc(
+                        cx,
+                        cy,
+                        Rect {
+                            height: area.height - status * s,
+                            ..area
+                        },
+                        s,
+                        w,
+                    )
                 } else {
                     place_dock(cx, cy, area, s, (w, h))
                 };
@@ -945,23 +1173,23 @@ impl App {
             return;
         }
         let ch = v["ch"].as_str().unwrap_or("");
-        let idx = v["a"][0].as_u64().map(|n| n as usize);
-        let sub = v["a"][1].as_u64().map(|n| n as usize);
+        if v["invocation"].as_u64() != Some(self.rs.open_id) {
+            return;
+        }
         match ch {
-            "ring-hover" => {
-                if let Some(i) = idx.filter(|&i| i < self.rs.items.len()) {
-                    sys::wheel::disarm_click();
-                    self.rs.touched = true;
-                    self.rs.index = i;
-                    self.rs.sub = sub.filter(|&k| k < self.rs.items[i].subs.len());
-                    self.rs.hide_at = Some(Instant::now() + AUTO_HIDE);
-                }
-            }
-            "ring-pick" => {
-                if let Some(i) = idx.filter(|&i| i < self.rs.items.len()) {
-                    sys::wheel::disarm_click();
-                    self.rs.touched = true;
+            "ring-touch" if self.rs.smart => self.rs.touched = true,
+            "ring-hover" | "ring-pick" => {
+                let Some((i, sub)) = self.rs.resolve_pick(v) else {
+                    return;
+                };
+                sys::wheel::disarm_click();
+                self.rs.touched = true;
+                if ch == "ring-pick" {
                     self.pick(i, sub, v["a"][2].as_bool() == Some(true));
+                } else {
+                    self.rs.index = i;
+                    self.rs.sub = sub;
+                    self.rs.hide_at = Some(Instant::now() + AUTO_HIDE);
                 }
             }
             "ring-dismiss" => self.ring_hide(),
@@ -990,6 +1218,7 @@ impl App {
     }
 
     fn badge_hide(&mut self) {
+        self.badge_gen += 1;
         self.badge_hide_at = None;
         self.badge_hovered = false;
         self.badge_text = None;
@@ -1017,27 +1246,33 @@ impl App {
     }
 
     fn on_selection_candidate(&mut self, x: i32, y: i32, is_text_cursor: bool) {
+        let activated = sys::keys::grab_foreground();
         let cfg = self.shared.store.load_settings();
         if self.badge_blocked(&cfg) {
             return;
         }
         self.badge_gen = self.badge_gen.wrapping_add(1);
         let gen = self.badge_gen;
+        let Some(origin) = sys::capture::selection_source()
+            .filter(|f| f.hwnd() == activated)
+            .map(|field| pipeline::Origin::capture(&cfg, field))
+        else {
+            return;
+        };
         let shared = self.shared.clone();
         std::thread::spawn(move || {
             // Let the source app finish committing the drag/double-click selection to UIA.
             std::thread::sleep(Duration::from_millis(90));
-            match shared.capture.probe_selection_at(x, y) {
-                SelectionProbe::Password => {}
-                SelectionProbe::Text(text) => {
-                    shared.send(Ev::ShowBadge(gen, x, y, Some(text)));
-                }
-                // On an I-beam cursor (e.g. browsers/PDFs that hide UIA selections), show the badge without touching
-                // the clipboard; a key copy runs only if the user explicitly clicks the badge.
-                SelectionProbe::Empty if is_text_cursor => {
-                    shared.send(Ev::ShowBadge(gen, x, y, None));
-                }
-                SelectionProbe::Empty => {}
+            if !origin.field.current() {
+                return;
+            }
+            let text = match shared.capture.probe_selection_at(x, y) {
+                SelectionProbe::Text(text) => text,
+                SelectionProbe::Empty if is_text_cursor => String::new(),
+                _ => return,
+            };
+            if origin.field.matches_text(&text) && origin.field.current() {
+                shared.send(Ev::ShowBadge(gen, x, y, text, origin));
             }
         });
     }
@@ -1048,9 +1283,10 @@ impl App {
         gen: u64,
         x: i32,
         y: i32,
-        text: Option<String>,
+        text: String,
+        origin: pipeline::Origin,
     ) {
-        if gen != self.badge_gen {
+        if gen != self.badge_gen || !origin.field.current() {
             return;
         }
         let cfg = self.shared.store.load_settings();
@@ -1087,16 +1323,16 @@ impl App {
         // Word: Translate, sentence: Explain, paragraph: Summarize. Falls back to the first visible action if that one
         // is hidden. Only the kind is derived; the text is never logged.
         let actions = ring_actions(&cfg.custom_actions, &cfg.builtin_overrides);
-        let want = badge_action(classify_selection(text.as_deref()));
+        let want = badge_action(classify_selection(Some(&text)));
         let pick = actions.iter().find(|a| a.id == want).or(actions.first());
         let label = pick.map_or("Translate".to_string(), |a| a.label.clone());
         self.badge_pick = pick.map_or("translate".to_string(), |a| a.id.clone());
-        self.badge_text = text;
+        self.badge_text = Some((text, origin));
         self.badge_hovered = false;
         self.badge_hide_at = Some(Instant::now() + Duration::from_secs(4));
         if let Some(b) = self.badge.as_mut() {
             b.set_bounds(bx, by, bw, bh);
-            b.emit("badge-show", &json!({ "label": label }));
+            b.emit("badge-show", &json!({ "label": label,"invocation":gen }));
             b.show();
         }
         wheel::set_badge_rect(Some(wheel::RectI {
@@ -1109,45 +1345,34 @@ impl App {
     }
 
     fn badge_ipc(&mut self, target: &EventLoopWindowTarget<Ev>, v: &Value) {
+        if v["invocation"].as_u64() != Some(self.badge_gen) || self.badge_text.is_none() {
+            return;
+        }
         match v["ch"].as_str().unwrap_or("") {
-            "badge-open" => {
-                let text = self.badge_text.take();
-                self.badge_hide();
-                self.stop_speaking();
-                let source = match text {
-                    Some(t) if !t.trim().is_empty() => RingSource::PreCaptured(t),
-                    _ => RingSource::Capture,
+            "badge-open" | "badge-run" => {
+                let Some((text, origin)) = self.badge_text.take() else {
+                    return;
                 };
-                self.ring_show(target, source);
-                self.flash(target);
-            }
-            "badge-run" => {
-                let text = self.badge_text.take().filter(|t| !t.trim().is_empty());
                 self.badge_hide();
+                if !origin.field.current() || !origin.field.matches_text(&text) {
+                    return;
+                }
                 self.stop_speaking();
-                let rx = match text {
-                    Some(t) => {
-                        let (_tx, rx) = watch::channel(Some(t));
-                        rx
-                    }
-                    None => {
-                        let (tx, rx) = watch::channel(None);
-                        let shared = self.shared.clone();
-                        std::thread::spawn(move || {
-                            let captured = shared.capture.capture_selection();
-                            let _ = tx.send(Some(captured));
-                        });
-                        rx
-                    }
-                };
-                let shared = self.shared.clone();
-                self.rt.spawn(pipeline::run_pick(
-                    shared,
-                    self.badge_pick.clone(),
-                    Some(rx),
-                    false,
-                    v["a"][0].as_bool() == Some(true),
-                ));
+                if v["ch"] == "badge-open" {
+                    self.ring_show(target, RingSource::PreCaptured(text, origin));
+                    self.flash(target);
+                } else {
+                    let (_, rx) = watch::channel(Some((text, Some(origin))));
+                    let job = self.begin_ring_work();
+                    let run = self.handoff(job);
+                    self.rt.spawn(pipeline::run_pick(
+                        run,
+                        self.badge_pick.clone(),
+                        Some(rx),
+                        false,
+                        v["a"][0].as_bool() == Some(true),
+                    ));
+                }
             }
             "badge-hover" => {
                 let inside = v["a"][0].as_bool().unwrap_or(false);
@@ -1228,10 +1453,25 @@ impl App {
         let Some(top) = self.rs.items.get(i) else {
             return;
         };
-        let a = sub.and_then(|k| top.subs.get(k)).unwrap_or(top).clone();
+        let Some(job) = self.rs.job.clone().filter(|j| !j.cancel.is_cancelled()) else {
+            return;
+        };
+        let Some(a) = sub.map_or(Some(top), |k| top.subs.get(k)).cloned() else {
+            return;
+        };
+        if matches!(a.id.as_str(), "@more" | "@back") {
+            if self.rs.change_page(&a.id) {
+                let bounds = self.ring_place();
+                sys::wheel::set_ring_active(true, bounds);
+                self.bind_nav_keys();
+                self.rs.hide_at = Some(Instant::now() + AUTO_HIDE);
+                self.ring_send(true);
+            }
+            return;
+        }
         let cap = self.rs.cap.take();
         self.ring_hide();
-        let shared = self.shared.clone();
+        let shared = self.handoff(job);
         let from_screen = std::mem::take(&mut self.rs.from_screen);
         self.rt
             .spawn(pipeline::run_pick(shared, a.id, cap, from_screen, manual));
@@ -1307,8 +1547,17 @@ impl App {
     fn show_popup(
         &mut self,
         target: &EventLoopWindowTarget<Ev>,
+        popup: Popup,
+        cancel: Option<CancellationToken>,
+    ) {
+        self.show_scoped_popup(target, popup, cancel, None);
+    }
+    fn show_scoped_popup(
+        &mut self,
+        target: &EventLoopWindowTarget<Ev>,
         mut popup: Popup,
         cancel: Option<CancellationToken>,
+        scope: Option<u64>,
     ) {
         if let Popup::Confirm { id, .. } = &popup {
             if !self.shared.confirming(*id) {
@@ -1321,16 +1570,24 @@ impl App {
         {
             return;
         }
+        if self.cs.owner.is_some() && scope != self.cs.owner {
+            self.dismiss();
+        }
+        self.cs.owner = scope;
         if self.cs.kind == "confirm" && popup.kind() != "confirm" {
             self.shared
                 .answer_destination(self.cs.confirmation_id, false);
         }
         self.take_review();
         self.end_edit(false);
-        if let Some(c) = cancel {
-            self.cs.cancel = Some(c);
-        }
-        if let Popup::Result { text, .. } = &popup {
+        self.cs.cancel = cancel;
+        self.retire_replace();
+        self.cs.last_text.clear();
+        if let Popup::Result { text, replace, .. } = &mut popup {
+            if replace.as_ref().is_some_and(|f| !f.current()) {
+                *replace = None;
+            }
+            self.cs.replace = replace.clone();
             self.cs.last_text = text.clone();
         }
         let kind = popup.kind();
@@ -1346,6 +1603,7 @@ impl App {
         };
         self.cs.close_seconds = seconds;
         let mut payload = popup.take_json();
+        payload["invocation"] = json!(self.cs.generation);
         payload["autoCloseSeconds"] = json!(seconds);
         payload["fixedHeight"] = json!(FIXED_H - 2.0 * M);
         payload["fontSize"] = json!(cfg.popup_font_size);
@@ -1381,13 +1639,7 @@ impl App {
         if seconds > 0 {
             self.arm_auto_close(Duration::from_secs(seconds as u64));
         }
-        let can_replace = matches!(
-            popup,
-            Popup::Result {
-                can_replace: true,
-                ..
-            }
-        );
+        let can_replace = self.cs.replace.is_some();
         self.bind_popup_keys(
             kind == "result",
             matches!(popup, Popup::Error { fix: true, .. }),
@@ -1405,8 +1657,7 @@ impl App {
         self.update_ticking();
     }
 
-    // Modifier-based global keys, bound only while the card is visible. Plain Enter/Esc would be swallowed in whatever app the user is typing in,
-    // so plain Enter is bound only while the send ask waits: the card never takes focus, and Enter is the key people press to answer it.
+    // Plain Enter must never approve an unfocused consent card.
     fn bind_popup_keys(&mut self, copy: bool, settings: bool, replace: bool, send: bool) {
         self.unbind_popup_keys();
         let mut ids = vec![];
@@ -1420,13 +1671,10 @@ impl App {
         if settings {
             want.push(("Control+Alt+S", PopupKey::Settings));
         }
-        if copy || self.cs.kind == "review" {
+        if copy || send || self.cs.kind == "review" {
             want.push(("Control+Alt+F", PopupKey::Follow));
         }
         want.push(("Control+Alt+D", PopupKey::Dismiss));
-        if send {
-            want.push(("Enter", PopupKey::Send));
-        }
         for (a, k) in want {
             if let Some(id) = self.reg(a, Target::Popup(k)) {
                 ids.push(id);
@@ -1452,22 +1700,31 @@ impl App {
                 self.close_popup();
             }
             PopupKey::Replace => {
-                let text = self.cs.last_text.clone();
-                self.close_popup();
-                if !text.is_empty() {
-                    let shared = self.shared.clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_millis(80)); // let the card go away so the app keeps focus
-                        println!("action=replace chars={}", text.chars().count()); // never the text
-                        shared.capture.replace_selection(&text);
-                    });
+                if self.cs.kind != "result" || self.cs.last_text.is_empty() || self.cs.editing {
+                    return;
                 }
+                let Some(field) = self.cs.replace.take() else {
+                    return;
+                };
+                let text = self.cs.last_text.clone();
+                self.clear_auto_close();
+                let generation = self.cs.generation;
+                let live = CancellationToken::new();
+                self.cs.replacing = Some(live.clone());
+                let shared = self.shared.clone();
+                std::thread::spawn(move || {
+                    let current = || {
+                        !live.is_cancelled()
+                            && field.editable()
+                            && field.current()
+                            && !live.is_cancelled()
+                    };
+                    let ok = current() && shared.capture.replace_selection_if(&text, current);
+                    shared.send(Ev::Replaced(generation, ok));
+                });
             }
             PopupKey::Follow => self.start_edit(),
             PopupKey::Dismiss => self.dismiss(),
-            PopupKey::Send => self
-                .shared
-                .answer_destination(self.cs.confirmation_id, true),
             PopupKey::Settings => {
                 self.close_popup();
                 let _ = self.proxy.send_event(Ev::OpenSettings);
@@ -1475,7 +1732,32 @@ impl App {
         }
     }
 
+    fn retire_replace(&mut self) {
+        self.cs.generation += 1;
+        self.cs.replace = None;
+        if let Some(t) = self.cs.replacing.take() {
+            t.cancel();
+        }
+    }
+
+    fn replaced(&mut self, generation: u64, ok: bool) {
+        if self.cs.generation != generation || self.cs.replacing.take().is_none() {
+            return;
+        }
+        if ok {
+            self.close_popup();
+            return;
+        }
+        self.bind_popup_keys(true, false, false, false);
+        if let Some(c) = self.card.as_mut() {
+            c.emit("replace-blocked",&json!({"invocation":generation,"reason":"Could not verify the selection or clipboard. Check the original field before copying."}));
+        }
+    }
+
     fn dismiss(&mut self) {
+        if self.cs.owner.is_some() {
+            self.cancel_ring_work();
+        }
         // Dropping the unanswered channel stops review. Keep the turn token live
         // until Companion has handled its stopped event and restored the draft.
         if self.cs.review.is_some() {
@@ -1505,12 +1787,15 @@ impl App {
         self.take_review();
         if self.cs.kind == "review" {
             if let Some(c) = self.card.as_mut() {
-                c.emit("review-clear", &Value::Null);
+                c.emit("review-clear", &json!({"invocation":self.cs.generation}));
             }
         }
         self.shared
             .answer_destination(self.cs.confirmation_id, false);
         self.end_edit(false);
+        self.retire_replace();
+        self.cs.owner = None;
+        self.cs.last_text.clear();
         self.clear_auto_close();
         self.unbind_popup_keys();
         self.cs.grab = None;
@@ -1524,7 +1809,11 @@ impl App {
     // Explicit keyboard access to follow-up or review. Copy, Replace and Esc stay global
     // shortcuts, so they work while typing. The countdown and the pointer-follow stop, or the box would vanish or dodge mid-sentence.
     fn start_edit(&mut self) {
-        if self.cs.editing || !matches!(self.cs.kind, "result" | "review") || self.card.is_none() {
+        if self.cs.editing
+            || self.cs.replacing.is_some()
+            || !matches!(self.cs.kind, "result" | "review" | "confirm")
+            || self.card.is_none()
+        {
             return;
         }
         self.cs.editing = true;
@@ -1537,7 +1826,10 @@ impl App {
         self.cs.fg = keys::grab_foreground();
         if let Some(c) = self.card.as_mut() {
             c.set_focusable(true);
-            c.emit("popup-edit", &json!(true));
+            c.emit(
+                "popup-edit",
+                &json!({"invocation":self.cs.generation,"editing":true}),
+            );
         }
     }
 
@@ -1550,7 +1842,10 @@ impl App {
         if let Some(c) = self.card.as_mut() {
             had_focus = c.is_focused();
             c.set_focusable(false);
-            c.emit("popup-edit", &json!(false));
+            c.emit(
+                "popup-edit",
+                &json!({"invocation":self.cs.generation,"editing":false}),
+            );
         }
         if had_focus {
             keys::restore_foreground(self.cs.fg);
@@ -1604,7 +1899,7 @@ impl App {
             }
             return;
         }
-        let fixed = self.cs.kind == "result" && !self.cs.expanded;
+        let fixed = self.cs.kind == "result" && !self.cs.expanded && !self.cs.editing;
         let max = if fixed { FIXED_H } else { self.max_height() };
         let height = needed.max(H_MIN).min(max);
         // Text taller than the box has to be scrolled, while streaming as well as in the finished answer. A card that
@@ -1715,6 +2010,11 @@ impl App {
     }
 
     fn card_ipc(&mut self, msg: &Value) {
+        if msg["invocation"].as_u64() != Some(self.cs.generation)
+            || !self.card.as_ref().is_some_and(|c| c.visible)
+        {
+            return;
+        }
         let ch = msg["ch"].as_str().unwrap_or("");
         let a = &msg["a"][0];
         match ch {
@@ -1731,14 +2031,24 @@ impl App {
             }
             "popup-ask" => self.start_edit(),
             "popup-followup" => {
-                if let Some(q) = a
-                    .as_str()
-                    .filter(|q| self.cs.kind == "result" && self.cs.editing && !q.trim().is_empty())
-                {
+                if let Some(q) = a.as_str().filter(|q| {
+                    self.cs.kind == "result"
+                        && self.cs.editing
+                        && !q.trim().is_empty()
+                        && q.encode_utf16().count() <= 1000
+                }) {
+                    let owner = self.cs.owner;
+                    let field = self.cs.replace.take();
                     self.end_edit(false);
-                    let shared = self.shared.clone();
+                    if owner.is_none() {
+                        self.close_popup();
+                    }
+                    let job = self.begin_ring_work();
+                    let shared = self.handoff(job);
                     self.rt.spawn(pipeline::run_follow_up(
                         shared,
+                        owner,
+                        field,
                         q.to_string(),
                         msg["a"][1].as_bool() == Some(true),
                     ));
@@ -1753,6 +2063,7 @@ impl App {
             }
             // Hover pauses the countdown. The window never takes focus but still receives mouse events.
             "popup-hover" => self.apply_popup_hover(a),
+            "popup-cancel" if self.cs.owner.is_some() => self.dismiss(),
             "popup-cancel" => {
                 if self.cs.kind == "confirm" {
                     self.close_popup();
@@ -1763,8 +2074,11 @@ impl App {
             "popup-send"
                 if self.cs.kind == "confirm" && a.as_u64() == Some(self.cs.confirmation_id) =>
             {
+                // Finish keyboard inspection before the worker rechecks the source.
+                self.end_edit(false);
                 self.shared
-                    .answer_destination(self.cs.confirmation_id, true)
+                    .answer_destination(self.cs.confirmation_id, true);
+                self.close_popup();
             }
             "popup-expand" => {
                 if let Some(open) = a.as_bool() {
@@ -3078,6 +3392,7 @@ fn main() {
     let shared = Arc::new(Shared::new(proxy.clone(), store, Capture::new()));
     let ui_lang = current_ui(&shared.store);
     overlay::set_ui_lang(ui_lang);
+    let cfg = shared.store.load_settings();
 
     // Tray.
     let menu = tray_icon::menu::Menu::new();
@@ -3112,7 +3427,15 @@ fn main() {
         None,
     );
     let companion_item = tray_icon::menu::MenuItem::new(
-        orbit_core::i18n::tr(ui_lang, "Hide companion", &[]),
+        orbit_core::i18n::tr(
+            ui_lang,
+            if cfg.companion {
+                "Hide companion"
+            } else {
+                "Show companion"
+            },
+            &[],
+        ),
         true,
         None,
     );
@@ -3215,6 +3538,7 @@ fn main() {
         manual: None,
         manual_generation: 0,
         manual_tx: None,
+        composer: None,
         manual_speech: None,
         bound: HashMap::new(),
         chat: None,
@@ -3268,7 +3592,6 @@ fn main() {
         proxy,
     };
 
-    let cfg = shared.store.load_settings();
     // Bind each on its own so one taken shortcut does not leave the others dead.
     let mut keys = vec![
         ("ring", cfg.shortcut.clone(), Target::Ring),
@@ -3384,6 +3707,10 @@ fn main() {
             }
             _ => return,
         };
+        let Some((scope,ev))=app.rs.accept_event(ev) else{return;};
+        if let Ev::Ipc(Win::Region(id,_),_) | Ev::Loaded(Win::Region(id,_))=&ev {
+            if !app.rs.job.as_ref().is_some_and(|j|j.accepts(*id)){return;}
+        }
         // A cancelled paste box must never submit into its replacement.
         if let Ev::Ipc(Win::Manual(generation), _) | Ev::Loaded(Win::Manual(generation)) = &ev {
             if app.manual.is_none() || *generation != app.manual_generation {
@@ -3568,7 +3895,8 @@ fn main() {
             }
             Ev::Warm => app.warm_up(target),
             Ev::RefreshUi => app.refresh_ui(target),
-            Ev::AskText(tx, route) => app.ask_text(target, tx, route),
+            Ev::AskText(tx, route) => app.ask_text(target, tx, route,None),
+            Ev::Compose(tx,c)=>app.ask_text(target,tx,None,Some(c)),
             Ev::SpeakKey(t) => app.speak_key(target, t),
             Ev::StopSpeaking => app.stop_speaking(),
             Ev::SpeakText(text, translate, cfg) => {
@@ -3604,7 +3932,7 @@ fn main() {
             Ev::PressVoice(_) => {}
             Ev::ScreenTool(id, cap) => app.start_screen_tool(id, cap),
             Ev::ScreensGrabbed(id, cap, shots) => app.screens_grabbed(target, id, cap, shots),
-            Ev::ScreenToolDone => app.screen_tool = false,
+
             Ev::AgentRender(v) => app.agent_render(target, v),
             Ev::AgentAsk(v, tx) => app.agent_ask(target, v, tx),
             Ev::AgentResolve => app.agent_resolve(false),
@@ -3646,7 +3974,7 @@ fn main() {
                     r.on_loaded();
                 }
             }
-            Ev::Loaded(Win::Region(i)) => app.region_loaded(i),
+            Ev::Loaded(Win::Region(_,i)) => app.region_loaded(i),
             Ev::Ipc(Win::Speech, body) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
                     app.speech_ipc(&v);
@@ -3661,7 +3989,7 @@ fn main() {
                     }
                 }
             }
-            Ev::Ipc(Win::Region(i), body) => {
+            Ev::Ipc(Win::Region(_,i), body) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
                     app.region_ipc(i, &v);
                 }
@@ -3686,7 +4014,13 @@ fn main() {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
                     match v["ch"].as_str() {
                         Some("manual-submit") => {
-                            app.settle_manual(v["a"][0].as_str().unwrap_or("").to_string())
+                            let Some(text)=v["a"][0].as_str() else{return;};
+                            let result=if let Some(c)=app.composer.as_ref(){
+                                let Some(include)=v["a"][1].as_bool() else{return;};
+                                let Some(data)=c.submit(text,include) else{return;};
+                                data
+                            }else{text.to_string()};
+                            app.settle_manual(result)
                         }
                         Some("manual-cancel") => app.settle_manual(String::new()),
                         _ => {}
@@ -3765,7 +4099,7 @@ fn main() {
                     app.badge_ipc(target, &v);
                 }
             }
-            Ev::Captured(id, text) => app.on_captured(id, text),
+            Ev::Captured(text) => app.on_captured(text),
             Ev::Wheel(d) => app.wheel(d),
             Ev::RingClick => app.nav(Nav::Enter),
             Ev::DismissRing => app.ring_hide(),
@@ -3774,7 +4108,7 @@ fn main() {
                 // The page knows what is under the pointer: it picks that action or closes the menu.
                 if app.shared.store.load_settings().hold_release {
                     if let Some(r) = app.ring.as_mut().filter(|r| r.visible) {
-                        r.emit("ring-release", &Value::Null);
+                        r.emit("ring-release", &json!(app.rs.open_id));
                     }
                 }
             }
@@ -3784,21 +4118,29 @@ fn main() {
                 app.toggle_ring(target);
             }
             Ev::SelectionCandidate(x, y, text_cur) => app.on_selection_candidate(x, y, text_cur),
-            Ev::ShowBadge(gen, x, y, text) => app.show_badge(target, gen, x, y, text),
-            Ev::ShowPopup(p, cancel) => app.show_popup(target, p, cancel),
+            Ev::ShowBadge(gen, x, y, text,origin) => app.show_badge(target, gen, x, y, text,origin),
+            Ev::Replaced(generation,ok)=>app.replaced(generation,ok),
+            Ev::Scoped(..)=>{},
+            Ev::RingFinished(id)=>{
+                if app.rs.job.as_ref().is_some_and(|j|j.id==id){
+                    app.rs.job=None;app.screen_tool=false;
+                    app.release_escape(EscOwner::RingWork);
+                }
+            }
+            Ev::ShowPopup(p,cancel)=>app.show_scoped_popup(target,p,cancel,scope),
             Ev::ReviewClosed(id) => {
                 if app.cs.review.as_ref().is_some_and(|review| review.id == id) {
                     app.close_popup();
                 }
             }
             Ev::Partial(t) => {
-                if app.cs.kind == "loading" {
+                if app.cs.kind == "loading" && app.cs.owner==scope && app.cs.cancel.as_ref().is_some_and(|c|!c.is_cancelled()) {
                     if let Some(c) = app.card.as_mut() {
-                        c.emit("popup-partial", &Value::String(t));
+                        c.emit("popup-partial",&json!({"invocation":app.cs.generation,"text":t}));
                     }
                 }
             }
-            Ev::ClosePopup => app.close_popup(),
+            Ev::ClosePopup => if app.cs.owner==scope{app.close_popup();},
         }
     });
 }

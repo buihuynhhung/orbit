@@ -29,7 +29,9 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Tiếng Việt</b> · <a href="README.tr.md">Türkçe</a></p>
 
-### Thôi copy chữ vào chatbot.
+### AI ngay tại con trỏ
+
+**Ring-first 2.0 · bản thử nội bộ.** Bạn có thể bật Smart Ring, chỉnh câu trả lời tại chỗ và xem lại nội dung trước khi gửi sang mô hình hoặc đích khác. Linh vật mặc định tắt khi cài mới. Chat và giọng nói vẫn có sẵn. Computer Use đang thử nghiệm. [Thay đổi và cách nghiệm thu trên Windows](docs/RING-RC.md).
 
 Bôi đen đoạn chữ ngay tại chỗ, bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> rồi chọn việc cần làm. Câu trả lời hiện ngay cạnh con trỏ. Orbit Companion (gọi tắt Orbit) chạy trong trình duyệt, email, tài liệu, gần như mọi nơi bạn bôi đen được chữ. Đây là ứng dụng gốc nhỏ gọn viết bằng Rust, miễn phí, không cần tài khoản, và dùng AI bạn chọn: Gemini, OpenAI, Anthropic, Ollama chạy ngay trên máy, hoặc bất kỳ máy chủ nào tương thích OpenAI.
 
@@ -54,7 +56,7 @@ Giả sử bạn bôi đen câu này, có cả lỗi chính tả:
 | <img src="media/readme/icon-simplify.svg" width="22" alt=""> | **Simplify** (đơn giản hóa) | You can buy the first models this year. |
 | <img src="media/readme/icon-explain.svg" width="22" alt=""> | **Explain** (giải thích) | Câu này báo ngày ra mắt: cửa hàng sẽ bắt đầu bán những mẫu đầu tiên trước tháng Giêng. |
 
-Ưng kết quả? <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> sẽ thay đoạn chữ của bạn bằng nó. Orbit không bao giờ tự sửa gì khi bạn chưa bấm phím này.
+Trên Windows, **Ctrl+Alt+V** chỉ thay văn bản khi Orbit còn xác minh được đúng ô nhập và vùng chọn ban đầu. Hãy xem phím tắt trên thẻ kết quả. Với kết quả khác, dùng **Ctrl+Alt+C** để sao chép.
 
 Ngoài ra còn <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Summarize** (tóm tắt), <img src="media/readme/icon-synonyms.svg" width="18" alt=""> **Synonyms** (từ đồng nghĩa) và <img src="media/readme/icon-examples.svg" width="18" alt=""> **Examples** (ví dụ), và bạn tự thêm được bốn hành động riêng.
 
@@ -80,7 +82,11 @@ Cùng bấm **Ctrl+Alt+Space**, bạn có thể đặt **Explain** ở đầu me
 
 Orbit nhận diện ứng dụng ngay trên máy. Nếu không có hồ sơ phù hợp, Orbit dùng menu chung. Việc chọn hồ sơ không gửi tên chương trình hay tiêu đề cửa sổ cho AI. Bạn có thể bật chia sẻ ngữ cảnh riêng. Khi bạn chọn thao tác mở trang web, chạy chương trình hoặc dùng phím tắt, Orbit thực hiện ngay. [Xem hướng dẫn](https://orbitcompanion.vercel.app/huong-dan/#profiles).
 
+Bật **Smart Ring** cạnh mục chọn kiểu menu trong Cài đặt, rồi nhấn **Ctrl+Alt+Space**. Trang đầu có tối đa bốn tác vụ. Chọn **More** để xem thêm hoặc **Back** để quay lại. **Ask** mở ô đặt câu hỏi, **Write** mở ô yêu cầu soạn văn bản. Orbit chỉ dùng phần bạn nhập, trừ khi bạn đánh dấu dùng thêm vùng chọn hoặc chữ OCR. Nhấn **Ctrl+Enter** để gửi hoặc **Esc** để hủy.
+
 ### Nhân vật đồng hành trên màn hình
+
+Khi mới cài, hãy chọn văn bản rồi nhấn **Ctrl+Alt+Space** để mở Ring ngay tại con trỏ. Nhân vật mặc định được ẩn. Bạn có thể bật trong Cài đặt hoặc từ khay hệ thống. Khi cập nhật, Orbit giữ lựa chọn bạn đã lưu.
 
 Một nhân vật nhỏ (robot, mèo, cô gái hoặc ảnh của riêng bạn) ngồi ở góc màn hình. Bấm vào nó, khung chat mở ngay phía trên mà không giành focus của ứng dụng bạn đang dùng. Nó cười khi trả lời xong, buồn khi gặp lỗi, ngủ gật sau 5 phút và chào theo giờ trong ngày. Bấm đúp mở cửa sổ chat đầy đủ, kéo để di chuyển, chuột phải để ẩn.
 
@@ -146,7 +152,7 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 | Phím | Tác dụng |
 |---|---|
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> | Mở vòng menu trên đoạn chữ đã bôi đen |
-| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Thay đoạn chữ bằng câu trả lời |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Thay vùng chọn đã xác minh khi thẻ hiện phím tắt (Windows) |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> | Copy câu trả lời |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd> | Hỏi tiếp |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> | Dịch và đọc to |
@@ -198,7 +204,7 @@ Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệ
 
 ## Phát hành và phiên bản
 
-GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Sau 1.9.0, mỗi lần phát hành tự động sẽ tăng số cuối của phiên bản. Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
+Push và pull request chạy CI, không tự phát hành. Để chạy thử 2.0.0, chọn **major** trong [workflow release](../../actions/workflows/release.yml) và giữ dấu chọn **dry_run**. Xem [hướng dẫn](docs/DEVELOPMENT.md) để kiểm tra SHA-256 và phát hành thủ công.
 
 Orbit Companion không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
 

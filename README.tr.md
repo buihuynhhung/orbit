@@ -48,7 +48,7 @@ Diyelim ki şu cümleyi yazım hatalarıyla birlikte seçtiniz.
 | <img src="media/readme/icon-simplify.svg" width="22" alt=""> | **Sadeleştir** | İlk modelleri bu yıl satın alabileceksiniz. |
 | <img src="media/readme/icon-explain.svg" width="22" alt=""> | **Açıkla** | Cümle, mağazaların ilk modelleri ocak ayından önce satmaya başlayacağını söylüyor. |
 
-Sonucu beğendiniz mi? <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> ile seçili metnin yerine yapıştırın. Siz bunu yapana kadar Orbit metninizi değiştirmez.
+Windows’ta **Ctrl+Alt+V** yalnızca Orbit özgün düzenlenebilir alanı ve seçimi doğrulayabildiğinde çalışır. Kısayol sonuç kartında görünür. Diğer sonuçları **Ctrl+Alt+C** ile kopyalayın.
 
 Ayrıca <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Özetle**, <img src="media/readme/icon-synonyms.svg" width="18" alt=""> **Eş anlamlılar** ve <img src="media/readme/icon-examples.svg" width="18" alt=""> **Örnekler** işlemlerini kullanabilir, dört özel işlem ekleyebilirsiniz.
 
@@ -69,6 +69,10 @@ Ayrıca <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Özetle*
 **Ayarlar → Profiller** bölümünde varsayılan olarak kapalı olan **Akıllı bağlam profilleri** seçeneğini açın. Boş bir profil oluşturun veya **Kodlama**, **Yazma** ya da **Mesajlaşma** şablonunu seçin. Şablonlara başlangıçta uygulama atanmaz. Çalışan bir uygulamayı seçin veya program adını girin. En fazla 12 eylemi sürükleyerek ya da **Alt+↑** ve **Alt+↓** ile sıralayın. Kaydettiğiniz değişiklikler menüyü bir sonraki açışınızda uygulanır.
 
 Orbit uygulamayı yerel olarak eşleştirir. Eşleşme yoksa genel menüyü gösterir. Eşleştirme sırasında program adı veya pencere başlığı yapay zekâ sağlayıcısına gönderilmez. Bağlam paylaşımı ayrı bir ayardır. Seçtiğiniz site, program veya klavye kısayolu hemen açılır veya çalıştırılır. [İngilizce kılavuz](https://orbitcompanion.vercel.app/en/guide/#profiles).
+
+İlk kurulumda metni seçin ve imlecin yanında halkayı açmak için **Ctrl+Alt+Space** tuşlarına basın. Karakter varsayılan olarak gizlidir. Ayarlar veya sistem tepsisinden açabilirsiniz. Güncellemeler kayıtlı tercihinizi korur.
+
+Ayarlar’da menü stilinin yanındaki **Smart Ring** seçeneğini açın ve **Ctrl+Alt+Space** tuşlarına basın. İlk sayfada en fazla dört işlem görünür. **Daha fazla** ve **Geri** ile sayfalar arasında gezinin. Soru sormak veya metin yazdırmak için boş giriş alanını kullanın. Seçimi veya OCR metnini açıkça eklemediğiniz sürece yalnızca yazdıklarınız kullanılır. **Ctrl+Enter** ile gönderin, **Esc** ile iptal edin.
 
 **Masaüstünde bir arkadaş.** Ekranın bir köşesinde küçük bir karakter (robot, kedi, kız veya kendi resminiz) durur. Tıkladığınızda, kullandığınız uygulamadan odağı almadan hemen üstünde bir sohbet paneli açılır. Yanıt bitince gülümser, hata olunca üzülür, 5 dakika sonra uyuklar ve günün saatine göre selam verir. Çift tıklama tam sohbet penceresini açar, sürükleyerek taşıyabilir, sağ tıklayarak gizleyebilirsiniz.
 
@@ -118,7 +122,7 @@ Ubuntu 22.04 veya üstü, Debian 12, Linux Mint 21 ve Fedora 40; diğer dağıt�
 | Tuşlar | İşlev |
 |---|---|
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> | Seçili metin için halkayı açar |
-| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Yanıtı seçili metnin yerine yapıştırır |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Doğrulanmış seçimi kısayol gösterildiğinde değiştirir (Windows) |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> | Yanıtı kopyalar |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd> | Devam sorusu sormanızı sağlar |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> | Metni çevirip sesli okur |
@@ -168,7 +172,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 
 ## Sürümler
 
-GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.9.0’dan sonra her otomatik sürümde son sayı artar. Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
+Push ve çekme istekleri CI kontrollerini çalıştırır, sürüm yayımlamaz. 2.0.0 denemesi için [release iş akışında](../../actions/workflows/release.yml) **major** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın. SHA-256 doğrulaması ve elle yayımlama için [kılavuza](docs/DEVELOPMENT.md) bakın.
 
 Bu çatal kendini güncellemez. Güncellemek için yeni sürümü eskisinin üzerine kurun veya taşınabilir klasördeki `orbit.exe` dosyasını değiştirin.
 

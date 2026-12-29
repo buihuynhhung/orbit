@@ -80,9 +80,13 @@
   @keyframes rise { from { opacity: 0; translate: 0 -6px; } }
   @media (prefers-reduced-motion: reduce) { .open #row, .open .it, .open #cap, #subs:not([hidden]) { animation: none; } .it, .st { transition: none; } }
   @media (prefers-color-scheme: dark) { .it.on { color: #111; } }
+  #capture { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 50%); pointer-events: none;
+    box-sizing: border-box; width: max-content; max-width: calc(100vw - 8px); padding: 4px 10px;
+    border-radius: 12px; text-align: center; font: 600 12px/15px var(--font); }
 </style>
 </head>
 <body>
+<div id="capture" role="status" aria-live="polite" aria-atomic="true" class="glass" data-notr hidden></div>
 <div id="stage">
   <div id="subs" class="glass" role="menu" aria-label="More actions" hidden></div>
   <div id="row" class="glass" role="menu" aria-label="Orbit actions"></div>
@@ -136,15 +140,16 @@
     subsEl.style.left = Math.max(w / 2 + 4, Math.min(innerWidth - w / 2 - 4, c)) + "px";
   }
   function wire(el, i) {
-    el.addEventListener("pointerenter", () => (under = i));
-    el.addEventListener("pointerleave", () => { if (under === i) under = -1; });
-    el.addEventListener("pointermove", (e) => {
+    const listen = window.orbit.menuItemEvents(el);
+    listen("pointerenter", () => (under = i));
+    listen("pointerleave", () => { if (under === i) under = -1; });
+    listen("pointermove", (e) => {
       if (lastPtr === null) { lastPtr = { x: e.clientX, y: e.clientY }; return; } // the menu opened under a still pointer
       if (Math.hypot(e.clientX - lastPtr.x, e.clientY - lastPtr.y) < 4) return;
       lastPtr = { x: e.clientX, y: e.clientY };
       if (i !== shown || subs.on >= 0) { select(i); subs.select(-1); window.orbit.ringHover(i); }
     });
-    el.addEventListener("click", (e) => { e.stopPropagation(); if (e.button === 0) window.orbit.ringPick(i, null, e.ctrlKey); });
+    listen("click", (e) => { e.stopPropagation(); if (e.button === 0) window.orbit.ringPick(i, null, e.ctrlKey); });
   }
   // Magnify by distance to the pointer (1.5 under it, fading out over 2 buttons); keys and wheel keep the step look.
   let frame = 0, px = null;

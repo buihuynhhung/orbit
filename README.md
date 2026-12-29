@@ -29,7 +29,9 @@
 
 <p align="center"><b>English</b> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a></p>
 
-### Stop copying text into a chatbot.
+### AI at your cursor
+
+**Ring-first 2.0 · local candidate.** Smart Ring is optional. Refine an answer in place and review changes of model or destination before sending. The mascot starts off on fresh installs. Chat and voice remain available. Computer Use is experimental. [Changes and Windows checks](docs/RING-RC.md).
 
 Select it where it is, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> and pick what you want. The answer opens next to your pointer. Orbit Companion, Orbit for short, works in your browser, your email, your documents, almost anywhere you can select text. It is a small native app written in Rust, free, with no account, and it talks to the AI you choose: Gemini, OpenAI, Anthropic, Ollama on your own PC, or any OpenAI-compatible server.
 
@@ -54,7 +56,9 @@ Say you select this, typos included:
 | <img src="media/readme/icon-simplify.svg" width="22" alt=""> | **Simplify** | You can buy the first models this year. |
 | <img src="media/readme/icon-explain.svg" width="22" alt=""> | **Explain** | It gives a launch date: shops will start selling the first ones before January. |
 
-Like the result? <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> puts it in place of your text. Orbit never changes anything until you do that.
+Use **Refine** (**Ctrl+Alt+F**) to shorten, simplify, change tone or type a request. Orbit uses the original input and latest answer without adding window context. **Ctrl+Enter** previews the request. Changing model, provider or endpoint requires a new review. Expand **Before** to compare a verified transformation with **After**.
+
+On Windows, **Ctrl+Alt+V** replaces the original selection only when Orbit can still verify the editable field and range. Look for the shortcut on the result card. For other results, use **Ctrl+Alt+C** to copy.
 
 There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Summarize**, <img src="media/readme/icon-synonyms.svg" width="18" alt=""> **Synonyms** and <img src="media/readme/icon-examples.svg" width="18" alt=""> **Examples**, and you can add four actions of your own.
 
@@ -82,7 +86,11 @@ Orbit matches apps locally and falls back to the global menu when no profile app
 
 Matching a profile does not share the program name or window title with a provider. Context sharing is a separate setting. A profile changes which actions appear. Selecting a website, program or shortcut still performs that action immediately. See the [1.1.0 validation record](documentation/02-feature-parity-spec.md#scp-06-release-readiness) for platform coverage.
 
+**Smart Ring** is optional. Enable it beside the menu style in Settings and press **Ctrl+Alt+Space**. The first page shows up to four actions. Choose **More** or **Back** to browse. Use **Ask** or **Write** for a blank composer. Only the text you type is used unless you explicitly include a selection or OCR text. Press **Ctrl+Enter** to submit or **Esc** to cancel.
+
 ### A companion on your desktop
+
+On a fresh install, select text and press **Ctrl+Alt+Space** to open the Ring at the pointer. The character starts hidden. Enable it in Settings or from the tray. Orbit keeps your saved choice when you update.
 
 A small character (robot, cat, girl or a picture of your own) sits in a corner of the screen. Click it and a chat panel opens right above it, without taking focus from the app you are in. It smiles when an answer is done, droops on an error, falls asleep after 5 minutes and greets you by the time of day. Double-click opens the full chat, drag moves it, right-click hides it.
 
@@ -161,7 +169,7 @@ Ubuntu 22.04 or newer, Debian 12, Linux Mint 21 and Fedora 40, and other distros
 | Keys | What they do |
 |---|---|
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> | Open the ring on the selected text |
-| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Replace your text with the answer |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Replace a verified editable selection when offered (Windows) |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> | Copy the answer |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd> | Ask a follow-up |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> | Translate and read aloud |
@@ -224,7 +232,7 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 
 ## Releases and versions
 
-GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. After 1.9.0, automatic releases increment the patch number. Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
+Pushes and pull requests run CI without publishing. To rehearse 2.0.0, select **major** in the [release workflow](../../actions/workflows/release.yml) and leave **dry_run** checked. See the [release checks](docs/DEVELOPMENT.md) for package hashes and manual publication.
 
 Orbit Companion does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
 

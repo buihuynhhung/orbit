@@ -64,6 +64,35 @@ pub fn send_paste() {
     send_ctrl(0x56);
 }
 
+pub(crate) fn paste_keys_released() -> bool {
+    [VK_CTRL, VK_SHIFT_, VK_ALT, 0x56, 0x5b, 0x5c]
+        .into_iter()
+        .all(|vk| !is_down(vk))
+}
+
+/// The shortcut may still be physically depressed. Never release user modifiers
+/// to force a paste or retry an ambiguous partial Ctrl+V.
+pub(crate) fn checked_paste() -> bool {
+    if !paste_keys_released() {
+        return false;
+    }
+    let chord = [
+        input(VK_CTRL, false),
+        input(0x56, false),
+        input(0x56, true),
+        input(VK_CTRL, true),
+    ];
+    // SAFETY: four initialized keyboard events, each valid for this synchronous call.
+    let count = unsafe { SendInput(&chord, std::mem::size_of::<INPUT>() as i32) };
+    match count {
+        4 => return true,
+        1 | 3 => send(&chord[3..]),
+        2 => send(&chord[2..]),
+        _ => {}
+    }
+    false
+}
+
 /// True only if every key group has at least one key down. A group is a list of alternatives
 /// (for example left or right Ctrl). An empty spec reads as "not held", so a push-to-talk recording ends.
 pub fn held(groups: &[&[u16]]) -> bool {

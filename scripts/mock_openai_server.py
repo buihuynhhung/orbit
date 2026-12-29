@@ -1,7 +1,7 @@
 """Local stand-in for an OpenAI-compatible server (LM Studio, llama.cpp...), for checking Orbit's Custom provider.
-usage: py -3.13 -I scripts/mock_openai_server.py [port]   then use http://127.0.0.1:<port>/v1 in Settings.
-Logs only the path and whether a key was sent, never the text."""
-import json, sys
+usage: py -3.13 -I scripts/mock_openai_server.py [port] [--slow]   then use http://127.0.0.1:<port>/v1 in Settings.
+Logs request metadata only. --slow pauses after the first streamed chunk."""
+import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODELS = ["mock/fast-model", "mock/smart-model"]
@@ -38,6 +38,8 @@ class H(BaseHTTPRequestHandler):
             for w in words:
                 self.wfile.write(f"data: {json.dumps({'choices': [{'delta': {'content': w}}]})}\n\n".encode())
                 self.wfile.flush()
+                if w == words[0] and "--slow" in sys.argv[2:]:
+                    time.sleep(3)
             self.wfile.write(b"data: [DONE]\n\n")
         else:
             body = json.dumps({"choices": [{"message": {"content": "".join(words)}}]}).encode()

@@ -1,24 +1,6 @@
 name: release
-# Fork: publishes a GitHub release of this repository from main, built on GitHub's runners: the Windows installer and portable
-# zip, and the Linux .deb, .rpm, AppImage and .tar.gz for x86_64 and arm64, with one SHA256SUMS.
-# Runs by itself on every push to main that changes code (docs, media, the product site and Markdown alone do not release), and by hand (Run
-# workflow) to preview or publish a chosen bump. Automatic releases start at 1.2.0, then patch the highest app version or
-# matching tag (scripts/set_version.py). The version is written before building, so the app, the installer and the file names carry
-# it, and committed to main as "Released: version X" before creating the release, with the tag vX on that commit.
-# The installers are not signed, and the app's own update check stays off (updater.rs, UPDATES_ENABLED), so a release is
-# installed by hand.
+# Manual 2.0.0 rehearsal or publication. Push and PR checks live in windows.yml and linux.yml.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "documentation/**"
-      - "knowledge/**"
-      - "media/**"
-      - "src/site/**"
-      - "METADATA/**"
-      - "results/**"
-      - ".github/ISSUE_TEMPLATE/**"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -26,10 +8,13 @@ on:
         type: boolean
         default: true
       bump:
-        description: Choose auto to match a push to main or select an explicit bump
+        description: Select major for 1.9.6 to 2.0.0
         type: choice
-        options: [patch, minor, major, auto]
-        default: patch
+        options: [select, major]
+        default: select
+      expected_sha:
+        description: Full reviewed main SHA (required to publish)
+        type: string
 concurrency:
   group: release
   cancel-in-progress: false
@@ -51,9 +36,10 @@ jobs:
           /usr/bin/python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
       - id: next
         env:
-          BUMP: ${{ inputs.bump || 'auto' }}
+          BUMP: ${{ inputs.bump }}
         run: |
-          version=$(python3 scripts/set_version.py --next "$BUMP" $(git tag))
+          set -eo pipefail
+          version=$(git ls-remote --refs --tags origin | python3 scripts/set_version.py --candidate "$BUMP")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Next version: $version"
   windows:
@@ -174,7 +160,9 @@ jobs:
           if-no-files-found: error
   publish:
     needs: [version, verify]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || !inputs.dry_run)
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      toJSON(inputs.dry_run) == 'false' && inputs.bump == 'major' && inputs.expected_sha == github.sha
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -192,29 +180,36 @@ jobs:
         run: |
           echo "$DIGEST  dist/SHA256SUMS" | sha256sum --check --strict
           python3 scripts/verify_release.py check ${{ needs.version.outputs.version }} dist
-      # The version commit sits on the commit that was built, so the tag names exactly that code. If main moved on during
-      # the build, the version is written again on top of main instead; the next run releases those newer changes.
-      - name: Commit the version and tag it
+      - name: Recheck the reviewed source and release inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ needs.version.outputs.version }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -eo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor refs/tags/v1.9.6 HEAD
+          candidate=$(git ls-remote --refs --tags origin | python3 scripts/set_version.py --candidate "$BUMP")
+          test "$candidate" = "$VERSION"
+          # Include drafts even when no tag has been pushed yet. API failures stop the job.
+          matches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == "v2.0.0") | .tag_name')
+          test -z "$matches"
+      - name: Commit the version and update both refs atomically
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           tag="v$VERSION"
-          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then echo "Tag $tag already exists." >&2; exit 1; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           message="Released: version $VERSION (built from ${GITHUB_SHA::7}). Tag $tag, installers for Windows and Linux."
           python3 scripts/set_version.py "$VERSION"
-          git commit -am "$message"
-          git tag "$tag"
-          git push origin "$tag"
-          git fetch origin main
-          if [ "$(git rev-parse origin/main)" = "$GITHUB_SHA" ]; then
-            git push origin HEAD:main
-          else
-            git checkout -B release-main origin/main
-            python3 scripts/set_version.py "$VERSION"
-            git diff --quiet || { git commit -am "$message" && git push origin HEAD:main; }
-          fi
+          git commit -m "$message" -- src/crates/orbit-app/Cargo.toml src/crates/orbit-setup/Cargo.toml src/Cargo.lock CLAUDE.md
+          git push --atomic --force-with-lease="refs/heads/main:$GITHUB_SHA" --force-with-lease="refs/tags/$tag:" \
+            origin HEAD:refs/heads/main "HEAD:refs/tags/$tag"
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}

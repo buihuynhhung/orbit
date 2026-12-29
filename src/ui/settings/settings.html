@@ -341,6 +341,10 @@
           <div class="ctl"><select id="menustyle" style="width:160px"><option value="ring">Ring</option><option value="list">Stack</option><option value="arc">Arc</option><option value="dock">Dock</option></select></div>
         </div>
         <div class="row">
+          <label class="name" for="smartring">Smart Ring<small>Show up to four suggested actions and open More for the rest</small></label>
+          <div class="ctl"><input id="smartring" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
+        </div>
+        <div class="row">
           <label class="name" for="menuscale">Menu size<small>How big the action menu looks on screen</small></label>
           <div class="ctl"><input id="menuscale" type="range" min="70" max="150" step="5" /><span id="menuscalelabel" class="val"></span></div>
         </div>
@@ -350,7 +354,7 @@
         </div>
         <div class="row">
           <label class="name" for="companion">Companion<small>A character in a corner of the screen. Click it for the actions on the text you selected, double-click it to chat, drag it to move it, right-click it to hide it (the tray icon shows it again)</small></label>
-          <div class="ctl"><input id="companion" class="switch" type="checkbox" role="switch" aria-checked="true" /></div>
+          <div class="ctl"><input id="companion" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
         </div>
         <div class="row" id="companionrow">
           <label class="name" for="companionskin">Character<small>A built-in character, or your own picture (PNG, GIF, WebP or JPEG, 4 MB at most; an animated GIF moves)</small></label>
@@ -1883,6 +1887,8 @@
     $("theme").value = d.settings.theme;
     $("popupfollow").checked = d.settings.popupFollowPointer;
     $("menustyle").value = d.settings.menuStyle;
+    $("smartring").checked = d.settings.smartRing === true;
+    $("smartring").setAttribute("aria-checked", String($("smartring").checked));
     $("menuscale").value = d.settings.menuScale;
     showScale();
     $("selbtn").checked = d.settings.selectionButton;
@@ -2343,6 +2349,7 @@
       theme: $("theme").value,
       popupFollowPointer: $("popupfollow").checked,
       menuStyle: $("menustyle").value,
+      smartRing: $("smartring").checked,
       menuScale: parseInt($("menuscale").value, 10),
       selectionButton: $("selbtn").checked,
       mouseTrigger: $("mousetrig").value,
@@ -2441,6 +2448,10 @@
   $("theme").onchange = save;
   $("popupfollow").onchange = save;
   $("menustyle").onchange = save;
+  $("smartring").onchange = () => {
+    $("smartring").setAttribute("aria-checked", String($("smartring").checked));
+    save();
+  };
   $("menuscale").oninput = () => { showScale(); later(); };
   $("keepalive").onchange = save;
   $("selbtn").onchange = () => {
@@ -2449,6 +2460,12 @@
   };
   $("mousetrig").onchange = () => { showHold(); save(); };
   // Fork: the companion.
+  window.orbit.onCompanionEnabled(enabled => {
+    if (enabled !== true) return;
+    $("companion").checked = true;
+    $("companion").setAttribute("aria-checked", "true");
+    showCompanion();
+  });
   function showCompanion() {
     const on = $("companion").checked;
     $("companionrow").style.display = on ? "" : "none";

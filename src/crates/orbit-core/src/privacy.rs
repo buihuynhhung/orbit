@@ -525,6 +525,11 @@ impl Prepared {
         }
     }
 
+    /// Context left after the user has removed fields from a review.
+    pub fn context(&self) -> Option<&WindowContext> {
+        self.context.as_ref()
+    }
+
     pub fn route(&self) -> &Route {
         &self.route
     }

@@ -17,6 +17,126 @@ const PASTE_WAIT: Duration = Duration::from_millis(600);
 /// After the app fetched it, a moment more for apps that ask for a second format.
 const PASTE_SETTLE: Duration = Duration::from_millis(50);
 
+/// X11 can establish PRIMARY ownership, but not editable field/range identity.
+/// Never synthesize Ctrl+C or authorize replacement from this weaker evidence.
+#[derive(Clone)]
+pub struct SelectionSource {
+    window: u32,
+    version: crate::xsel::Version,
+    text: std::sync::Arc<str>,
+}
+
+pub struct PendingSource {
+    window: u32,
+    deadline: Instant,
+    reply: std::sync::mpsc::Receiver<Option<SelectionSource>>,
+}
+
+/// Only grab ownership metadata here. Resolve the PRIMARY data on a worker,
+/// failing closed if an earlier selection read is still blocked.
+pub fn begin_selection() -> Option<PendingSource> {
+    use std::sync::{mpsc::channel, Mutex};
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    static READING: Mutex<()> = Mutex::new(());
+    let window = front();
+    if window == 0 {
+        return None;
+    }
+    let owner = x()?
+        .conn
+        .get_selection_owner(AtomEnum::PRIMARY.into())
+        .ok()?
+        .reply()
+        .ok()?
+        .owner;
+    let (tx, reply) = channel();
+    let deadline = Instant::now() + TIMEOUT;
+    std::thread::Builder::new()
+        .name("orbit-primary".into())
+        .spawn(move || {
+            let Ok(_guard) = READING.try_lock() else {
+                return;
+            };
+            if Instant::now() >= deadline {
+                return;
+            }
+            let source = read_source(window, owner).filter(|_| Instant::now() <= deadline);
+            let _ = tx.send(source);
+        })
+        .ok()?;
+    Some(PendingSource {
+        window,
+        deadline,
+        reply,
+    })
+}
+
+impl PendingSource {
+    pub fn hwnd(&self) -> isize {
+        self.window as isize
+    }
+
+    pub fn finish(self) -> Option<SelectionSource> {
+        if front() != self.window {
+            return None;
+        }
+        self.reply
+            .recv_timeout(self.deadline.saturating_duration_since(Instant::now()))
+            .ok()?
+            .filter(SelectionSource::current)
+    }
+}
+
+pub fn selection_source() -> Option<SelectionSource> {
+    begin_selection()?.finish()
+}
+
+fn read_source(window: u32, owner: u32) -> Option<SelectionSource> {
+    if front() != window {
+        return None;
+    }
+    let s = sel()?;
+    let version = s.version(AtomEnum::PRIMARY.into())?;
+    if version.owner != owner || front() != window {
+        return None;
+    }
+    let text = if version.owner == 0 {
+        String::new()
+    } else {
+        primary_of_front_app()?
+    };
+    if front() != window || !s.unchanged(AtomEnum::PRIMARY.into(), version) {
+        return None;
+    }
+    Some(SelectionSource {
+        window,
+        version,
+        text: text.into(),
+    })
+}
+
+impl SelectionSource {
+    pub fn hwnd(&self) -> isize {
+        self.window as isize
+    }
+    pub fn editable(&self) -> bool {
+        false
+    }
+    pub fn matches_text(&self, text: &str) -> bool {
+        &*self.text == text
+    }
+    pub fn current(&self) -> bool {
+        let valid = || {
+            front() == self.window
+                && sel().is_some_and(|s| s.unchanged(AtomEnum::PRIMARY.into(), self.version))
+        };
+        valid()
+            && (self.version.owner == 0
+                || primary_of_front_app().is_some_and(|text| self.matches_text(&text)))
+            && valid()
+    }
+}
+
 /// Same shape as on Windows. The floating selection button is Windows only, so Linux never finds a selection here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelectionProbe {
@@ -47,7 +167,33 @@ impl Capture {
         SelectionProbe::Empty
     }
 
+    pub fn capture_bound(
+        &self,
+        source: &SelectionSource,
+        current: impl Fn() -> bool,
+    ) -> Option<String> {
+        (current() && source.current() && current()).then(|| source.text.to_string())
+    }
+
     pub fn capture_selection(&self) -> String {
+        self.capture_selection_for(keys::grab_foreground())
+    }
+
+    pub fn capture_selection_for(&self, source: isize) -> String {
+        // Native Wayland windows may have no X11 handle.
+        let current = || source == 0 || keys::grab_foreground() == source;
+        if !current() {
+            return String::new();
+        }
+        let text = self.read_selection(current);
+        if current() {
+            text
+        } else {
+            String::new()
+        }
+    }
+
+    fn read_selection(&self, current: impl Fn() -> bool) -> String {
         // A Wayland app's PRIMARY reaches X through the desktop, which owns it for every such app: it may be another app's.
         let wayland_app = crate::wayland::active() && crate::wayland::front_window() == 0;
         if !wayland_app {
@@ -78,6 +224,9 @@ impl Capture {
                 .find(|(t, _)| *t == atom)
                 .map(|(_, b)| b.clone())
         });
+        if !current() || front() != target {
+            return String::new();
+        }
         keys::send_copy();
         let deadline = Instant::now() + TIMEOUT;
         while Instant::now() < deadline {

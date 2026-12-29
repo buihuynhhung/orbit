@@ -262,6 +262,8 @@ pub struct Settings {
     pub popup_follow_pointer: bool,
     pub popup_auto_close_seconds: i64,
     pub menu_style: MenuStyle,
+    #[serde(default)]
+    pub smart_ring: bool,
     pub check_updates: bool,
     pub rewrite_tone: RewriteTone,
     pub highlight_pointer: bool,
@@ -341,6 +343,7 @@ impl Default for Settings {
             popup_follow_pointer: true,
             popup_auto_close_seconds: 10,
             menu_style: MenuStyle::Ring,
+            smart_ring: false,
             check_updates: true,
             rewrite_tone: RewriteTone::Default,
             highlight_pointer: true,
@@ -363,7 +366,7 @@ impl Default for Settings {
             menu_scale: DEFAULT_MENU_SCALE,
             popup_width: 0,
             popup_height: 0,
-            companion: true,
+            companion: false,
             companion_skin: crate::companion::DEFAULT_SKIN.into(),
             companion_size: crate::companion::DEFAULT_SIZE,
             companion_x: crate::companion::AUTO,
@@ -1227,6 +1230,10 @@ fn validate(
         popup_follow_pointer: flag("popupFollowPointer", d.popup_follow_pointer),
         popup_auto_close_seconds: secs,
         menu_style,
+        smart_ring: match o.get("smartRing") {
+            None => d.smart_ring,
+            Some(v) => v.as_bool().ok_or("Smart Ring must be on or off.")?,
+        },
         check_updates: flag("checkUpdates", d.check_updates),
         rewrite_tone,
         highlight_pointer: flag("highlightPointer", d.highlight_pointer),
@@ -1464,6 +1471,10 @@ pub fn try_migrate_settings_with_models(file: &Value, allowed_models: &[&str]) -
         }
         if !f.contains_key("ollamaKeepAlive") {
             keep_old_ollama_default(r);
+        }
+        // Repair only this preference if a legacy file carries an invalid value.
+        if f.get("smartRing").is_some_and(|v| !v.is_boolean()) {
+            r.insert("smartRing".into(), json!(false));
         }
         // Retain unrelated preferences for explicit repair. Invalid is an
         // internal sentinel and is never accepted from a settings-save patch.
@@ -1797,6 +1808,55 @@ mod tests {
                 &Settings::default()
             )
             .is_err());
+        }
+    }
+
+    #[test]
+    fn smart_ring_is_opt_in_and_only_accepts_boolean_patches() {
+        let legacy = migrate_settings(&json!({"menuStyle":"dock","companion":true}));
+        let mut previous = json!(legacy);
+        previous.as_object_mut().unwrap().remove("smartRing");
+        assert_eq!(
+            serde_json::from_value::<Settings>(previous).unwrap(),
+            legacy
+        );
+        for cfg in [Settings::default(), legacy.clone()] {
+            assert_eq!(json!(cfg)["smartRing"], false);
+        }
+        let enabled = validate_settings_with_current(&json!({"smartRing":true}), &legacy).unwrap();
+        let reloaded = try_migrate_settings(&json!(enabled)).unwrap();
+        let patched = validate_settings_with_current(&json!({"menuScale":110}), &reloaded).unwrap();
+        assert_eq!(json!(patched)["smartRing"], true);
+        assert_eq!(patched.menu_style, MenuStyle::Dock);
+        assert!(patched.companion);
+        let off = validate_settings_with_current(&json!({"smartRing":false}), &patched).unwrap();
+        assert_eq!(json!(off)["smartRing"], false);
+        for v in [json!("true"), json!(1), json!(null), json!({}), json!([])] {
+            let bad = json!({"smartRing":v, "menuStyle":"arc"});
+            assert!(validate_settings_with_current(&bad, &enabled).is_err());
+            let repaired = try_migrate_settings(&bad).unwrap();
+            assert_eq!(json!(repaired)["smartRing"], false);
+            assert_eq!(repaired.menu_style, MenuStyle::Arc);
+        }
+    }
+
+    #[test]
+    fn ring_first_defaults_preserve_saved_companion_choices() {
+        for fresh in [Settings::default(), migrate_settings(&json!({}))] {
+            assert!(!fresh.companion);
+            assert_eq!(fresh.menu_style, MenuStyle::Ring);
+            assert_eq!(fresh.shortcut, "Control+Alt+Space");
+            assert!(!fresh.agent_control && !fresh.voice_commands && !fresh.companion_see_window);
+        }
+        for enabled in [true, false] {
+            let saved = migrate_settings(
+                &json!({"companion":enabled,"shortcut":"Control+Shift+Space","menuStyle":"list"}),
+            );
+            let patched =
+                validate_settings_with_current(&json!({"history":false}), &saved).unwrap();
+            assert_eq!(patched.companion, enabled);
+            assert_eq!(patched.shortcut, saved.shortcut);
+            assert_eq!(patched.menu_style, MenuStyle::List);
         }
     }
 

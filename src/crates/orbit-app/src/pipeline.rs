@@ -1,7 +1,7 @@
 //! The action pipeline: pick -> capture -> provider -> card. Ported from `main.ts` (pick handler, followUp, showFailure).
 use crate::speech::{PendingAnswer, PendingSelection};
 use crate::store::Store;
-use crate::sys::capture::Capture;
+use crate::sys::capture::{Capture, SelectionSource};
 use crate::Ev;
 use orbit_core::actions::with_rewrite_tone;
 use orbit_core::actions::{is_tool, ActionKind, BUILTIN};
@@ -92,18 +92,55 @@ struct Pull {
 }
 
 #[derive(Clone)]
+struct ResultRoute {
+    endpoint: orbit_core::chat_route::EndpointKey,
+    model: String,
+}
+impl ResultRoute {
+    fn resolved(cfg: &Settings, route: &Route) -> Option<Self> {
+        Some(Self {
+            endpoint: orbit_core::chat_route::EndpointKey::from_settings(cfg, route.provider)
+                .ok()?,
+            model: route.model.clone(),
+        })
+    }
+    fn needs_transfer(&self, next: &Self) -> bool {
+        self.endpoint != next.endpoint || self.model != next.model
+    }
+
+    fn provider_model(&self) -> String {
+        format!("{} · {}", label_of(self.endpoint.provider()), self.model)
+    }
+
+    fn label(&self) -> String {
+        format!("{} · {}", self.provider_model(), self.endpoint.host())
+    }
+}
+
+#[derive(Clone)]
 struct LastRun {
+    owner: Option<u64>,
+    route: ResultRoute,
     id: String,
     input: String,
     base: CompletionRequest,
     source: Source,
+    // Keep the settings purge guard, but never cache a window for card refinement.
     context: Option<WindowContext>,
     result: String,
-    can_replace: bool,
+}
+
+impl LastRun {
+    fn refine(&self, route: Route, question: &str) -> Result<Prepared, String> {
+        Prepared::follow_up(route, &self.base, self.source, None, &self.result, question)
+    }
 }
 
 /// Each worker owns its prepared data, separate from the editable UI draft.
 struct Pending {
+    initially_approved: bool,
+    transfer_from: Option<ResultRoute>,
+    invocation: Option<u64>,
     data: Option<Prepared>,
     cancel: CancellationToken,
 }
@@ -111,6 +148,9 @@ struct Pending {
 impl Pending {
     fn new(data: Prepared, cancel: CancellationToken) -> Self {
         Self {
+            initially_approved: false,
+            transfer_from: None,
+            invocation: None,
             data: Some(data),
             cancel,
         }
@@ -160,7 +200,7 @@ impl Shared {
     }
 
     /// Starts a new request: the previous one is cancelled.
-    fn begin(&self) -> CancellationToken {
+    pub(crate) fn begin(&self) -> CancellationToken {
         self.confirm.lock().unwrap().invalidate(None);
         let t = CancellationToken::new();
         if let Some(old) = self.current.lock().unwrap().replace(t.clone()) {
@@ -199,24 +239,46 @@ impl Shared {
 }
 
 /// #125: the first time text would go to a host, the card names it and waits for Send. Closing the card any other way cancels.
-async fn destination_ok(shared: &Shared, action: &str, provider: &str, to: &Destination) -> bool {
+async fn destination_ok(
+    shared: &Shared,
+    job: Option<&Invocation>,
+    action: &str,
+    provider: &str,
+    to: &Destination,
+) -> bool {
     let (id, rx) = {
         let mut state = shared.confirm.lock().unwrap();
+        if job.is_some_and(|j| j.cancel.is_cancelled()) {
+            return false;
+        }
         if shared.store.destination_approved(&to.host) {
             return true;
         }
         state.ask(&to.host)
     };
-    if let Some(old) = shared.current.lock().unwrap().take() {
-        old.cancel(); // an older answer must not land on the asking card
+    if job.is_none() {
+        if let Some(old) = shared.current.lock().unwrap().take() {
+            old.cancel();
+        }
     }
-    shared.send_popup(Popup::Confirm {
-        id,
-        action: action.into(),
-        provider: provider.into(),
-        to: to.text(),
-    });
-    let send = rx.await.unwrap_or(false);
+    send_scoped(
+        shared,
+        job.map(|j| j.id),
+        Ev::ShowPopup(
+            Popup::Confirm {
+                id,
+                action: action.into(),
+                provider: provider.into(),
+                to: to.text(),
+            },
+            job.map(|j| j.cancel.clone()),
+        ),
+    );
+    let send = if let Some(j) = job {
+        tokio::select! { _=j.cancel.cancelled()=>{shared.answer_destination(id,false);false}, res=rx=>res.unwrap_or(false)}
+    } else {
+        rx.await.unwrap_or(false)
+    };
     println!("destination asked send={send}");
     send
 }
@@ -381,11 +443,12 @@ impl Pending {
         reviewing: bool,
         program: Option<&str>,
     ) -> Result<Option<Box<dyn Provider>>, ProviderError> {
+        let invocation = self.invocation;
         self.authorize_checked(
             cfg,
             reviewing,
             program,
-            |event| shared.send(event),
+            |event| send_scoped(shared, invocation, event),
             || shared.store.load_settings(),
             |cfg, route| build_provider(&shared.store, cfg, route.provider, &route.model),
             |provider| provider_key_name(provider).is_none_or(|k| shared.store.key(k).is_some()),
@@ -432,11 +495,18 @@ impl Pending {
         use orbit_core::chat_route::EndpointKey;
         use orbit_core::privacy::Flow;
         let ctrl = self.cancel.clone();
+        let ring = self.invocation.is_some();
+        let transfer = self.transfer_from.clone();
+        reviewing |= transfer.is_some();
         loop {
             let Some(data) = self.active() else {
                 return Ok(None);
             };
             let initial_approved = host_approved(&data.route().destination.host);
+            self.initially_approved = initial_approved;
+            let Some(data) = self.active() else {
+                return Ok(None);
+            };
             // Chat uses its cancellable review card so Stop and Esc restore the draft.
             // A manual preview, transfer or revalidation only authorizes one send.
             let remember = !reviewing
@@ -445,6 +515,15 @@ impl Pending {
                 && !initial_approved;
             if reviewing || remember {
                 let decision = wait_review(data, &ctrl, |mut payload, answer| {
+                    if let Some(from) = &transfer {
+                        let ep = &from.endpoint;
+                        payload["transfer"] = json!({
+                            "fromProvider":label_of(ep.provider()),"fromModel":from.model,
+                            "fromHost":ep.host(),"fromPort":ep.port(),"fromLocal":ep.is_local(),
+                            "localToRemote":ep.is_local() && !data.route().destination.local,
+                            "includePrior":true
+                        });
+                    }
                     if remember {
                         payload["rememberDestination"] = json!(true);
                     }
@@ -501,6 +580,13 @@ impl Pending {
             }
             let approval_revoked = initial_approved && !host_approved(&route.destination.host);
             let changed = review_changed(data, cfg, &next);
+            if ring
+                && (changed
+                    || approval_revoked
+                    || (!reviewing && route.needs_destination_approval() && !initial_approved))
+            {
+                return Err(route_changed());
+            }
             if !changed && !approval_revoked {
                 return build(cfg, route).map(Some);
             }
@@ -542,7 +628,9 @@ pub enum Popup {
     Result {
         action: String,
         text: String,
-        can_replace: bool,
+        route: String,
+        before: Option<String>,
+        replace: Option<Arc<SelectionSource>>,
     },
     Error {
         action: String,
@@ -589,9 +677,12 @@ impl Popup {
             Popup::Result {
                 action,
                 text,
-                can_replace,
+                route,
+                before,
+                replace,
             } => {
-                json!({"kind": "result", "action": action, "text": text, "canReplace": can_replace})
+                let original = before.as_ref().filter(|_| replace.is_some());
+                json!({"kind": "result", "action": action, "text": text, "route": route, "before": original, "canReplace": original.is_some()})
             }
             Popup::Error {
                 action,
@@ -770,53 +861,214 @@ pub fn ollama_pull_cancel(shared: &Shared) {
 }
 
 pub(crate) fn show_failure(shared: &Shared, e: &ProviderError, id: &str, provider: &str) {
+    failure(shared, None, e, id, provider);
+}
+fn failure(shared: &Shared, invocation: Option<u64>, e: &ProviderError, id: &str, provider: &str) {
     if e.kind == ErrorKind::Cancelled {
-        shared.send(Ev::ClosePopup);
+        send_scoped(shared, invocation, Ev::ClosePopup);
         return;
     }
     println!("error kind={:?}", e.kind); // never the text
     let fix = fixed_in_settings(shared, e);
-    shared.send(Ev::ShowPopup(
-        Popup::Error {
-            action: id.into(),
-            message: e.message.clone(),
-            provider: provider.into(),
-            fix,
-        },
-        None,
-    ));
+    send_scoped(
+        shared,
+        invocation,
+        Ev::ShowPopup(
+            Popup::Error {
+                action: id.into(),
+                message: e.message.clone(),
+                provider: provider.into(),
+                fix,
+            },
+            None,
+        ),
+    );
 }
 
 /// The text the selection reader found, or empty when it found none or stopped.
-async fn captured(cap: Option<watch::Receiver<Option<String>>>) -> String {
-    let Some(mut rx) = cap else {
-        return String::new();
-    };
+pub(crate) type CaptureRx = watch::Receiver<Option<(String, Option<Origin>)>>;
+async fn captured(cap: Option<CaptureRx>) -> Option<(String, Option<Origin>)> {
+    let mut rx = cap?;
     loop {
         if let Some(t) = rx.borrow().clone() {
-            return t;
+            return Some(t);
         }
-        if rx.changed().await.is_err() {
-            return String::new();
-        }
+        rx.changed().await.ok()?;
     }
 }
 
-pub async fn run_pick(
-    shared: std::sync::Arc<Shared>,
+fn route_changed() -> ProviderError {
+    ProviderError::new(
+        ErrorKind::Provider,
+        "Destination or privacy settings changed. Start a new request.",
+    )
+}
+
+fn transform_source(id: &str, source: Source, verified: bool) -> bool {
+    verified
+        && source == Source::Selection
+        && matches!(id, "fix" | "translate" | "rewrite" | "simplify")
+}
+
+#[test]
+fn ring_replacement_requires_verified_transform() {
+    for id in ["fix", "rewrite", "simplify", "translate"] {
+        assert!(transform_source(id, Source::Selection, true));
+        assert!(!transform_source(id, Source::Selection, false));
+        for s in [Source::Manual, Source::ScreenText, Source::Voice] {
+            assert!(!transform_source(id, s, true));
+        }
+    }
+    for id in [
+        "@ask",
+        "@write",
+        "explain",
+        "examples",
+        "synonyms",
+        "custom",
+        "summarize",
+    ] {
+        assert!(!transform_source(id, Source::Selection, true));
+    }
+}
+
+#[derive(Clone)]
+pub struct Origin {
+    pub field: Arc<SelectionSource>,
+    context: Option<WindowContext>,
+}
+impl Origin {
+    pub fn capture(cfg: &Settings, field: SelectionSource) -> Self {
+        let field = Arc::new(field);
+        let context = crate::context_now(cfg, field.hwnd());
+        Self { field, context }
+    }
+}
+
+fn send_scoped(shared: &Shared, id: Option<u64>, ev: Ev) {
+    shared.send(match id {
+        Some(id) => Ev::Scoped(id, Box::new(ev)),
+        None => ev,
+    });
+}
+
+#[derive(Clone)]
+pub(crate) struct Invocation {
+    pub id: u64,
+    pub cancel: CancellationToken,
+}
+impl Invocation {
+    pub fn accepts(&self, id: u64) -> bool {
+        self.id == id && !self.cancel.is_cancelled()
+    }
+}
+
+/// Owned by the worker after a pick. Its final event retires Esc even on early returns.
+pub struct RingRun {
+    pub shared: Arc<Shared>,
+    pub(crate) job: Invocation,
+}
+impl std::ops::Deref for RingRun {
+    type Target = Shared;
+    fn deref(&self) -> &Shared {
+        &self.shared
+    }
+}
+impl Drop for RingRun {
+    fn drop(&mut self) {
+        self.shared.send(Ev::RingFinished(self.job.id));
+    }
+}
+impl RingRun {
+    pub(crate) fn send(&self, ev: Ev) {
+        send_scoped(self, Some(self.job.id), ev);
+    }
+    pub(crate) fn send_popup(&self, p: Popup) {
+        self.send(Ev::ShowPopup(p, None));
+    }
+    fn fail(&self, e: &ProviderError, id: &str, provider: &str) {
+        failure(self, Some(self.job.id), e, id, provider);
+    }
+    fn valid_dispatch(
+        &self,
+        data: &Prepared,
+        cfg: &Settings,
+        reviewing: bool,
+        approved: bool,
+    ) -> bool {
+        let route = data.route();
+        !review_changed(data, cfg, &self.store.load_settings())
+            && ((!approved && (reviewing || !route.needs_destination_approval()))
+                || self.store.destination_approved(&route.destination.host))
+            && !self.job.cancel.is_cancelled()
+    }
+    fn remember(&self, result: LastRun) -> bool {
+        let mut last = self.last.lock().unwrap();
+        if self.job.cancel.is_cancelled() {
+            return false;
+        }
+        *last = Some(result);
+        true
+    }
+}
+
+async fn compose_text(
+    id: &str,
+    reference: Option<String>,
+    screen: bool,
+    ctrl: &CancellationToken,
+    emit: impl FnOnce(Ev),
+) -> Option<String> {
+    if ctrl.is_cancelled() {
+        return None;
+    }
+    let composer = orbit_core::smart_ring::Composer {
+        write: id == "@write",
+        screen,
+        reference,
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    emit(Ev::Compose(tx, composer));
+    let text = tokio::select! {_=ctrl.cancelled()=>return None,t=rx=>t.ok()?};
+    (!ctrl.is_cancelled() && !text.trim().is_empty()).then_some(text)
+}
+
+pub(crate) async fn run_pick(
+    shared: RingRun,
     id: String,
-    cap: Option<watch::Receiver<Option<String>>>,
+    cap: Option<CaptureRx>,
     from_screen: bool,
     manual: bool,
 ) {
+    let ctrl = shared.job.cancel.clone();
     tokio::time::sleep(Duration::from_millis(80)).await; // let the menu window go away
+    if ctrl.is_cancelled() {
+        return;
+    }
     if is_tool(&id) {
-        shared.send(Ev::ScreenTool(id, cap));
+        let proxy = shared.shared.clone();
+        send_scoped(&proxy, Some(shared.job.id), Ev::ScreenTool(id, shared));
         return;
     }
     // A website, program or shortcut the user set up runs at once and needs no selection.
+    let capture = tokio::select! {_=ctrl.cancelled()=>return,c=captured(cap)=>c};
+    if ctrl.is_cancelled() {
+        return;
+    }
+    let (captured_text, origin) = match capture {
+        Some((text, origin)) => (Some(text), origin),
+        None => (None, None),
+    };
     let custom = shared.store.load_settings().custom_actions;
     if let Some(c) = custom.iter().find(|c| c.id == id && !c.kind.is_prompt()) {
+        if ctrl.is_cancelled()
+            || (c.kind == ActionKind::Keys
+                && origin
+                    .as_ref()
+                    .is_none_or(|o| !o.field.current() || ctrl.is_cancelled()))
+        {
+            return;
+        }
         let (ok, message) = match c.kind {
             ActionKind::Website => (
                 crate::sys::shell::open_url(&c.prompt),
@@ -846,21 +1098,57 @@ pub async fn run_pick(
         }
         return;
     }
-    let mut text = captured(cap).await;
-    let source = if text.is_empty() {
-        // Nothing was selected: a small paste box takes the text instead.
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        shared.send(Ev::AskText(tx, None));
-        text = rx.await.unwrap_or_default();
-        if text.is_empty() {
+    let (text, source) = if matches!(id.as_str(), "@ask" | "@write") {
+        let reference = captured_text.filter(|t| {
+            !t.trim().is_empty()
+                && (from_screen
+                    || origin
+                        .as_ref()
+                        .is_some_and(|o| o.field.matches_text(t) && o.field.current()))
+        });
+        let Some(text) =
+            compose_text(&id, reference, from_screen, &ctrl, |ev| shared.send(ev)).await
+        else {
+            return;
+        };
+        (text, Source::Manual)
+    } else {
+        let Some(mut text) = captured_text else {
+            shared.send_popup(Popup::Notice {
+                action: id,
+                message: "Cannot verify this selection. Select text in an accessible field.".into(),
+            });
+            return;
+        };
+        if !from_screen
+            && origin
+                .as_ref()
+                .is_none_or(|o| !o.field.matches_text(&text) || !o.field.current())
+        {
+            shared.send_popup(Popup::Notice {
+                action: id,
+                message: "Selection unavailable or changed. Select text again.".into(),
+            });
             return;
         }
-        Source::Manual
-    } else if from_screen {
-        Source::ScreenText
-    } else {
-        Source::Selection
+        let source = if text.is_empty() {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            shared.send(Ev::AskText(tx, None));
+            text = tokio::select! {_=ctrl.cancelled()=>return,t=rx=>t.unwrap_or_default()};
+            if text.is_empty() {
+                return;
+            }
+            Source::Manual
+        } else if from_screen {
+            Source::ScreenText
+        } else {
+            Source::Selection
+        };
+        (text, source)
     };
+    if ctrl.is_cancelled() {
+        return;
+    }
     println!(
         "action={id} source={source:?} chars={}",
         text.chars().count()
@@ -868,67 +1156,76 @@ pub async fn run_pick(
 
     let mut cfg = shared.store.load_settings();
     let route = Route::resolve(&cfg, Some(&id));
+    let Some(result_route) = ResultRoute::resolved(&cfg, &route) else {
+        return shared.fail(&route_changed(), &id, &label_of(route.provider));
+    };
     let pid = route.provider;
     let label = label_of(pid);
     let to = &route.destination;
     let reviewing = needs_review(&route, manual);
     if !reviewing
         && route.needs_destination_approval()
-        && !destination_ok(&shared, &id, &label, to).await
+        && !destination_ok(&shared, Some(&shared.job), &id, &label, to).await
     {
         return;
     }
 
-    let ctrl = shared.begin();
+    if ctrl.is_cancelled() {
+        return;
+    }
     let overrides = with_rewrite_tone(&cfg.builtin_overrides, cfg.rewrite_tone);
     let base = match build_request(&id, &text, &cfg.language, &cfg.custom_actions, &overrides) {
         Ok(b) => b,
-        Err(m) => {
-            return show_failure(
-                &shared,
-                &ProviderError::new(ErrorKind::Provider, &m),
-                &id,
-                &label,
-            )
-        }
+        Err(m) => return shared.fail(&ProviderError::new(ErrorKind::Provider, &m), &id, &label),
     };
-    let context = if cfg.share_context {
-        crate::context_now(
-            &shared.store.load_settings(),
-            crate::sys::keys::grab_foreground(),
-        )
-    } else {
-        None
-    };
+    let context = origin
+        .as_ref()
+        .filter(|_| source == Source::Selection)
+        .and_then(|o| o.context.clone())
+        .filter(|c| cfg.permits_context(c));
     let mut pending = Pending::new(
-        Prepared::action(route, &base, source, context.clone()),
+        Prepared::action(route, &base, source, context),
         ctrl.clone(),
     );
+    pending.invocation = Some(shared.job.id);
     let provider = match pending.authorize(&shared, &mut cfg, reviewing, None).await {
         Ok(Some(p)) => p,
         Ok(None) => return,
-        Err(e) => return show_failure(&shared, &e, &id, &label),
+        Err(e) => return shared.fail(&e, &id, &label),
     };
+    let approved = pending.initially_approved;
     let Some(ready) = pending.active() else {
         return;
     };
-    let label = label_of(ready.route().provider);
+    if source == Source::Selection && origin.as_ref().is_none_or(|o| !o.field.current()) {
+        shared.send_popup(Popup::Notice {
+            action: id,
+            message: "The original selection changed. Nothing was sent.".into(),
+        });
+        return;
+    }
+    if !shared.valid_dispatch(ready, &cfg, reviewing, approved) {
+        return shared.fail(&route_changed(), &id, &label);
+    }
+    let label = result_route.label();
     shared.send(Ev::ShowPopup(
         Popup::Loading {
             action: id.clone(),
-            provider: label.clone(),
+            provider: result_route.provider_model(),
             to: ready.route().destination.text(),
         },
         Some(ctrl.clone()),
     ));
-    let s2 = shared.clone();
+    let s2 = &shared;
     let c2 = ctrl.clone();
     let mut on_partial = move |so_far: &str| {
         if !c2.is_cancelled() {
             s2.send(Ev::Partial(so_far.to_string()));
         }
     };
-    println!("request sent");
+    if ctrl.is_cancelled() {
+        return;
+    }
     let result = complete(
         provider.as_ref(),
         ready.request(),
@@ -946,17 +1243,22 @@ pub async fn run_pick(
     }
     match result {
         Ok(result) => {
-            let can_replace = source == Source::Selection;
-            *shared.last.lock().unwrap() = Some(LastRun {
+            let replace = origin
+                .map(|o| o.field)
+                .filter(|f| transform_source(&id, source, f.editable()) && f.current());
+            if !shared.remember(LastRun {
+                owner: Some(shared.job.id),
+                route: result_route,
                 id: id.clone(),
                 input: text.clone(),
                 base,
                 source,
-                context,
+                context: None,
                 result: result.clone(),
-                can_replace,
-            });
-            if cfg.history {
+            }) {
+                return;
+            }
+            if cfg.history && !ctrl.is_cancelled() {
                 shared.store.history_add(HistoryEntry {
                     at: now_ms(),
                     action: id.clone(),
@@ -969,17 +1271,34 @@ pub async fn run_pick(
                 Popup::Result {
                     action: id,
                     text: result,
-                    can_replace,
+                    route: label,
+                    before: replace.as_ref().map(|_| text),
+                    replace,
                 },
                 None,
             ));
         }
-        Err(e) => show_failure(&shared, &e, &id, &label),
+        Err(e) => shared.fail(&e, &id, &label),
     }
 }
 
-pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, manual: bool) {
-    let Some(prev) = shared.last.lock().unwrap().clone() else {
+pub(crate) async fn run_follow_up(
+    shared: RingRun,
+    owner: Option<u64>,
+    field: Option<Arc<SelectionSource>>,
+    question: String,
+    manual: bool,
+) {
+    let ctrl = shared.job.cancel.clone();
+    if ctrl.is_cancelled() {
+        return;
+    }
+    let prev = shared.last.lock().unwrap().clone();
+    let Some(prev) = prev.filter(|r| r.owner == owner) else {
+        shared.send_popup(Popup::Notice {
+            action: "Follow up".into(),
+            message: "The result changed. Start a new request.".into(),
+        });
         return;
     };
     println!(
@@ -989,31 +1308,35 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, man
     ); // never the text
     let mut cfg = shared.store.load_settings();
     let route = Route::resolve(&cfg, Some(&prev.id));
+    let Some(result_route) = ResultRoute::resolved(&cfg, &route) else {
+        return shared.fail(&route_changed(), &prev.id, &label_of(route.provider));
+    };
+    let transfer = prev.route.needs_transfer(&result_route);
+    // Voice instructions can contain private material outside the reviewed selection.
+    if transfer && prev.source == Source::Voice {
+        shared.send_popup(Popup::Notice {
+            action: prev.id,
+            message: "The voice destination changed. Start a new request.".into(),
+        });
+        return;
+    }
     let pid = route.provider;
     let label = label_of(pid);
     let to = &route.destination;
-    let reviewing = needs_review(&route, manual);
+    let reviewing = transfer || needs_review(&route, manual);
     if !reviewing
         && route.needs_destination_approval()
-        && !destination_ok(&shared, &prev.id, &label, to).await
+        && !destination_ok(&shared, Some(&shared.job), &prev.id, &label, to).await
     {
         return;
     }
-    let ctrl = shared.begin();
-    let req = match Prepared::follow_up(
-        route,
-        &prev.base,
-        prev.source,
-        prev.context
-            .clone()
-            .filter(|c| shared.store.load_settings().permits_context(c)),
-        &prev.result,
-        &question,
-    ) {
+    if ctrl.is_cancelled() {
+        return;
+    }
+    let req = match prev.refine(route, &question) {
         Ok(r) => r,
         Err(m) => {
-            return show_failure(
-                &shared,
+            return shared.fail(
                 &ProviderError::new(ErrorKind::Provider, &m),
                 &prev.id,
                 &label,
@@ -1021,27 +1344,42 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, man
         }
     };
     let mut pending = Pending::new(req, ctrl.clone());
+    pending.invocation = Some(shared.job.id);
+    pending.transfer_from = transfer.then(|| prev.route.clone());
     let provider = match pending.authorize(&shared, &mut cfg, reviewing, None).await {
         Ok(Some(p)) => p,
         Ok(None) => return,
-        Err(e) => return show_failure(&shared, &e, &prev.id, &label),
+        Err(e) => return shared.fail(&e, &prev.id, &label),
     };
+    let approved = pending.initially_approved;
     let Some(ready) = pending.active() else {
         return;
     };
-    let label = label_of(ready.route().provider);
+    if !shared.valid_dispatch(ready, &cfg, reviewing, approved) {
+        return shared.fail(&route_changed(), &prev.id, &label);
+    }
+    let label = result_route.label();
     shared.send(Ev::ShowPopup(
         Popup::Loading {
             action: prev.id.clone(),
-            provider: label.clone(),
+            provider: result_route.provider_model(),
             to: ready.route().destination.text(),
         },
         Some(ctrl.clone()),
     ));
-    let result = provider
-        .complete(ready.request(), &ctrl, None)
-        .await
-        .map(|t| strip_result_tags(&t));
+    let mut partial = |text: &str| {
+        if !ctrl.is_cancelled() {
+            shared.send(Ev::Partial(strip_result_tags(text)));
+        }
+    };
+    let result = complete(
+        provider.as_ref(),
+        ready.request(),
+        &ctrl,
+        Some(&mut partial),
+    )
+    .await
+    .map(|t| strip_result_tags(&t));
     if ctrl.is_cancelled() {
         return;
     }
@@ -1056,20 +1394,30 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, man
                     output: result.clone(),
                 });
             }
-            *shared.last.lock().unwrap() = Some(LastRun {
+            if !shared.remember(LastRun {
+                owner: Some(shared.job.id),
+                route: result_route,
                 result: result.clone(),
                 ..prev.clone()
-            });
+            }) {
+                return;
+            }
             shared.send(Ev::ShowPopup(
                 Popup::Result {
-                    action: prev.id,
+                    before: field.as_ref().map(|_| prev.input.clone()),
+                    route: label,
                     text: result,
-                    can_replace: prev.can_replace,
+                    replace: field.filter(|f| {
+                        transform_source(&prev.id, prev.source, f.editable())
+                            && f.matches_text(&prev.input)
+                            && f.current()
+                    }),
+                    action: prev.id,
                 },
                 None,
             ));
         }
-        Err(e) => show_failure(&shared, &e, &prev.id, &label),
+        Err(e) => shared.fail(&e, &prev.id, &label),
     }
 }
 
@@ -1990,7 +2338,7 @@ pub async fn run_voice(
             Err(e) => return show_failure(&shared, &e, "voice", &label),
         };
     let to = destination(cfg.provider, &cfg.custom_url);
-    if !destination_ok(&shared, "voice", &label, &to).await {
+    if !destination_ok(&shared, None, "voice", &label, &to).await {
         return;
     }
     let ctrl = shared.begin();
@@ -2026,21 +2374,27 @@ pub async fn run_voice(
     }
     match result {
         Ok(result) => {
-            let can_replace = !selection.trim().is_empty(); // pasted over the selection only on the user's own Ctrl+Alt+V
+            let Some(route) = ResultRoute::resolved(&cfg, &Route::resolve(&cfg, None)) else {
+                return;
+            };
+            let voice_route = route.label();
             *shared.last.lock().unwrap() = Some(LastRun {
+                owner: None,
+                route,
                 id: "voice".into(),
                 input: selection.clone(),
                 base,
                 source: Source::Voice,
                 context: None,
                 result: result.clone(),
-                can_replace,
             });
             shared.send(Ev::ShowPopup(
                 Popup::Result {
                     action: "voice".into(),
+                    route: voice_route,
+                    before: None,
                     text: result.clone(),
-                    can_replace,
+                    replace: None,
                 },
                 None,
             ));
@@ -2080,6 +2434,71 @@ fn chat_request(
 #[cfg(test)]
 mod privacy8 {
     use super::*;
+
+    #[test]
+    fn ring_followup_transfer_requires_model_or_endpoint_change() {
+        let cfg = Settings::default();
+        let route = |pid, model| {
+            ResultRoute::resolved(&cfg, &Route::resolve_for(&cfg, pid, model)).unwrap()
+        };
+        let a = route(ProviderId::Ollama, "a");
+        assert!(a.needs_transfer(&route(ProviderId::Ollama, "b")));
+        let b = route(ProviderId::Openai, "b");
+        assert!(a.needs_transfer(&b));
+        assert!(b.needs_transfer(&route(ProviderId::Gemini, "b")));
+        let path = |s: &str| {
+            let mut cfg = custom(1234);
+            cfg.custom_url = format!("https://example.invalid/{s}");
+            ResultRoute::resolved(&cfg, &Route::resolve(&cfg, None)).unwrap()
+        };
+        assert!(!path("private-path").label().contains("private-path"));
+        assert!(path("one").needs_transfer(&path("two")));
+        assert!(!path("one").needs_transfer(&path("one")));
+    }
+
+    #[test]
+    fn refine_keeps_original_and_only_latest_result_without_window_context() {
+        let mut cfg = custom(9011);
+        cfg.share_context = true;
+        let route = Route::resolve(&cfg, Some("fix"));
+        let mut last = LastRun {
+            owner: Some(1),
+            id: "fix".into(),
+            input: "ORIGINAL".into(),
+            route: ResultRoute::resolved(&cfg, &route).unwrap(),
+            source: Source::Selection,
+            base: build_request("fix", "ORIGINAL", "en", &[], &Default::default()).unwrap(),
+            context: None,
+            result: "DRAFT_ONE".into(),
+        };
+        let first = last
+            .refine(Route::resolve(&cfg, Some("fix")), "FIRST_REQUEST")
+            .unwrap();
+        assert!(first.request().prompt.contains("DRAFT_ONE"));
+        last.result = "DRAFT_TWO".into();
+        let second = last.refine(route, "SECOND_REQUEST").unwrap();
+        assert!(second.context().is_none());
+        let prompt = &second.request().prompt;
+        for expected in ["ORIGINAL", "DRAFT_TWO", "SECOND_REQUEST"] {
+            assert!(prompt.contains(expected));
+        }
+        assert!(!prompt.contains("FIRST_REQUEST") && !prompt.contains("DRAFT_ONE"));
+    }
+
+    #[test]
+    fn card_without_current_field_never_exposes_before_or_replace() {
+        let mut popup = Popup::Result {
+            action: "fix".into(),
+            text: "answer".into(),
+            route: "Local · model".into(),
+            before: Some("private input".into()),
+            replace: None,
+        };
+        let payload = popup.take_json();
+        assert_eq!(payload["canReplace"], false);
+        assert_eq!(payload["text"], "answer");
+        assert!(!payload.to_string().contains("private input"));
+    }
 
     #[test]
     fn panel_router_is_scoped_to_send_and_only_proposes_the_approved_user_text() {
@@ -2126,6 +2545,226 @@ mod privacy8 {
             ([127, 0, 0, 1], 0).into(),
         ];
         tokio::net::TcpListener::bind(addresses).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn ring_followup_transfer_reviews_exact_input_and_never_reuses_consent() {
+        use orbit_core::privacy::PreviewMode;
+        let _lock = LOOPBACK.lock().await;
+        let socket = loopback().await;
+        let base = build_request("fix", "RING_SELECTION", "en", &[], &Default::default()).unwrap();
+        for case in [
+            "deny",
+            "cancel",
+            "endpoint",
+            "model",
+            "revoked",
+            "model_only",
+            "approved_remote",
+            "local_remote",
+            "wire",
+            "omit",
+            "same",
+        ] {
+            let mut cfg = fixture_config(&socket);
+            if !matches!(case, "wire" | "omit" | "same") {
+                cfg.custom_url = "https://second.invalid/private-path".into();
+            }
+            cfg.request_preview = if case == "approved_remote" {
+                PreviewMode::Standard
+            } else {
+                PreviewMode::Accept
+            };
+            let mut next = cfg.clone();
+            if case == "endpoint" {
+                next.custom_url.push_str("/changed");
+            }
+            if case == "model" {
+                next.model = "different".into();
+            }
+            let mut old = cfg.clone();
+            if case == "local_remote" {
+                old.provider = ProviderId::Ollama;
+            } else if case == "model_only" {
+                old.model = "previous-model".into();
+            } else if case != "same" {
+                old.custom_url = "https://first.invalid/private-source".into();
+            }
+            let prior = ResultRoute::resolved(&old, &Route::resolve(&old, Some("fix"))).unwrap();
+            let route = Route::resolve(&cfg, Some("fix"));
+            let new = ResultRoute::resolved(&cfg, &route).unwrap();
+            let data = Prepared::follow_up(
+                route,
+                &base,
+                Source::Selection,
+                None,
+                "RING_PREVIOUS",
+                "RING_QUESTION",
+            )
+            .unwrap();
+            let token = CancellationToken::new();
+            let mut pending = Pending::new(data, token.clone());
+            pending.invocation = Some(9);
+            pending.transfer_from = prior.needs_transfer(&new).then_some(prior);
+            let mut reviews = 0;
+            let mut builds = 0;
+            let mut checks = 0;
+            let outcome = pending
+                .authorize_checked(
+                    &mut cfg,
+                    false,
+                    None,
+                    |ev| {
+                        if let Ev::ShowPopup(Popup::Review { payload, handle }, _) = ev {
+                            reviews += 1;
+                            assert_eq!(reviews, 1);
+                            assert_eq!(payload["selection"], "RING_SELECTION");
+                            assert_eq!(payload["previous"], "RING_PREVIOUS");
+                            assert_eq!(payload["input"], "RING_QUESTION");
+                            assert_eq!(
+                                payload["transfer"]["localToRemote"],
+                                case == "local_remote"
+                            );
+                            assert!(!payload.to_string().contains("private-"));
+                            assert!(!handle.remember);
+                            if case == "cancel" {
+                                token.cancel();
+                                return;
+                            }
+                            let omit = if case == "omit" {
+                                vec!["previous"]
+                            } else {
+                                vec![]
+                            };
+                            let args = if matches!(
+                                case,
+                                "deny" | "approved_remote" | "local_remote" | "model_only"
+                            ) {
+                                json!([handle.id, false])
+                            } else {
+                                json!([handle.id, true, omit])
+                            };
+                            let answer = handle.decide(&args).unwrap();
+                            handle.answer.send(answer).unwrap();
+                        }
+                    },
+                    || next.clone(),
+                    |cfg, r| {
+                        builds += 1;
+                        assert!(matches!(case, "wire" | "omit" | "same"));
+                        provider_for(cfg, r.provider, &r.model, |_| None)
+                    },
+                    |_| true,
+                    |_| {
+                        checks += 1;
+                        case != "revoked" || checks == 1
+                    },
+                )
+                .await;
+            assert_eq!(reviews, usize::from(case != "same"), "{case}");
+            if matches!(case, "wire" | "omit" | "same") {
+                let provider = outcome.unwrap().unwrap();
+                let request = pending.active().unwrap().request();
+                let mut partials = Vec::new();
+                let mut preview = |text: &str| partials.push(text.to_owned());
+                let (reply, body) = tokio::time::timeout(Duration::from_secs(5), async {
+                    tokio::join!(
+                        complete(provider.as_ref(), request, &token, Some(&mut preview)),
+                        receive(&socket)
+                    )
+                })
+                .await
+                .unwrap();
+                assert_eq!(reply.unwrap(), "ok");
+                assert_eq!(partials, ["ok"]);
+                assert!(body.contains("RING_SELECTION") && body.contains("RING_QUESTION"));
+                assert_eq!(body.contains("RING_PREVIOUS"), case != "omit");
+            } else {
+                assert_eq!(builds, 0);
+                assert!(!matches!(outcome, Ok(Some(_))));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn smart_typed_composer_review_and_loopback_are_scoped_and_copy_only() {
+        let _lock = LOOPBACK.lock().await;
+        let socket = loopback().await;
+        let mut cfg = fixture_config(&socket);
+        cfg.share_context = true;
+        for id in ["@ask", "@write"] {
+            for case in ["cancel", "deny", "send"] {
+                let token = CancellationToken::new();
+                let text = compose_text(id, Some("RING_IGNORED".into()), true, &token, |event| {
+                    let Ev::Compose(tx, pane) = event else {
+                        panic!("expected composer")
+                    };
+                    assert_eq!(pane.write, id == "@write");
+                    if case == "cancel" {
+                        token.cancel();
+                        return;
+                    }
+                    tx.send(pane.submit("RING_TYPED", false).unwrap()).unwrap();
+                })
+                .await;
+                if case == "cancel" {
+                    assert!(text.is_none());
+                    continue;
+                }
+                let source = Source::Manual;
+                let base =
+                    build_request(id, &text.unwrap(), "en", &[], &Default::default()).unwrap();
+                let data = Prepared::action(Route::resolve(&cfg, Some(id)), &base, source, None);
+                assert!(!transform_source(id, source, true));
+                let mut pending = Pending::new(data, token.clone());
+                pending.invocation = Some(7);
+                let next = cfg.clone();
+                let mut builds = 0;
+                let provider = pending
+                    .authorize_with(
+                        &mut cfg,
+                        true,
+                        None,
+                        |event| {
+                            if let Ev::ShowPopup(Popup::Review { handle, payload }, _) = event {
+                                assert_eq!(payload["input"], "RING_TYPED");
+                                for key in ["selection", "app", "title", "previous"] {
+                                    assert!(payload[key].is_null());
+                                }
+                                assert!(payload["files"].as_array().unwrap().is_empty());
+                                handle.answer.send((case == "send").then(Vec::new)).unwrap();
+                            }
+                        },
+                        || next.clone(),
+                        |cfg, r| {
+                            builds += 1;
+                            provider_for(cfg, r.provider, &r.model, |_| None)
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(builds, usize::from(case == "send"));
+                if case == "deny" {
+                    assert!(provider.is_none());
+                    continue;
+                }
+                let provider = provider.unwrap();
+                let req = pending.active().unwrap().request();
+                let (reply, body) = tokio::time::timeout(Duration::from_secs(5), async {
+                    tokio::join!(provider.complete(req, &token, None), receive(&socket))
+                })
+                .await
+                .unwrap();
+                assert_eq!(reply.unwrap(), "ok");
+                assert_eq!(body.matches("RING_TYPED").count(), 1);
+                assert!(!body.contains("RING_IGNORED"));
+            }
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), socket.accept())
+                .await
+                .is_err()
+        );
     }
 
     fn fixture_config(listener: &tokio::net::TcpListener) -> Settings {

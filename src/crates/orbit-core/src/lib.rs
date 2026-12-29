@@ -28,6 +28,7 @@ pub mod recognition;
 pub mod region;
 pub mod settings;
 pub mod shot;
+pub mod smart_ring;
 pub mod speech_text;
 pub mod tutorial;
 pub mod update;
