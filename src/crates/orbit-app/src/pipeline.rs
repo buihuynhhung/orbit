@@ -103,6 +103,7 @@ struct LastRun {
 
 /// Each worker owns its prepared data, separate from the editable UI draft.
 struct Pending {
+    invocation: Option<u64>,
     data: Option<Prepared>,
     cancel: CancellationToken,
 }
@@ -110,6 +111,7 @@ struct Pending {
 impl Pending {
     fn new(data: Prepared, cancel: CancellationToken) -> Self {
         Self {
+            invocation: None,
             data: Some(data),
             cancel,
         }
@@ -159,7 +161,7 @@ impl Shared {
     }
 
     /// Starts a new request: the previous one is cancelled.
-    fn begin(&self) -> CancellationToken {
+    pub(crate) fn begin(&self) -> CancellationToken {
         self.confirm.lock().unwrap().invalidate(None);
         let t = CancellationToken::new();
         if let Some(old) = self.current.lock().unwrap().replace(t.clone()) {
@@ -198,24 +200,46 @@ impl Shared {
 }
 
 /// #125: the first time text would go to a host, the card names it and waits for Send. Closing the card any other way cancels.
-async fn destination_ok(shared: &Shared, action: &str, provider: &str, to: &Destination) -> bool {
+async fn destination_ok(
+    shared: &Shared,
+    job: Option<&Invocation>,
+    action: &str,
+    provider: &str,
+    to: &Destination,
+) -> bool {
     let (id, rx) = {
         let mut state = shared.confirm.lock().unwrap();
+        if job.is_some_and(|j| j.cancel.is_cancelled()) {
+            return false;
+        }
         if shared.store.destination_approved(&to.host) {
             return true;
         }
         state.ask(&to.host)
     };
-    if let Some(old) = shared.current.lock().unwrap().take() {
-        old.cancel(); // an older answer must not land on the asking card
+    if job.is_none() {
+        if let Some(old) = shared.current.lock().unwrap().take() {
+            old.cancel();
+        }
     }
-    shared.send_popup(Popup::Confirm {
-        id,
-        action: action.into(),
-        provider: provider.into(),
-        to: to.text(),
-    });
-    let send = rx.await.unwrap_or(false);
+    send_scoped(
+        shared,
+        job.map(|j| j.id),
+        Ev::ShowPopup(
+            Popup::Confirm {
+                id,
+                action: action.into(),
+                provider: provider.into(),
+                to: to.text(),
+            },
+            job.map(|j| j.cancel.clone()),
+        ),
+    );
+    let send = if let Some(j) = job {
+        tokio::select! { _=j.cancel.cancelled()=>{shared.answer_destination(id,false);false}, res=rx=>res.unwrap_or(false)}
+    } else {
+        rx.await.unwrap_or(false)
+    };
     println!("destination asked send={send}");
     send
 }
@@ -380,11 +404,12 @@ impl Pending {
         reviewing: bool,
         program: Option<&str>,
     ) -> Result<Option<Box<dyn Provider>>, ProviderError> {
+        let invocation = self.invocation;
         self.authorize_checked(
             cfg,
             reviewing,
             program,
-            |event| shared.send(event),
+            |event| send_scoped(shared, invocation, event),
             || shared.store.load_settings(),
             |cfg, route| build_provider(&shared.store, cfg, route.provider, &route.model),
             |provider| provider_key_name(provider).is_none_or(|k| shared.store.key(k).is_some()),
@@ -769,21 +794,28 @@ pub fn ollama_pull_cancel(shared: &Shared) {
 }
 
 pub(crate) fn show_failure(shared: &Shared, e: &ProviderError, id: &str, provider: &str) {
+    failure(shared, None, e, id, provider);
+}
+fn failure(shared: &Shared, invocation: Option<u64>, e: &ProviderError, id: &str, provider: &str) {
     if e.kind == ErrorKind::Cancelled {
-        shared.send(Ev::ClosePopup);
+        send_scoped(shared, invocation, Ev::ClosePopup);
         return;
     }
     println!("error kind={:?}", e.kind); // never the text
     let fix = fixed_in_settings(shared, e);
-    shared.send(Ev::ShowPopup(
-        Popup::Error {
-            action: id.into(),
-            message: e.message.clone(),
-            provider: provider.into(),
-            fix,
-        },
-        None,
-    ));
+    send_scoped(
+        shared,
+        invocation,
+        Ev::ShowPopup(
+            Popup::Error {
+                action: id.into(),
+                message: e.message.clone(),
+                provider: provider.into(),
+                fix,
+            },
+            None,
+        ),
+    );
 }
 
 /// The text the selection reader found, or empty when it found none or stopped.
@@ -830,22 +862,89 @@ impl Origin {
     }
 }
 
-pub async fn run_pick(
-    shared: std::sync::Arc<Shared>,
+fn send_scoped(shared: &Shared, id: Option<u64>, ev: Ev) {
+    shared.send(match id {
+        Some(id) => Ev::Scoped(id, Box::new(ev)),
+        None => ev,
+    });
+}
+
+#[derive(Clone)]
+pub(crate) struct Invocation {
+    pub id: u64,
+    pub cancel: CancellationToken,
+}
+impl Invocation {
+    pub fn accepts(&self, id: u64) -> bool {
+        self.id == id && !self.cancel.is_cancelled()
+    }
+}
+
+/// Owned by the worker after a pick. Its final event retires Esc even on early returns.
+pub struct RingRun {
+    pub shared: Arc<Shared>,
+    pub(crate) job: Invocation,
+}
+impl std::ops::Deref for RingRun {
+    type Target = Shared;
+    fn deref(&self) -> &Shared {
+        &self.shared
+    }
+}
+impl Drop for RingRun {
+    fn drop(&mut self) {
+        self.shared.send(Ev::RingFinished(self.job.id));
+    }
+}
+impl RingRun {
+    pub(crate) fn send(&self, ev: Ev) {
+        send_scoped(self, Some(self.job.id), ev);
+    }
+    pub(crate) fn send_popup(&self, p: Popup) {
+        self.send(Ev::ShowPopup(p, None));
+    }
+    fn fail(&self, e: &ProviderError, id: &str, provider: &str) {
+        failure(self, Some(self.job.id), e, id, provider);
+    }
+    fn remember(&self, result: LastRun) -> bool {
+        let mut last = self.last.lock().unwrap();
+        if self.job.cancel.is_cancelled() {
+            return false;
+        }
+        *last = Some(result);
+        true
+    }
+}
+
+pub(crate) async fn run_pick(
+    shared: RingRun,
     id: String,
     cap: Option<watch::Receiver<Option<String>>>,
     origin: Option<Origin>,
     from_screen: bool,
     manual: bool,
 ) {
+    let ctrl = shared.job.cancel.clone();
     tokio::time::sleep(Duration::from_millis(80)).await; // let the menu window go away
+    if ctrl.is_cancelled() {
+        return;
+    }
     if is_tool(&id) {
-        shared.send(Ev::ScreenTool(id, cap));
+        let proxy = shared.shared.clone();
+        send_scoped(&proxy, Some(shared.job.id), Ev::ScreenTool(id, shared));
         return;
     }
     // A website, program or shortcut the user set up runs at once and needs no selection.
     let custom = shared.store.load_settings().custom_actions;
     if let Some(c) = custom.iter().find(|c| c.id == id && !c.kind.is_prompt()) {
+        if ctrl.is_cancelled()
+            || (c.kind == ActionKind::Keys
+                && origin
+                    .as_ref()
+                    .is_none_or(|o| !o.field.current() || ctrl.is_cancelled()))
+        {
+            return;
+        }
         let (ok, message) = match c.kind {
             ActionKind::Website => (
                 crate::sys::shell::open_url(&c.prompt),
@@ -875,7 +974,8 @@ pub async fn run_pick(
         }
         return;
     }
-    let Some(mut text) = captured(cap).await else {
+    let capture = tokio::select! {_=ctrl.cancelled()=>return,c=captured(cap)=>c};
+    let Some(mut text) = capture else {
         shared.send_popup(Popup::Notice {
             action: id,
             message: "Cannot verify this selection. Select text in an accessible field.".into(),
@@ -897,7 +997,7 @@ pub async fn run_pick(
         // Nothing was selected: a small paste box takes the text instead.
         let (tx, rx) = tokio::sync::oneshot::channel();
         shared.send(Ev::AskText(tx, None));
-        text = rx.await.unwrap_or_default();
+        text = tokio::select! {_=ctrl.cancelled()=>return,t=rx=>t.unwrap_or_default()};
         if text.is_empty() {
             return;
         }
@@ -920,23 +1020,18 @@ pub async fn run_pick(
     let reviewing = needs_review(&route, manual);
     if !reviewing
         && route.needs_destination_approval()
-        && !destination_ok(&shared, &id, &label, to).await
+        && !destination_ok(&shared, Some(&shared.job), &id, &label, to).await
     {
         return;
     }
 
-    let ctrl = shared.begin();
+    if ctrl.is_cancelled() {
+        return;
+    }
     let overrides = with_rewrite_tone(&cfg.builtin_overrides, cfg.rewrite_tone);
     let base = match build_request(&id, &text, &cfg.language, &cfg.custom_actions, &overrides) {
         Ok(b) => b,
-        Err(m) => {
-            return show_failure(
-                &shared,
-                &ProviderError::new(ErrorKind::Provider, &m),
-                &id,
-                &label,
-            )
-        }
+        Err(m) => return shared.fail(&ProviderError::new(ErrorKind::Provider, &m), &id, &label),
     };
     let context = origin
         .as_ref()
@@ -947,10 +1042,11 @@ pub async fn run_pick(
         Prepared::action(route, &base, source, context.clone()),
         ctrl.clone(),
     );
+    pending.invocation = Some(shared.job.id);
     let provider = match pending.authorize(&shared, &mut cfg, reviewing, None).await {
         Ok(Some(p)) => p,
         Ok(None) => return,
-        Err(e) => return show_failure(&shared, &e, &id, &label),
+        Err(e) => return shared.fail(&e, &id, &label),
     };
     let Some(ready) = pending.active() else {
         return;
@@ -971,14 +1067,16 @@ pub async fn run_pick(
         },
         Some(ctrl.clone()),
     ));
-    let s2 = shared.clone();
+    let s2 = &shared;
     let c2 = ctrl.clone();
     let mut on_partial = move |so_far: &str| {
         if !c2.is_cancelled() {
             s2.send(Ev::Partial(so_far.to_string()));
         }
     };
-    println!("request sent");
+    if ctrl.is_cancelled() {
+        return;
+    }
     let result = complete(
         provider.as_ref(),
         ready.request(),
@@ -999,15 +1097,17 @@ pub async fn run_pick(
             let replace = origin
                 .map(|o| o.field)
                 .filter(|f| transform_source(&id, source, f.editable()) && f.current());
-            *shared.last.lock().unwrap() = Some(LastRun {
+            if !shared.remember(LastRun {
                 id: id.clone(),
                 input: text.clone(),
                 base,
                 source,
                 context,
                 result: result.clone(),
-            });
-            if cfg.history {
+            }) {
+                return;
+            }
+            if cfg.history && !ctrl.is_cancelled() {
                 shared.store.history_add(HistoryEntry {
                     at: now_ms(),
                     action: id.clone(),
@@ -1025,11 +1125,15 @@ pub async fn run_pick(
                 None,
             ));
         }
-        Err(e) => show_failure(&shared, &e, &id, &label),
+        Err(e) => shared.fail(&e, &id, &label),
     }
 }
 
-pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, manual: bool) {
+pub(crate) async fn run_follow_up(shared: RingRun, question: String, manual: bool) {
+    let ctrl = shared.job.cancel.clone();
+    if ctrl.is_cancelled() {
+        return;
+    }
     let Some(prev) = shared.last.lock().unwrap().clone() else {
         return;
     };
@@ -1046,11 +1150,13 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, man
     let reviewing = needs_review(&route, manual);
     if !reviewing
         && route.needs_destination_approval()
-        && !destination_ok(&shared, &prev.id, &label, to).await
+        && !destination_ok(&shared, Some(&shared.job), &prev.id, &label, to).await
     {
         return;
     }
-    let ctrl = shared.begin();
+    if ctrl.is_cancelled() {
+        return;
+    }
     let req = match Prepared::follow_up(
         route,
         &prev.base,
@@ -1063,8 +1169,7 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, man
     ) {
         Ok(r) => r,
         Err(m) => {
-            return show_failure(
-                &shared,
+            return shared.fail(
                 &ProviderError::new(ErrorKind::Provider, &m),
                 &prev.id,
                 &label,
@@ -1072,10 +1177,11 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, man
         }
     };
     let mut pending = Pending::new(req, ctrl.clone());
+    pending.invocation = Some(shared.job.id);
     let provider = match pending.authorize(&shared, &mut cfg, reviewing, None).await {
         Ok(Some(p)) => p,
         Ok(None) => return,
-        Err(e) => return show_failure(&shared, &e, &prev.id, &label),
+        Err(e) => return shared.fail(&e, &prev.id, &label),
     };
     let Some(ready) = pending.active() else {
         return;
@@ -1107,10 +1213,12 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, man
                     output: result.clone(),
                 });
             }
-            *shared.last.lock().unwrap() = Some(LastRun {
+            if !shared.remember(LastRun {
                 result: result.clone(),
                 ..prev.clone()
-            });
+            }) {
+                return;
+            }
             shared.send(Ev::ShowPopup(
                 Popup::Result {
                     action: prev.id,
@@ -1120,7 +1228,7 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, man
                 None,
             ));
         }
-        Err(e) => show_failure(&shared, &e, &prev.id, &label),
+        Err(e) => shared.fail(&e, &prev.id, &label),
     }
 }
 
@@ -2041,7 +2149,7 @@ pub async fn run_voice(
             Err(e) => return show_failure(&shared, &e, "voice", &label),
         };
     let to = destination(cfg.provider, &cfg.custom_url);
-    if !destination_ok(&shared, "voice", &label, &to).await {
+    if !destination_ok(&shared, None, "voice", &label, &to).await {
         return;
     }
     let ctrl = shared.begin();

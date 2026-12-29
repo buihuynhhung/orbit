@@ -78,6 +78,8 @@ pub enum Ev {
     Hotkey(u32),
     Ipc(Win, String),
     Loaded(Win),
+    Scoped(u64, Box<Ev>),
+    RingFinished(u64),
     Captured(u64, String),
     ShowPopup(Popup, Option<CancellationToken>),
     ReviewClosed(u64),
@@ -126,9 +128,9 @@ pub enum Ev {
     VoicePlayback(u64, speech::CompanionPlayback),
     VoiceEnable(bool),
     PressVoice(bool),
-    ScreenTool(String, screen_tool::Cap),
-    ScreensGrabbed(String, screen_tool::Cap, Vec<sys::shots::Shot>),
-    ScreenToolDone,
+    ScreenTool(String, pipeline::RingRun),
+    ScreensGrabbed(String, pipeline::RingRun, Vec<sys::shots::Shot>),
+
     AgentRender(Value),
     AgentAsk(Value, tokio::sync::oneshot::Sender<bool>),
     AgentResolve,
@@ -182,7 +184,6 @@ enum PopupKey {
     Follow,
     Dismiss,
     Settings,
-    Send,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -222,6 +223,7 @@ impl Target {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum EscOwner {
+    RingWork,
     Menu,
     Popup,
     Tutorial,
@@ -261,6 +263,8 @@ struct RingState {
     touched: bool,
     style: Option<MenuStyle>,
     open_id: u64,
+    next_job: u64,
+    job: Option<pipeline::Invocation>,
     selection: Option<pipeline::Origin>,
     cap: Option<watch::Receiver<Option<String>>>,
     from_screen: bool,
@@ -277,6 +281,34 @@ struct RingState {
 }
 
 impl RingState {
+    fn accept_event(&self, event: Ev) -> Option<(Option<u64>, Ev)> {
+        match event {
+            Ev::Scoped(id, event) if self.job.as_ref().is_some_and(|j| j.accepts(id)) => {
+                Some((Some(id), *event))
+            }
+            Ev::Scoped(..) => None,
+            event => Some((None, event)),
+        }
+    }
+    fn resolve_pick(&self, v: &Value) -> Option<(usize, Option<usize>)> {
+        if v["invocation"].as_u64() != Some(self.open_id) {
+            return None;
+        }
+        let args = v["a"].as_array()?;
+        if !(2..=3).contains(&args.len()) || args.get(2).is_some_and(|x| !x.is_boolean()) {
+            return None;
+        }
+        let parent = args[0].as_str()?;
+        let i = self.items.iter().position(|a| a.id == parent)?;
+        let child = if args[1].is_null() {
+            None
+        } else {
+            let id = args[1].as_str()?;
+            Some(self.items[i].subs.iter().position(|a| a.id == id)?)
+        };
+        Some((i, child))
+    }
+
     fn prepare(&mut self, cfg: &Settings, profile_id: Option<String>, screen_text: Option<&str>) {
         let global = ring_actions(&cfg.custom_actions, &cfg.builtin_overrides);
         let visible = profile_id
@@ -321,6 +353,7 @@ impl RingState {
 
 struct CardState {
     generation: u64,
+    owner: Option<u64>,
     replace: Option<Arc<sys::capture::SelectionSource>>,
     replacing: Option<CancellationToken>,
     review: Option<pipeline::ReviewHandle>,
@@ -358,6 +391,7 @@ impl Default for CardState {
     fn default() -> Self {
         CardState {
             generation: 0,
+            owner: None,
             replace: None,
             replacing: None,
             confirmation_id: 0,
@@ -577,6 +611,7 @@ impl App {
     fn on_escape(&mut self) {
         match self.esc.last().copied() {
             Some(EscOwner::Menu) => self.ring_hide(),
+            Some(EscOwner::RingWork) => self.cancel_ring_work(),
             Some(EscOwner::Tutorial) => self.close_tutorial(),
             Some(EscOwner::Speech) => self.stop_speaking(),
             Some(EscOwner::Conversation) => self.vc_end(false),
@@ -635,6 +670,37 @@ impl App {
     }
 
     // ---- ring ----------------------------------------------------------------------------------
+
+    fn cancel_ring_work(&mut self) {
+        if let Some(job) = self.rs.job.take() {
+            job.cancel.cancel();
+            self.screen_tool = false;
+            if self.manual.is_some() && self.manual_speech.is_none() {
+                self.settle_manual(String::new());
+            }
+        }
+        self.release_escape(EscOwner::RingWork);
+    }
+    fn begin_ring_work(&mut self) -> pipeline::Invocation {
+        self.cancel_ring_work();
+        if self.cs.owner.is_some() {
+            self.close_popup();
+        }
+        self.rs.next_job += 1;
+        let job = pipeline::Invocation {
+            id: self.rs.next_job,
+            cancel: self.shared.begin(),
+        };
+        self.rs.job = Some(job.clone());
+        job
+    }
+    fn handoff(&mut self, job: pipeline::Invocation) -> pipeline::RingRun {
+        self.claim_escape(EscOwner::RingWork);
+        pipeline::RingRun {
+            shared: self.shared.clone(),
+            job,
+        }
+    }
 
     fn ring_open(&self) -> bool {
         self.ring.as_ref().is_some_and(|r| r.visible)
@@ -781,6 +847,7 @@ impl App {
     /// Opens the menu with an explicit text source (pre-captured, screen OCR, or captured on open).
     fn ring_show(&mut self, target: &EventLoopWindowTarget<Ev>, source: RingSource) {
         let activated = matches!(source, RingSource::Capture).then(sys::keys::grab_foreground);
+        let job = self.begin_ring_work();
         let cfg = self.shared.store.load_settings();
         let (from_screen, known_text, selection) = match source {
             RingSource::Capture => (
@@ -821,10 +888,9 @@ impl App {
             let shared = self.shared.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(CHORD_RELEASE);
-                let Some(text) = shared
-                    .capture
-                    .capture_bound(&origin.field, || !tx.is_closed())
-                else {
+                let Some(text) = shared.capture.capture_bound(&origin.field, || {
+                    !job.cancel.is_cancelled() && !tx.is_closed()
+                }) else {
                     return;
                 };
                 let _ = tx.send(Some(text.clone()));
@@ -887,7 +953,7 @@ impl App {
                 json!({"id": a.id, "label": a.label, "icon": a.icon, "subs": subs})
             })
             .collect();
-        let payload = json!({"actions": actions, "index": self.rs.index, "sub": self.rs.sub, "reveal": reveal,
+        let payload = json!({"invocation":self.rs.open_id,"actions": actions, "index": self.rs.index, "sub": self.rs.sub, "reveal": reveal,
             "origin": [self.rs.origin.0, self.rs.origin.1], "down": self.rs.down});
         if let Some(r) = self.ring.as_mut() {
             r.emit("menu-state", &payload);
@@ -895,6 +961,9 @@ impl App {
     }
 
     fn ring_hide(&mut self) {
+        if self.rs.cap.is_some() {
+            self.cancel_ring_work();
+        }
         self.rs.selection = None;
         self.rs.cap = None;
         self.rs.profile_id = None;
@@ -966,23 +1035,22 @@ impl App {
             return;
         }
         let ch = v["ch"].as_str().unwrap_or("");
-        let idx = v["a"][0].as_u64().map(|n| n as usize);
-        let sub = v["a"][1].as_u64().map(|n| n as usize);
+        if v["invocation"].as_u64() != Some(self.rs.open_id) {
+            return;
+        }
         match ch {
-            "ring-hover" => {
-                if let Some(i) = idx.filter(|&i| i < self.rs.items.len()) {
-                    sys::wheel::disarm_click();
-                    self.rs.touched = true;
-                    self.rs.index = i;
-                    self.rs.sub = sub.filter(|&k| k < self.rs.items[i].subs.len());
-                    self.rs.hide_at = Some(Instant::now() + AUTO_HIDE);
-                }
-            }
-            "ring-pick" => {
-                if let Some(i) = idx.filter(|&i| i < self.rs.items.len()) {
-                    sys::wheel::disarm_click();
-                    self.rs.touched = true;
+            "ring-hover" | "ring-pick" => {
+                let Some((i, sub)) = self.rs.resolve_pick(v) else {
+                    return;
+                };
+                sys::wheel::disarm_click();
+                self.rs.touched = true;
+                if ch == "ring-pick" {
                     self.pick(i, sub, v["a"][2].as_bool() == Some(true));
+                } else {
+                    self.rs.index = i;
+                    self.rs.sub = sub;
+                    self.rs.hide_at = Some(Instant::now() + AUTO_HIDE);
                 }
             }
             "ring-dismiss" => self.ring_hide(),
@@ -1011,6 +1079,7 @@ impl App {
     }
 
     fn badge_hide(&mut self) {
+        self.badge_gen += 1;
         self.badge_hide_at = None;
         self.badge_hovered = false;
         self.badge_text = None;
@@ -1122,7 +1191,7 @@ impl App {
         self.badge_hide_at = Some(Instant::now() + Duration::from_secs(4));
         if let Some(b) = self.badge.as_mut() {
             b.set_bounds(bx, by, bw, bh);
-            b.emit("badge-show", &json!({ "label": label }));
+            b.emit("badge-show", &json!({ "label": label,"invocation":gen }));
             b.show();
         }
         wheel::set_badge_rect(Some(wheel::RectI {
@@ -1135,6 +1204,9 @@ impl App {
     }
 
     fn badge_ipc(&mut self, target: &EventLoopWindowTarget<Ev>, v: &Value) {
+        if v["invocation"].as_u64() != Some(self.badge_gen) || self.badge_text.is_none() {
+            return;
+        }
         match v["ch"].as_str().unwrap_or("") {
             "badge-open" | "badge-run" => {
                 let Some((text, origin)) = self.badge_text.take() else {
@@ -1150,8 +1222,10 @@ impl App {
                     self.flash(target);
                 } else {
                     let (_, rx) = watch::channel(Some(text));
+                    let job = self.begin_ring_work();
+                    let run = self.handoff(job);
                     self.rt.spawn(pipeline::run_pick(
-                        self.shared.clone(),
+                        run,
                         self.badge_pick.clone(),
                         Some(rx),
                         Some(origin),
@@ -1239,11 +1313,16 @@ impl App {
         let Some(top) = self.rs.items.get(i) else {
             return;
         };
-        let a = sub.and_then(|k| top.subs.get(k)).unwrap_or(top).clone();
+        let Some(job) = self.rs.job.clone().filter(|j| !j.cancel.is_cancelled()) else {
+            return;
+        };
+        let Some(a) = sub.map_or(Some(top), |k| top.subs.get(k)).cloned() else {
+            return;
+        };
         let cap = self.rs.cap.take();
         let origin = self.rs.selection.take();
         self.ring_hide();
-        let shared = self.shared.clone();
+        let shared = self.handoff(job);
         let from_screen = std::mem::take(&mut self.rs.from_screen);
         self.rt.spawn(pipeline::run_pick(
             shared,
@@ -1325,8 +1404,17 @@ impl App {
     fn show_popup(
         &mut self,
         target: &EventLoopWindowTarget<Ev>,
+        popup: Popup,
+        cancel: Option<CancellationToken>,
+    ) {
+        self.show_scoped_popup(target, popup, cancel, None);
+    }
+    fn show_scoped_popup(
+        &mut self,
+        target: &EventLoopWindowTarget<Ev>,
         mut popup: Popup,
         cancel: Option<CancellationToken>,
+        scope: Option<u64>,
     ) {
         if let Popup::Confirm { id, .. } = &popup {
             if !self.shared.confirming(*id) {
@@ -1339,15 +1427,17 @@ impl App {
         {
             return;
         }
+        if self.cs.owner.is_some() && scope != self.cs.owner {
+            self.dismiss();
+        }
+        self.cs.owner = scope;
         if self.cs.kind == "confirm" && popup.kind() != "confirm" {
             self.shared
                 .answer_destination(self.cs.confirmation_id, false);
         }
         self.take_review();
         self.end_edit(false);
-        if let Some(c) = cancel {
-            self.cs.cancel = Some(c);
-        }
+        self.cs.cancel = cancel;
         self.retire_replace();
         self.cs.last_text.clear();
         if let Popup::Result { text, replace, .. } = &mut popup {
@@ -1424,8 +1514,7 @@ impl App {
         self.update_ticking();
     }
 
-    // Modifier-based global keys, bound only while the card is visible. Plain Enter/Esc would be swallowed in whatever app the user is typing in,
-    // so plain Enter is bound only while the send ask waits: the card never takes focus, and Enter is the key people press to answer it.
+    // Plain Enter must never approve an unfocused consent card.
     fn bind_popup_keys(&mut self, copy: bool, settings: bool, replace: bool, send: bool) {
         self.unbind_popup_keys();
         let mut ids = vec![];
@@ -1439,13 +1528,10 @@ impl App {
         if settings {
             want.push(("Control+Alt+S", PopupKey::Settings));
         }
-        if copy || self.cs.kind == "review" {
+        if copy || send || self.cs.kind == "review" {
             want.push(("Control+Alt+F", PopupKey::Follow));
         }
         want.push(("Control+Alt+D", PopupKey::Dismiss));
-        if send {
-            want.push(("Enter", PopupKey::Send));
-        }
         for (a, k) in want {
             if let Some(id) = self.reg(a, Target::Popup(k)) {
                 ids.push(id);
@@ -1496,9 +1582,6 @@ impl App {
             }
             PopupKey::Follow => self.start_edit(),
             PopupKey::Dismiss => self.dismiss(),
-            PopupKey::Send => self
-                .shared
-                .answer_destination(self.cs.confirmation_id, true),
             PopupKey::Settings => {
                 self.close_popup();
                 let _ = self.proxy.send_event(Ev::OpenSettings);
@@ -1529,6 +1612,9 @@ impl App {
     }
 
     fn dismiss(&mut self) {
+        if self.cs.owner.is_some() {
+            self.cancel_ring_work();
+        }
         // Dropping the unanswered channel stops review. Keep the turn token live
         // until Companion has handled its stopped event and restored the draft.
         if self.cs.review.is_some() {
@@ -1555,16 +1641,17 @@ impl App {
     }
 
     pub(crate) fn close_popup(&mut self) {
-        self.retire_replace();
         self.take_review();
         if self.cs.kind == "review" {
             if let Some(c) = self.card.as_mut() {
-                c.emit("review-clear", &Value::Null);
+                c.emit("review-clear", &json!({"invocation":self.cs.generation}));
             }
         }
         self.shared
             .answer_destination(self.cs.confirmation_id, false);
         self.end_edit(false);
+        self.retire_replace();
+        self.cs.owner = None;
         self.clear_auto_close();
         self.unbind_popup_keys();
         self.cs.grab = None;
@@ -1578,7 +1665,10 @@ impl App {
     // Explicit keyboard access to follow-up or review. Copy, Replace and Esc stay global
     // shortcuts, so they work while typing. The countdown and the pointer-follow stop, or the box would vanish or dodge mid-sentence.
     fn start_edit(&mut self) {
-        if self.cs.editing || !matches!(self.cs.kind, "result" | "review") || self.card.is_none() {
+        if self.cs.editing
+            || !matches!(self.cs.kind, "result" | "review" | "confirm")
+            || self.card.is_none()
+        {
             return;
         }
         self.cs.editing = true;
@@ -1591,7 +1681,10 @@ impl App {
         self.cs.fg = keys::grab_foreground();
         if let Some(c) = self.card.as_mut() {
             c.set_focusable(true);
-            c.emit("popup-edit", &json!(true));
+            c.emit(
+                "popup-edit",
+                &json!({"invocation":self.cs.generation,"editing":true}),
+            );
         }
     }
 
@@ -1604,7 +1697,10 @@ impl App {
         if let Some(c) = self.card.as_mut() {
             had_focus = c.is_focused();
             c.set_focusable(false);
-            c.emit("popup-edit", &json!(false));
+            c.emit(
+                "popup-edit",
+                &json!({"invocation":self.cs.generation,"editing":false}),
+            );
         }
         if had_focus {
             keys::restore_foreground(self.cs.fg);
@@ -1769,6 +1865,11 @@ impl App {
     }
 
     fn card_ipc(&mut self, msg: &Value) {
+        if msg["invocation"].as_u64() != Some(self.cs.generation)
+            || !self.card.as_ref().is_some_and(|c| c.visible)
+        {
+            return;
+        }
         let ch = msg["ch"].as_str().unwrap_or("");
         let a = &msg["a"][0];
         match ch {
@@ -1790,7 +1891,8 @@ impl App {
                     .filter(|q| self.cs.kind == "result" && self.cs.editing && !q.trim().is_empty())
                 {
                     self.end_edit(false);
-                    let shared = self.shared.clone();
+                    let job = self.begin_ring_work();
+                    let shared = self.handoff(job);
                     self.rt.spawn(pipeline::run_follow_up(
                         shared,
                         q.to_string(),
@@ -1807,6 +1909,7 @@ impl App {
             }
             // Hover pauses the countdown. The window never takes focus but still receives mouse events.
             "popup-hover" => self.apply_popup_hover(a),
+            "popup-cancel" if self.cs.owner.is_some() => self.dismiss(),
             "popup-cancel" => {
                 if self.cs.kind == "confirm" {
                     self.close_popup();
@@ -3446,6 +3549,10 @@ fn main() {
             }
             _ => return,
         };
+        let Some((scope,ev))=app.rs.accept_event(ev) else{return;};
+        if let Ev::Ipc(Win::Region(id,_),_) | Ev::Loaded(Win::Region(id,_))=&ev {
+            if !app.rs.job.as_ref().is_some_and(|j|j.accepts(*id)){return;}
+        }
         // A cancelled paste box must never submit into its replacement.
         if let Ev::Ipc(Win::Manual(generation), _) | Ev::Loaded(Win::Manual(generation)) = &ev {
             if app.manual.is_none() || *generation != app.manual_generation {
@@ -3666,7 +3773,7 @@ fn main() {
             Ev::PressVoice(_) => {}
             Ev::ScreenTool(id, cap) => app.start_screen_tool(id, cap),
             Ev::ScreensGrabbed(id, cap, shots) => app.screens_grabbed(target, id, cap, shots),
-            Ev::ScreenToolDone => app.screen_tool = false,
+
             Ev::AgentRender(v) => app.agent_render(target, v),
             Ev::AgentAsk(v, tx) => app.agent_ask(target, v, tx),
             Ev::AgentResolve => app.agent_resolve(false),
@@ -3708,7 +3815,7 @@ fn main() {
                     r.on_loaded();
                 }
             }
-            Ev::Loaded(Win::Region(i)) => app.region_loaded(i),
+            Ev::Loaded(Win::Region(_,i)) => app.region_loaded(i),
             Ev::Ipc(Win::Speech, body) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
                     app.speech_ipc(&v);
@@ -3723,7 +3830,7 @@ fn main() {
                     }
                 }
             }
-            Ev::Ipc(Win::Region(i), body) => {
+            Ev::Ipc(Win::Region(_,i), body) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
                     app.region_ipc(i, &v);
                 }
@@ -3836,7 +3943,7 @@ fn main() {
                 // The page knows what is under the pointer: it picks that action or closes the menu.
                 if app.shared.store.load_settings().hold_release {
                     if let Some(r) = app.ring.as_mut().filter(|r| r.visible) {
-                        r.emit("ring-release", &Value::Null);
+                        r.emit("ring-release", &json!(app.rs.open_id));
                     }
                 }
             }
@@ -3848,20 +3955,27 @@ fn main() {
             Ev::SelectionCandidate(x, y, text_cur) => app.on_selection_candidate(x, y, text_cur),
             Ev::ShowBadge(gen, x, y, text,origin) => app.show_badge(target, gen, x, y, text,origin),
             Ev::Replaced(generation,ok)=>app.replaced(generation,ok),
-            Ev::ShowPopup(p, cancel) => app.show_popup(target, p, cancel),
+            Ev::Scoped(..)=>{},
+            Ev::RingFinished(id)=>{
+                if app.rs.job.as_ref().is_some_and(|j|j.id==id){
+                    app.rs.job=None;app.screen_tool=false;
+                    app.release_escape(EscOwner::RingWork);
+                }
+            }
+            Ev::ShowPopup(p,cancel)=>app.show_scoped_popup(target,p,cancel,scope),
             Ev::ReviewClosed(id) => {
                 if app.cs.review.as_ref().is_some_and(|review| review.id == id) {
                     app.close_popup();
                 }
             }
             Ev::Partial(t) => {
-                if app.cs.kind == "loading" {
+                if app.cs.kind == "loading" && app.cs.owner==scope && app.cs.cancel.as_ref().is_some_and(|c|!c.is_cancelled()) {
                     if let Some(c) = app.card.as_mut() {
-                        c.emit("popup-partial", &Value::String(t));
+                        c.emit("popup-partial",&json!({"invocation":app.cs.generation,"text":t}));
                     }
                 }
             }
-            Ev::ClosePopup => app.close_popup(),
+            Ev::ClosePopup => if app.cs.owner==scope{app.close_popup();},
         }
     });
 }

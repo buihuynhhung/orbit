@@ -14,6 +14,7 @@ for (const chat of [true, false]) {
     const page = vm.createContext({ window, document: { addEventListener() {} }, $, copy,
       text: "sample", setTimeout() {}, clearTimeout() {}, copyRequest: 0 });
     vm.runInContext(read("bridge.js"), page);
+    if (!chat) window.__emit("popup-state", { invocation: 7 });
     const html = read(chat ? "chat/chat.html" : "result-popup/result.html");
     const start = html.indexOf(chat ? "copy.onclick =" : '$("copy").onclick =');
     assert.ok(start >= 0);
@@ -23,6 +24,7 @@ for (const chat of [true, false]) {
       assert.notEqual(label.textContent, "Copied");
       const msg = sent.shift();
       assert.equal(msg.ch, channel);
+      if (!chat) assert.equal(msg.invocation, 7);
       assert.deepEqual(msg.a, chat ? ["sample"] : []);
       assert.ok(msg.id);
       window.__resolve(msg.id, ok);

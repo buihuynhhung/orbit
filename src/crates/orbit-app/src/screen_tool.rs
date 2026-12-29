@@ -3,41 +3,44 @@
 //! a provider until the user picks an action on that text, and neither the picture nor the text is ever logged.
 //! Ported from `region-select.ts` and the screen-tool part of `main.ts`.
 use crate::overlay::{Overlay, Win};
-use crate::pipeline::{Popup, Shared};
+use crate::pipeline::{Popup, RingRun};
 use crate::sys::ocr::{recognize_text, OcrResult};
 use crate::sys::shots::{capture_all, Shot};
 use crate::sys::{clipboard, paths};
 use crate::{App, EscOwner, Ev};
 use orbit_core::region::{drag_rect, parse_drag, screenshot_name, to_image_rect, Rect, Size};
 use serde_json::Value;
-use std::sync::Arc;
+
 use std::time::{Duration, Instant};
 use tao::event_loop::EventLoopWindowTarget;
-use tokio::sync::watch;
 
 /// A forgotten overlay must not stay up if Esc could not be claimed.
 const AUTO_CANCEL: Duration = Duration::from_secs(60);
 
-pub type Cap = Option<watch::Receiver<Option<String>>>;
-
 pub struct RegionSession {
     wins: Vec<(Overlay, Shot)>,
     tool: String,
-    cap: Cap,
+    run: RingRun,
     started: Instant,
 }
 
 impl App {
     /// The pick of Screenshot or Screen text: capture every display first, then show one overlay per display.
-    pub(crate) fn start_screen_tool(&mut self, id: String, cap: Cap) {
+    pub(crate) fn start_screen_tool(&mut self, id: String, run: RingRun) {
         if self.screen_tool {
             return;
         }
         self.screen_tool = true;
         let shared = self.shared.clone();
         std::thread::spawn(move || {
+            if run.job.cancel.is_cancelled() {
+                return;
+            }
             let shots = capture_all();
-            let _ = shared.proxy.send_event(Ev::ScreensGrabbed(id, cap, shots));
+            shared.send(Ev::Scoped(
+                run.job.id,
+                Box::new(Ev::ScreensGrabbed(id, run, shots)),
+            ));
         });
     }
 
@@ -45,7 +48,7 @@ impl App {
         &mut self,
         target: &EventLoopWindowTarget<Ev>,
         id: String,
-        cap: Cap,
+        run: RingRun,
         shots: Vec<Shot>,
     ) {
         let action = if id == "ocr" {
@@ -75,7 +78,7 @@ impl App {
                 target,
                 self.proxy.clone(),
                 &mut self.web,
-                Win::Region(i as u8),
+                Win::Region(run.job.id, i as u8),
                 html,
                 (shot.width as f64 / s, shot.height as f64 / s),
             );
@@ -86,7 +89,7 @@ impl App {
         self.region = Some(RegionSession {
             wins,
             tool: id,
-            cap,
+            run,
             started: Instant::now(),
         });
         self.claim_escape(EscOwner::Region);
@@ -136,11 +139,10 @@ impl App {
     pub(crate) fn region_end(&mut self, shot: Option<Shot>) {
         let Some(s) = self.region.take() else { return };
         self.release_escape(EscOwner::Region);
-        let (tool, cap) = (s.tool, s.cap);
+        let (tool, run) = (s.tool, s.run);
         drop(s.wins);
         self.update_ticking();
-        let shared = self.shared.clone();
-        self.rt.spawn(finish_tool(shared, tool, cap, shot));
+        self.rt.spawn(finish_tool(run, tool, shot));
     }
 
     pub(crate) fn region_tick(&mut self, now: Instant) {
@@ -154,14 +156,14 @@ impl App {
     }
 }
 
-fn say(shared: &Shared, action: &str, message: &str) {
+fn say(shared: &RingRun, action: &str, message: &str) {
     shared.send_popup(Popup::Notice {
         action: action.into(),
         message: message.into(),
     });
 }
 
-fn fail(shared: &Shared, action: &str, message: &str) {
+fn fail(shared: &RingRun, action: &str, message: &str) {
     shared.send_popup(Popup::Error {
         action: action.into(),
         message: message.into(),
@@ -170,37 +172,40 @@ fn fail(shared: &Shared, action: &str, message: &str) {
     });
 }
 
-async fn finish_tool(shared: Arc<Shared>, id: String, cap: Cap, shot: Option<Shot>) {
+async fn finish_tool(shared: RingRun, id: String, shot: Option<Shot>) {
+    let ctrl = shared.job.cancel.clone();
+    if ctrl.is_cancelled() {
+        return;
+    }
     let action = if id == "ocr" {
         "Screen text"
     } else {
         "Screenshot"
     };
     let Some(shot) = shot else {
-        let _ = shared.proxy.send_event(Ev::ScreenToolDone);
         return; // cancelled
     };
     let Some(png) = shot.to_png() else {
         fail(&shared, action, "Could not capture the screen.");
-        let _ = shared.proxy.send_event(Ev::ScreenToolDone);
+
         return;
     };
     if id == "screenshot" {
-        // The ring may still be restoring the clipboard it borrowed to read the selection.
-        if let Some(mut rx) = cap {
-            while rx.borrow().is_none() && rx.changed().await.is_ok() {}
-        }
+        let dispatch = ctrl.clone();
         let s2 = shot.clone();
         let copied = tokio::task::spawn_blocking(move || {
-            clipboard::set_image(&s2.rgba, s2.width, s2.height, &png)
+            !dispatch.is_cancelled() && clipboard::set_image(&s2.rgba, s2.width, s2.height, &png)
         })
         .await
         .unwrap_or(false);
+        if ctrl.is_cancelled() {
+            return;
+        }
         let saved = shared
             .store
             .load_settings()
             .save_screenshots
-            .then(|| save_png(&shot));
+            .then(|| !ctrl.is_cancelled() && save_png(&shot));
         println!("action=screenshot save={}", saved.is_some());
         let note = screenshot_note(copied, saved);
         if copied || saved == Some(true) {
@@ -223,12 +228,11 @@ async fn finish_tool(shared: Arc<Shared>, id: String, cap: Cap, shot: Option<Sho
             OcrResult::Failed => fail(&shared, action, "Could not read the text in that area."),
             OcrResult::Text(t) if t.is_empty() => say(&shared, action, "No text found in that area."),
             OcrResult::Text(t) => {
-                let _ = shared.proxy.send_event(Ev::ClosePopup);
-                let _ = shared.proxy.send_event(Ev::ShowRingWithText(t)); // the usual actions, on this text
+                shared.send(Ev::ClosePopup);
+                shared.send(Ev::ShowRingWithText(t)); // the usual actions, on this text
             }
         }
     }
-    let _ = shared.proxy.send_event(Ev::ScreenToolDone);
 }
 
 fn save_png(shot: &Shot) -> bool {

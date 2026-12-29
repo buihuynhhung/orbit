@@ -8,7 +8,8 @@ function element() {
   const events = {};
   return {
     style: { setProperty() {} }, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
-    appendChild() {}, remove() {}, querySelector: element,
+    appendChild() {}, append(child) { child.parentElement = this; }, prepend() {}, remove() {},
+    replaceChildren() { this.textContent = ""; }, querySelector: element, querySelectorAll() { return []; },
     setAttribute(key, value) { this[key] = value; },
     removeAttribute(key) { delete this[key]; },
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
@@ -40,6 +41,87 @@ test("tray opt-in updates open Settings without saving stale fields", () => {
   assert.equal(saves, 1);
 });
 
+test("popup rejects stale streams and held confirmation keys while preserving copy", () => {
+  const nodes = {}, sent = [];
+  let focus;
+  const document = Object.assign(element(), {
+    querySelector: element, createElement: element,
+    getElementById: id => nodes[id] ??= Object.assign(element(), { focus() { focus = id; } })
+  });
+  const window = { addEventListener() {}, ipc: { postMessage: raw => sent.push(JSON.parse(raw)) } };
+  const page = vm.createContext({ window, document, requestAnimationFrame() {} });
+  vm.runInContext(read("bridge.js"), page);
+  vm.runInContext(read("result-popup/result.html").split("<script>")[1].split("</script>")[0], page);
+  const show = (kind, invocation, extra = {}) => window.__emit("popup-state", { kind, invocation, action: "fix", ...extra });
+  show("loading", 1);
+  show("loading", 2);
+  window.__emit("popup-partial", { invocation: 2, text: "new" });
+  window.__emit("popup-partial", { invocation: 1, text: "stale" });
+  assert.equal(nodes.body.textContent, "new");
+  show("result", 3, { text: "answer", canReplace: true });
+  window.__emit("replace-blocked", { invocation: 2, reason: "old" });
+  assert.match(nodes.keys.textContent, /Ctrl\+Alt\+V/);
+  window.__emit("replace-blocked", { invocation: 3, reason: "selection changed" });
+  assert.equal(nodes.keys.textContent, "selection changed");
+  assert.equal(nodes.copy.hidden, false);
+  assert.equal(nodes.body.textContent, "answer");
+  show("confirm", 4, { confirmationId: 42 });
+  window.__emit("popup-edit", { invocation: 3, editing: true });
+  assert.equal(focus, undefined);
+  window.__emit("popup-edit", { invocation: 4, editing: true });
+  assert.equal(focus, "cancel");
+  for (const key of ["Enter", " "]) {
+    let prevented = false;
+    document.fire("keydown", { key, repeat: true, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+  }
+  assert.deepEqual(sent, []);
+  nodes.send.onclick();
+  nodes.send.onclick();
+  assert.deepEqual(sent, [{ ch: "popup-send", invocation: 4, a: [42] }]);
+  document.fire("keydown", { key: " ", target: nodes.send });
+  show("review", 5, { id: 43, host: "test.invalid", input: "sample", files: [], history: [] });
+  let prevented = false;
+  document.fire("keyup", { key: " ", target: nodes.send, preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  window.__emit("review-clear", { invocation: 4 });
+  assert.equal(typeof nodes.send.onclick, "function");
+  document.fire("keydown", { key: "Enter", repeat: true, preventDefault() {} });
+  assert.equal(sent.length, 1);
+  nodes.send.onclick();
+  nodes.send.onclick();
+  assert.deepEqual(sent.slice(1), [{ ch: "popup-review", invocation: 5, a: [43, true, []] }]);
+  window.__emit("review-clear", { invocation: 5 });
+  assert.equal(nodes.send.onclick, null);
+});
+
+test("pointer gesture cannot confirm a replacement card or a reordered Ring item", () => {
+  const document = element(), sent = [];
+  const window = { ipc: { postMessage: raw => sent.push(JSON.parse(raw)) } };
+  vm.runInNewContext(read("bridge.js"), { window, document });
+  const actions = [{ id: "fix" }, { id: "explain" }];
+  const down = () => document.fire("pointerdown", { button: 0 });
+  const click = () => {
+    let stopped = false;
+    document.fire("click", { detail: 1, preventDefault() {}, stopImmediatePropagation() { stopped = true; } });
+    return stopped;
+  };
+  window.__emit("menu-state", { invocation: 2, actions, reveal: true });
+  down();
+  window.__emit("menu-state", { invocation: 2, actions: actions.slice().reverse() });
+  assert.equal(click(), true);
+  down();
+  assert.equal(click(), false);
+  window.__emit("popup-state", { invocation: 3 });
+  down();
+  window.__emit("popup-state", { invocation: 4 });
+  assert.equal(click(), true);
+  window.__emit("badge-show", { invocation: 7 });
+  window.orbit.badgeRun(true);
+  window.orbit.badgeOpen();
+  assert.deepEqual(sent, [{ ch: "badge-run", invocation: 7, a: [true] }]);
+});
+
 for (const style of ["menu", "list", "arc", "dock"]) {
   test(style + " refreshes key hints and ignores a release from the previous profile", () => {
     const nodes = {}, sent = [];
@@ -51,7 +133,9 @@ for (const style of ["menu", "list", "arc", "dock"]) {
     const page = vm.createContext({ window, document, innerWidth: 640, innerHeight: 480 });
     vm.runInContext(read("bridge.js"), page);
     vm.runInContext(read("radial-menu/" + style + ".html").split("<script>")[1].split("</script>")[0], page);
+    let invocation = 1;
     const open = (...ids) => window.__emit("menu-state", {
+      invocation: ++invocation,
       actions: ids.map(id => ({ id, label: id, subs: [] })), index: 0, reveal: true
     });
     const slots = () => vm.runInContext(style === "list" ? "rows" : "items", page);
@@ -61,23 +145,35 @@ for (const style of ["menu", "list", "arc", "dock"]) {
     // Rendering and navigating a profile must not dispatch a website, app or shortcut.
     const local = ["web", "launch", "combo"].map(id => ({ id, label: id, subs: [] }));
     for (const index of [0, 1, 2]) {
-      window.__emit("menu-state", { actions: local, index, reveal: index === 0 });
+      window.__emit("menu-state", { invocation, actions: local, index, reveal: index === 0 });
     }
     assert.deepEqual(sent, []);
-    window.__emit("ring-release");
-    assert.deepEqual(sent.splice(0), [{ ch: "ring-dismiss", a: [] }]);
+    window.__emit("ring-release", invocation);
+    assert.deepEqual(sent.splice(0), [{ ch: "ring-dismiss", invocation, a: [] }]);
     open("fix", "explain");
     point();
     open("explain", "fix");
     assert.equal(slots()[0]["aria-label"], "explain (key 1)");
-    window.__emit("ring-release");
+    window.__emit("ring-release", invocation - 1);
+    assert.deepEqual(sent, []);
+    window.__emit("ring-release", invocation);
     assert.equal(sent.pop().ch, "ring-dismiss");
+    open("explain", "fix");
     point();
-    window.__emit("ring-release");
-    assert.deepEqual(sent.pop(), { ch: "ring-pick", a: [0, null] });
+    window.__emit("ring-release", invocation);
+    assert.deepEqual(sent.pop(), { ch: "ring-pick", invocation, a: ["explain", null] });
+    window.__emit("ring-release", invocation);
+    assert.deepEqual(sent, []);
+    open("explain", "fix");
+    point();
+    window.__emit("menu-state", { invocation, index: 0, reveal: false,
+      actions: ["fix", "explain"].map(id => ({ id, label: id, subs: [] })) });
+    window.__emit("ring-release", invocation);
+    assert.deepEqual(sent.pop(), { ch: "ring-dismiss", invocation, a: [] });
+    open("explain", "fix");
     const target = style === "menu" ? vm.runInContext("stage", page) : slots()[0];
     target.fire("click", {button:0,ctrlKey:true,clientX:124,clientY:34,target:{closest:()=>null},stopPropagation() {}});
-    assert.deepEqual(sent.pop(), { ch: "ring-pick", a: [0, null, true] });
+    assert.deepEqual(sent.pop(), { ch: "ring-pick", invocation, a: ["explain", null, true] });
     const ids = Array.from({ length: 12 }, (_, i) => "custom" + i);
     open(...ids, "screenshot", "ocr");
     open(...ids.reverse(), "screenshot", "ocr");
@@ -88,13 +184,16 @@ for (const style of ["menu", "list", "arc", "dock"]) {
       { id: "explain", label: "Explain", subs: [] },
       { id: "fix", label: "Fix", subs: [{ id: "short", label: "Short" }] }
     ];
-    window.__emit("menu-state", { actions, index: 0, reveal: true });
-    window.__emit("menu-state", { actions, index: 1, sub: 0, reveal: false });
+    window.__emit("menu-state", { invocation: ++invocation, actions, index: 0, reveal: true });
+    window.__emit("menu-state", { invocation, actions, index: 1, sub: 0, reveal: false });
+    window.orbit.ringPick(3);
+    window.orbit.ringPick(1, 1);
+    assert.deepEqual(sent, []);
     const child = vm.runInContext(style === "menu" ? "subEls[0]" : "subs.els[0]", page);
     assert.equal(child["aria-label"], "Short");
     if (style === "menu") {
       nodes.stage.fire("click", { button: 0, target: { closest: () => null }, clientX: 124, clientY: 264 });
     } else child.fire("click", { button: 0, stopPropagation() {} });
-    assert.deepEqual(sent.pop(), { ch: "ring-pick", a: [1, 0] });
+    assert.deepEqual(sent.pop(), { ch: "ring-pick", invocation, a: ["fix", "short"] });
   });
 }

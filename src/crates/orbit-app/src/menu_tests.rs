@@ -136,3 +136,77 @@ fn profile_menu_fallback_keeps_global_capture_guards() {
         assert!(!state.apply_capture(state.open_id, "A longer sentence here."));
     }
 }
+
+#[test]
+fn ring_bridge_binds_generation_and_exact_ids() {
+    let mut state = RingState::default();
+    state.prepare(&settings(), Some("work".into()), None);
+    let msg = json!({"invocation":state.open_id,"a":["fix","short",false]});
+    assert_eq!(state.resolve_pick(&msg), Some((0, Some(0))));
+    for a in [
+        json!([0, 0]),
+        json!(["fix", "missing"]),
+        json!(["explain", "short"]),
+        json!(["fix", false]),
+        json!(["missing", null]),
+    ] {
+        assert_eq!(
+            state.resolve_pick(&json!({"invocation":state.open_id,"a":a})),
+            None
+        );
+    }
+    state.prepare(&settings(), Some("talk".into()), None);
+    assert_eq!(state.resolve_pick(&msg), None);
+}
+
+#[tokio::test]
+async fn scoped_ring_events_survive_pick_but_not_cancel_or_reopen() {
+    let job = pipeline::Invocation {
+        id: 7,
+        cancel: CancellationToken::new(),
+    };
+    let mut state = RingState {
+        job: Some(job.clone()),
+        ..Default::default()
+    };
+    let scoped = |ev| Ev::Scoped(7, Box::new(ev));
+    state.open_id += 1; // menu hidden on pick
+    assert!(state
+        .accept_event(scoped(Ev::Partial("live".into())))
+        .is_some());
+    job.cancel.cancel();
+    for id in [7, 8] {
+        if id == 8 {
+            state.job = Some(pipeline::Invocation {
+                id,
+                cancel: CancellationToken::new(),
+            });
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        for event in [
+            Ev::AskText(tx, None),
+            Ev::Partial("old".into()),
+            Ev::ClosePopup,
+            Ev::ShowPopup(
+                Popup::Confirm {
+                    id: 2,
+                    action: "fix".into(),
+                    provider: "test".into(),
+                    to: "example.invalid".into(),
+                },
+                None,
+            ),
+            Ev::ShowPopup(
+                Popup::Result {
+                    action: "fix".into(),
+                    text: "old".into(),
+                    replace: None,
+                },
+                None,
+            ),
+        ] {
+            assert!(state.accept_event(scoped(event)).is_none());
+        }
+        assert!(rx.await.is_err());
+    }
+}

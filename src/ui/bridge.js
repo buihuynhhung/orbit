@@ -6,14 +6,87 @@
   const on = (ch) => (cb) => {
     (listeners[ch] = listeners[ch] || []).push(cb);
   };
-  const send = (ch, ...a) => window.ipc.postMessage(JSON.stringify({ ch, a }));
+  // Slots are a rendering detail. Resolve them against the displayed menu, then
+  // pass the native host only the invocation and stable parent/child IDs.
+  let menu, menuDone = false, popup, badge, badgeDone = false;
+  // A press begun on one action or card must not activate another on release.
+  let surface, pressed, reordered = false;
+  const watchPress = () => {
+    document.addEventListener("pointermove", () => { reordered = false; }, true);
+    document.addEventListener("pointerdown", () => { pressed = surface; }, true);
+    const check = e => {
+      if (pressed !== undefined && pressed !== surface && (e.detail || e.type === "contextmenu")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      pressed = undefined;
+    };
+    document.addEventListener("click", check, true);
+    document.addEventListener("contextmenu", check, true);
+  };
+  const scope = ch => ch.startsWith("ring-") ? menu?.invocation
+    : ch.startsWith("popup-") ? popup : ch.startsWith("badge-") ? badge : undefined;
+  const post = (ch, a, id) => window.ipc.postMessage(JSON.stringify({ ch, a, id, invocation: scope(ch) }));
+  const send = (ch, ...a) => post(ch, a);
   const call = (ch, ...a) =>
     new Promise((resolve) => {
       const id = ++next;
       pending.set(id, resolve);
-      window.ipc.postMessage(JSON.stringify({ ch, a, id }));
+      post(ch, a, id);
     });
-  window.__emit = (ch, payload) => (listeners[ch] || []).forEach((f) => f(payload));
+  window.__emit = (ch, payload) => {
+    if (ch === "menu-state" || ch === "popup-state" || ch === "badge-show") {
+      const id = payload?.invocation;
+      if (!Number.isSafeInteger(id) || id < 0) return;
+      if (surface === undefined) watchPress();
+      if (ch === "menu-state") {
+        if (!Array.isArray(payload.actions) || id === 0) return;
+        if (payload.reveal) {
+          if (menu && id <= menu.invocation) return;
+          menuDone = false;
+        } else if (id !== menu?.invocation || menuDone) return;
+        menu = payload;
+        const order = JSON.stringify([id, menu.actions.map(a => [a.id, a.subs?.map(s => s.id)])]);
+        reordered = !menu.reveal && (reordered || surface !== order);
+        surface = order;
+      } else if (ch === "popup-state") {
+        if (id <= popup) return;
+        popup = id;
+        surface = id;
+      } else {
+        if (id <= badge) return;
+        badge = id;
+        badgeDone = false;
+        surface = id;
+      }
+    } else if (ch === "ring-release") {
+      if (!menu || menuDone || payload !== menu.invocation) return;
+      // Selection capture may have moved another action under a stationary pointer.
+      if (reordered) return window.orbit.ringDismiss();
+    } else if (ch === "popup-partial" || ch === "replace-blocked" || ch === "popup-edit" || ch === "review-clear") {
+      if (popup === undefined || payload?.invocation !== popup) return;
+      if (ch === "popup-edit") {
+        payload = payload.editing;
+        if (typeof payload !== "boolean") return;
+      } else if (ch !== "review-clear") {
+        payload = ch === "popup-partial" ? payload.text : payload.reason;
+        if (typeof payload !== "string") return;
+      }
+    }
+    (listeners[ch] || []).forEach((f) => f(payload));
+  };
+  const ringAction = (ch, index, sub, review) => {
+    if (!menu || menuDone || !Number.isInteger(index)) return;
+    const action = menu.actions[index];
+    if (!action?.id || (sub != null && (!Number.isInteger(sub) || !action.subs?.[sub]?.id))) return;
+    if (ch === "ring-pick") menuDone = true;
+    send(ch, action.id, sub == null ? null : action.subs[sub].id, ...(review ? [true] : []));
+  };
+  const badgeAction = (ch, ...a) => {
+    if (badge === undefined || badgeDone) return;
+    badgeDone = true;
+    send(ch, ...a);
+  };
   window.__resolve = (id, value) => {
     const r = pending.get(id);
     pending.delete(id);
@@ -22,8 +95,8 @@
   window.orbit = {
     onState: on("menu-state"),
     onBadge: on("badge-show"),
-    badgeOpen: () => send("badge-open"),
-    badgeRun: (review = false) => send("badge-run", review),
+    badgeOpen: () => badgeAction("badge-open"),
+    badgeRun: (review = false) => badgeAction("badge-run", review),
     badgeHover: (inside) => send("badge-hover", inside),
     onCompanion: on("companion-set"),
     companionOpen: () => send("companion-open"),
@@ -57,6 +130,7 @@
     companionImage: (dataUrl) => call("companion-image", dataUrl),
     onPopup: on("popup-state"),
     onPopupPartial: on("popup-partial"),
+    onReplaceBlocked: on("replace-blocked"),
     onPopupEdit: on("popup-edit"),
     popupCopy: () => call("popup-copy"),
     popupCancel: () => send("popup-cancel"),
@@ -173,11 +247,13 @@
     agentCancel: () => send("agent-cancel"),
     submitManual: (t) => send("manual-submit", t),
     cancelManual: () => send("manual-cancel"),
-    ringHover: (index, sub) => send("ring-hover", index, sub ?? null),
-    ringPick: (index, sub, review = false) => review
-      ? send("ring-pick", index, sub ?? null, true)
-      : send("ring-pick", index, sub ?? null),
-    ringDismiss: () => send("ring-dismiss"),
+    ringHover: (index, sub) => ringAction("ring-hover", index, sub),
+    ringPick: (index, sub, review = false) => ringAction("ring-pick", index, sub, review),
+    ringDismiss: () => {
+      if (!menu || menuDone) return;
+      menuDone = true;
+      send("ring-dismiss");
+    },
     // Sub-options of the highlighted action (#133), shared by the Stack, Arc and Dock. The page draws one (make, which also
     // places it) and says what a highlight shows (label); this keeps which one is highlighted or under the pointer.
     subMenu: ({ make, label }) => {
@@ -198,7 +274,7 @@
           const el = make(b, k, subs.length, i);
           el.setAttribute("role", "menuitem");
           el.setAttribute("aria-label", b.label);
-          el.addEventListener("pointermove", () => { if (k !== m.on) { m.select(k); send("ring-hover", m.parent, k); } });
+          el.addEventListener("pointermove", () => { if (k !== m.on) { m.select(k); window.orbit.ringHover(m.parent, k); } });
           el.addEventListener("pointerenter", () => (m.under = k));
           el.addEventListener("pointerleave", () => { if (m.under === k) m.under = -1; });
           el.addEventListener("click", (e) => { e.stopPropagation(); if (e.button === 0) window.orbit.ringPick(m.parent, k, e.ctrlKey); });

@@ -197,7 +197,7 @@
       <span id="copylabel">Copy</span> <kbd>Ctrl+Alt+C</kbd>
     </button>
   </div>
-  <div id="keys" hidden></div>
+  <div id="keys" aria-live="polite" hidden></div>
   <div id="timer" hidden aria-hidden="true"></div>
   <div id="grip" title="Drag to resize · double-click to fit the text" aria-hidden="true"><svg viewBox="0 0 18 18"><path d="M15 7L7 15M15 11.5L11.5 15"/></svg></div>
 </main>
@@ -270,7 +270,7 @@
 
   const where = (s) => (s.to ? s.provider + " · " + s.to : s.provider);
   function keysText(s) {
-    if (s.kind === "confirm") return "Enter sends · Esc cancels · Orbit asks once for each new destination";
+    if (s.kind === "confirm") return "Send also approves this destination for future requests.";
     if (s.kind === "result" && s.canReplace) return "Esc closes · Ctrl+Alt+V replaces your selection";
     return "Esc closes";
   }
@@ -392,7 +392,10 @@
     body.scrollTop = 0;
   }
   let copyRequest = 0;
+  // Space activates a native button on keyup. A new card invalidates the press.
+  let spaceOnSend = false;
   window.orbit.onPopup((s) => {
+    spaceOnSend = false;
     ++copyRequest;
     const card = $("card"), body = $("body");
     kind = s.kind;
@@ -420,11 +423,18 @@
     $("send").hidden = !review && s.kind !== "confirm";
     $("send").disabled = false;
     const confirmationId = s.confirmationId;
-    $("send").onclick = review ? () => decide(true) : () => window.orbit.popupSend(confirmationId);
+    $("send").onclick = review ? () => decide(true) : () => {
+      if (kind !== "confirm" || $("send").disabled) return;
+      $("send").disabled = true;
+      window.orbit.popupSend(confirmationId);
+    };
     $("keys").hidden = s.kind === "loading";
     $("keys").textContent = !review ? keysText(s)
       : s.rememberDestination ? "Send also approves this destination for future requests."
       : "Ctrl+Alt+F to inspect · Esc cancels · Send once";
+    if (kind === "confirm" || (review && s.rememberDestination)) {
+      $("keys").prepend("Ctrl+Alt+F → Tab → Enter · Esc · ");
+    }
     $("copy").hidden = s.kind !== "result";
     $("followup").hidden = s.kind !== "result";
     $("askrow").hidden = true;
@@ -467,8 +477,8 @@
 
   // The main process makes the window focusable only while the follow-up input is open, and says when it opens or closes.
   window.orbit.onPopupEdit((on) => {
-    if (kind === "review") {
-      if (on) ($("body").querySelector("summary") || $("cancel")).focus();
+    if (kind === "review" || kind === "confirm") {
+      if (on) ((kind === "review" && $("body").querySelector("summary")) || $("cancel")).focus();
       return;
     }
     $("askrow").hidden = !on;
@@ -477,7 +487,7 @@
     requestAnimationFrame(() => { fit(); requestAnimationFrame(hint); });
   });
   $("ask").addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.isComposing) return;
+    if (e.key !== "Enter" || e.isComposing || e.repeat) return;
     const q = $("ask").value.trim();
     if (q) window.orbit.popupFollowUp(q, e.ctrlKey);
   });
@@ -486,6 +496,11 @@
     if (q) window.orbit.popupFollowUp(q, true);
   };
   $("followup").onclick = () => window.orbit.popupAsk();
+  window.orbit.onReplaceBlocked(reason => {
+    if (kind !== "result") return;
+    $("keys").textContent = reason;
+    requestAnimationFrame(fit);
+  });
   // Streaming: the loading card turns into a growing answer, scrolled to the newest text.
   window.orbit.onPopupPartial((text) => {
     if (kind !== "loading") return;
@@ -544,7 +559,15 @@
   });
   $("cancel").onclick = () => kind === "review" ? decide(false) : window.orbit.popupCancel();
   document.addEventListener("keydown", e => {
+    if (e.key === " " && !e.repeat) spaceOnSend = e.target === $("send") && !e.isComposing;
+    if ((kind === "review" || kind === "confirm") && (e.key === "Enter" || e.key === " ") &&
+        (e.repeat || e.isComposing)) e.preventDefault();
     if (kind === "review" && e.key === "Escape") { e.preventDefault(); decide(false); }
+  });
+  document.addEventListener("keyup", e => {
+    if (e.key !== " ") return;
+    if (e.target === $("send") && !spaceOnSend) e.preventDefault();
+    spaceOnSend = false;
   });
   $("settings").onclick = () => window.orbit.popupSettings();
   $("fdec").onclick = () => { if (curSize > 12) { curSize -= 1; applyStyle(true); } };
