@@ -48,6 +48,24 @@ impl Capture {
     }
 
     pub fn capture_selection(&self) -> String {
+        self.capture_selection_for(keys::grab_foreground())
+    }
+
+    pub fn capture_selection_for(&self, source: isize) -> String {
+        // Native Wayland windows may have no X11 handle.
+        let current = || source == 0 || keys::grab_foreground() == source;
+        if !current() {
+            return String::new();
+        }
+        let text = self.read_selection(current);
+        if current() {
+            text
+        } else {
+            String::new()
+        }
+    }
+
+    fn read_selection(&self, current: impl Fn() -> bool) -> String {
         // A Wayland app's PRIMARY reaches X through the desktop, which owns it for every such app: it may be another app's.
         let wayland_app = crate::wayland::active() && crate::wayland::front_window() == 0;
         if !wayland_app {
@@ -78,6 +96,9 @@ impl Capture {
                 .find(|(t, _)| *t == atom)
                 .map(|(_, b)| b.clone())
         });
+        if !current() || front() != target {
+            return String::new();
+        }
         keys::send_copy();
         let deadline = Instant::now() + TIMEOUT;
         while Instant::now() < deadline {

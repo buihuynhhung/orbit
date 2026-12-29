@@ -1,6 +1,6 @@
 # Engineering roadmap
 
-The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.9.3](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.3). The next proposed milestone is [Intelligent Companion 2.0.0](#20-coordinated-voice-desktop-and-tool-workflows). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
+The [project status](PROJECT_STATUS.md) records releases and test evidence through [v1.9.3](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.3). The next proposed milestone is [Orbit 2.0](#ring-first). The [original roadmap](../documentation/08-roadmap.md) tracks the Rust port. Keep its historical phases intact. Record accepted behavior changes in [scope section 1.5](../documentation/01-vision-and-scope.md) and update the [parity ledger](../documentation/02-feature-parity-spec.md) with evidence.
 
 ## P0 · Address before the next release
 
@@ -108,7 +108,7 @@ Each release targets one complete user workflow. Versions through 1.9.3 have shi
 | [1.9.1](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.1) | AI tool calling | Let the model choose tools on one server for one turn. |
 | [1.9.2](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.2) | Automatic selection | Introduce automatic routing and explicit tool mentions. |
 | [1.9.3](https://github.com/buihuynhhung/orbit/releases/tag/v1.9.3) | MCP in Chat | Toggle MCP on or off and use @ to select a server for one message. |
-| 2.0.0 | Intelligent Companion | Coordinate voice, context and approved tools in one task. |
+| 2.0.0 | Ring-first | Select text and get help at the pointer while staying in the source app. |
 
 ## 1.1.0 · Smart Context
 
@@ -664,11 +664,32 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 - [x] Check default Off, automatic selection, duplicate server names, a one-message @ selection, Esc denial and reset on revocation in the embedded Chat tests. Exercise narrow and RTL layouts in isolated Edge.
 - [ ] Check focus, keyboard navigation and permission changes on native Windows, Linux X11 and GNOME Wayland desktops. Use a disposable account and synthetic data for a live server check. Record the OS, server and observed result.
 
-## 2.0.0 · Intelligent Companion
+## Ring-first
+
+Orbit 2.0 puts the selected text and the pointer at the center of the workflow. Chat, voice and experimental computer control remain optional.
+
+1. **Ring-first** (current). Teach selection and Ctrl+Alt+Space first. Keep the character off until enabled, honor saved preferences and protect focus, selection, clipboard and app profiles.
+2. **Smart Ring** (proposal). Review the baseline and independent audit before testing suggestions. Preserve user-defined actions and profile order.
+3. **Result Card** (proposal). Review answers beside the selection. Keep replacement explicit and check that the destination is still current.
+4. **Native acceptance**. In a disposable session, check fresh and upgraded settings, app switches, clipboard restoration, Escape, keyboard navigation, multiple monitors and scaling on each supported desktop.
+
+Proposed warm target is p95 ≤ 150 ms. After warm-up, measure at least 100 shortcut activations from hotkey receipt to the first visible menu frame. Report misses, cold starts and profile matching separately. Exclude provider time. The ignored `warm_ring_prepare_baseline` test measures in-memory menu preparation only.
+
+### Phase 1 acceptance
+
+The local Windows x64 debug fixture on the Phase 1 diff based on `60a86f1` measured p95 of 3.2 µs with defaults and 4.3 µs with a preselected profile (100 warm-ups and 1,000 samples each). This excludes shortcut delivery, app detection, selection capture, rendering and network requests. Native latency is still unmeasured.
+
+In a disposable desktop with synthetic text and no live credentials, check the following before accepting Phase 1.
+
+- Start a fresh portable copy. Check the tray, first tutorial step and absence of the character. Select text, press Ctrl+Alt+Space, navigate the Ring and dismiss with Escape. Check focus and selection in the source app.
+- Repeat with two app profiles and an unmatched app. Switch windows while capture is pending. Check for stale text, late reordering and changes to an unrelated clipboard copy.
+- Enable the character from the tray with Settings open. Check the shortcut, temporary hide, Settings opt-out and restart. Repeat with saved on/off values and a custom Ring shortcut.
+
+## Deferred proposals
 
 ### 20. Coordinated voice, desktop and tool workflows
 
-**Proposed.** Start with a text-only task using a mock MCP server. Check that denying a tool blocks dependent steps before adding voice and desktop control.
+**Deferred beyond the Ring baseline.** Start with a text-only task using a mock MCP server. Check that denying a tool blocks dependent steps before adding voice and desktop control.
 
 **Scope.** Combine profiles, privacy previews, model selection, optional history, voice, desktop control and MCP in one reviewable task. Show the proposed steps, data destinations and required permissions. Track confirmed outcomes and let users stop or revise a task. Keep each capability independently optional.
 

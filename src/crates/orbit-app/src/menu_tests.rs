@@ -19,6 +19,61 @@ fn ids(state: &RingState) -> Vec<&str> {
     state.items.iter().map(|a| a.id.as_str()).collect()
 }
 
+/// Synthetic CPU baseline only. No OS hotkey, foreground probe, WebView or provider.
+#[test]
+#[ignore = "manual local timing of warm menu preparation"]
+fn warm_ring_prepare_baseline() {
+    let mut state = RingState::default();
+    for (name, cfg, profile) in [
+        ("fresh", Settings::default(), None),
+        ("profile", settings(), Some("work")),
+    ] {
+        let mut samples = Vec::with_capacity(1000);
+        for i in 0..1100 {
+            let start = Instant::now();
+            state.prepare(&cfg, profile.map(str::to_owned), None);
+            std::hint::black_box(&state.items);
+            let elapsed = start.elapsed().as_nanos();
+            if i >= 100 {
+                samples.push(elapsed);
+            }
+        }
+        samples.sort_unstable();
+        println!(
+            "warm RingState::prepare {name} n=1000 p50={}ns p95={}ns",
+            samples[499], samples[949]
+        );
+        assert_eq!(
+            state.items[0].id,
+            if profile.is_some() {
+                "fix"
+            } else {
+                "translate"
+            }
+        );
+    }
+}
+
+#[test]
+fn ring_reopen_matches_current_application_and_discards_old_selection() {
+    let cfg = settings();
+    let mut state = RingState::default();
+    for (app, first) in [
+        ("editor", "fix"),
+        ("chat", "explain"),
+        ("unknown", "translate"),
+    ] {
+        let old = state.open_id;
+        let profile = cfg
+            .context_profiles
+            .matching_profile(app)
+            .map(|p| p.id.clone());
+        state.prepare(&cfg, profile, None);
+        assert!(!state.apply_capture(old, "word"));
+        assert_eq!(ids(&state)[0], first);
+    }
+}
+
 #[test]
 fn profile_menu_switches_only_at_open_and_keeps_children_and_tools() {
     let cfg = settings();

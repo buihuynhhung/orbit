@@ -70,6 +70,8 @@ Ayrıca <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Özetle*
 
 Orbit uygulamayı yerel olarak eşleştirir. Eşleşme yoksa genel menüyü gösterir. Eşleştirme sırasında program adı veya pencere başlığı yapay zekâ sağlayıcısına gönderilmez. Bağlam paylaşımı ayrı bir ayardır. Seçtiğiniz site, program veya klavye kısayolu hemen açılır veya çalıştırılır. [İngilizce kılavuz](https://orbitcompanion.vercel.app/en/guide/#profiles).
 
+İlk kurulumda metni seçin ve imlecin yanında halkayı açmak için **Ctrl+Alt+Space** tuşlarına basın. Karakter varsayılan olarak gizlidir. Ayarlar veya sistem tepsisinden açabilirsiniz. Güncellemeler kayıtlı tercihinizi korur.
+
 **Masaüstünde bir arkadaş.** Ekranın bir köşesinde küçük bir karakter (robot, kedi, kız veya kendi resminiz) durur. Tıkladığınızda, kullandığınız uygulamadan odağı almadan hemen üstünde bir sohbet paneli açılır. Yanıt bitince gülümser, hata olunca üzülür, 5 dakika sonra uyuklar ve günün saatine göre selam verir. Çift tıklama tam sohbet penceresini açar, sürükleyerek taşıyabilir, sağ tıklayarak gizleyebilirsiniz.
 
 <img src="media/readme/companion-moods.png" width="100%" alt="Arkadaş robot ve kız olarak Good morning diye selam veriyor; mutlu, üzgün ve uykulu halleri">

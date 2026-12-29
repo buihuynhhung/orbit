@@ -82,6 +82,8 @@ Orbit nhận diện ứng dụng ngay trên máy. Nếu không có hồ sơ phù
 
 ### Nhân vật đồng hành trên màn hình
 
+Khi mới cài, hãy chọn văn bản rồi nhấn **Ctrl+Alt+Space** để mở Ring ngay tại con trỏ. Nhân vật mặc định được ẩn. Bạn có thể bật trong Cài đặt hoặc từ khay hệ thống. Khi cập nhật, Orbit giữ lựa chọn bạn đã lưu.
+
 Một nhân vật nhỏ (robot, mèo, cô gái hoặc ảnh của riêng bạn) ngồi ở góc màn hình. Bấm vào nó, khung chat mở ngay phía trên mà không giành focus của ứng dụng bạn đang dùng. Nó cười khi trả lời xong, buồn khi gặp lỗi, ngủ gật sau 5 phút và chào theo giờ trong ngày. Bấm đúp mở cửa sổ chat đầy đủ, kéo để di chuyển, chuột phải để ẩn.
 
 <img src="media/readme/companion-moods.png" width="100%" alt="Nhân vật chào Good morning dưới dạng robot và cô gái, cùng các trạng thái vui, buồn và ngủ">

@@ -46,14 +46,20 @@ impl Capture {
 
     /// Returns the selected text, or "" if nothing could be captured.
     pub fn capture_selection(&self) -> String {
-        let read = self.uia.read(UIA_TIMEOUT);
-        if !read.trim().is_empty() {
-            return read;
-        }
-        let target = keys::grab_foreground();
-        clipboard::snapshot()
-            .and_then(|saved| clipboard::copied_text(&saved, target))
-            .unwrap_or_default()
+        self.capture_selection_for(keys::grab_foreground())
+    }
+
+    pub fn capture_selection_for(&self, source: isize) -> String {
+        read_selection(
+            source,
+            keys::grab_foreground,
+            || self.uia.read(UIA_TIMEOUT),
+            |target| {
+                clipboard::snapshot()
+                    .and_then(|saved| clipboard::copied_text(&saved, target))
+                    .unwrap_or_default()
+            },
+        )
     }
 
     /// Pastes `text` over the still-selected text in the focused app, then restores the clipboard.
@@ -80,5 +86,86 @@ impl Capture {
         std::thread::sleep(PASTE_SETTLE);
         clipboard::restore(&saved, version);
         true
+    }
+}
+
+fn read_selection(
+    source: isize,
+    foreground: impl Fn() -> isize,
+    read: impl FnOnce() -> String,
+    copy: impl FnOnce(isize) -> String,
+) -> String {
+    if source == 0 || foreground() != source {
+        return String::new();
+    }
+    let text = read();
+    if foreground() != source {
+        return String::new();
+    }
+    if !text.trim().is_empty() {
+        return text;
+    }
+    let copied = copy(source);
+    if foreground() == source {
+        copied
+    } else {
+        String::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn ring_capture_prefers_uia_and_checks_again_after_copy() {
+        let focus = Cell::new(10);
+        assert_eq!(
+            read_selection(10, || 10, || "selected".into(), |_| panic!()),
+            "selected"
+        );
+        assert_eq!(
+            read_selection(
+                10,
+                || 10,
+                String::new,
+                |id| {
+                    assert_eq!(id, 10);
+                    "copied".into()
+                }
+            ),
+            "copied"
+        );
+        assert!(read_selection(
+            10,
+            || focus.get(),
+            String::new,
+            |_| {
+                focus.set(20);
+                "late".into()
+            }
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn ring_capture_never_follows_focus_to_another_window() {
+        let focus = Cell::new(10);
+        for text in ["synthetic", ""] {
+            focus.set(10);
+            let selected = read_selection(
+                10,
+                || focus.get(),
+                || {
+                    focus.set(20);
+                    text.into()
+                },
+                |_| panic!("copy reached decoy"),
+            );
+            assert!(selected.is_empty());
+        }
+        assert!(read_selection(10, || 20, || panic!("read stale window"), |_| panic!()).is_empty());
+        assert!(read_selection(0, || 0, || panic!(), |_| panic!()).is_empty());
     }
 }

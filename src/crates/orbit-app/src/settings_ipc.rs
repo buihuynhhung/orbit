@@ -307,6 +307,17 @@ fn provider_id(v: &Value) -> Option<ProviderId> {
 }
 
 impl App {
+    /// Tray opt-in has the same shortcut reservation and rollback as a Settings save.
+    pub(super) fn enable_companion_from_tray(&mut self, mut next: Settings) -> Result<(), String> {
+        next.companion = true;
+        let shared = self.shared.clone();
+        self.save(&next, || shared.store.save_settings(&next))?;
+        if let Some(settings) = self.settings.as_ref() {
+            settings.eval("window.__emit('companion-enabled', true)");
+        }
+        Ok(())
+    }
+
     /// Moves one global shortcut. Returns an error message, or "" on success.
     pub(crate) fn bind_key(&mut self, role: &'static str, accel: &str, target: Target) -> String {
         if self
@@ -1387,9 +1398,29 @@ mod recoverable {
     }
 
     #[test]
+    fn ring_first_registers_companion_only_on_opt_in() {
+        let mut rt = Fake::default();
+        let mut cfg = Settings::default();
+        rt.save(&cfg, || Ok(())).unwrap();
+        assert_eq!(rt.active[&id("Control+Alt+Space")], Target::Ring);
+        assert_eq!(rt.active[&id(&cfg.chat_shortcut)], Target::Chat);
+        assert!(!rt.active.contains_key(&id(&cfg.companion_shortcut)));
+        cfg.companion = true;
+        rt.save(&cfg, || Ok(())).unwrap();
+        assert_eq!(rt.active[&id(&cfg.companion_shortcut)], Target::Companion);
+        cfg.companion = false;
+        rt.save(&cfg, || Ok(())).unwrap();
+        assert!(!rt.active.contains_key(&id(&cfg.companion_shortcut)));
+        assert_eq!(rt.active[&id("Control+Alt+Space")], Target::Ring);
+    }
+
+    #[test]
     fn swap_reuses_keys_and_retires_disabled_roles_after_commit() {
         let mut rt = Fake::default();
-        let mut next = Settings::default();
+        let mut next = Settings {
+            companion: true,
+            ..Settings::default()
+        };
         rt.save(&next, || Ok(())).unwrap();
         std::mem::swap(&mut next.shortcut, &mut next.speak_shortcut);
         next.companion = false;
@@ -1427,6 +1458,7 @@ mod recoverable {
             voice_commands: true,
             agent_control: true,
             companion_shortcut: "Alt+Shift+B".into(),
+            companion: true,
             ..Settings::default()
         };
         rt.blocked = Some(id(&next.companion_shortcut));

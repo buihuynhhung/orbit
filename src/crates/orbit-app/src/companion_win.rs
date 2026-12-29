@@ -332,6 +332,10 @@ impl App {
     /// Shows, moves or hides the companion to match the settings. Called after start-up, a settings save and the tray item.
     pub(crate) fn companion_sync(&mut self, target: &EventLoopWindowTarget<Ev>) {
         let cfg = self.shared.store.load_settings();
+        if !cfg.companion {
+            // A later explicit opt-in should also undo an earlier session-only hide.
+            self.companion.hidden = false;
+        }
         if !cfg.companion || self.companion.hidden {
             self.companion_panel_close();
             self.companion.saying = None;
@@ -477,15 +481,24 @@ impl App {
 
     /// The tray item: shows a hidden companion (turning it on if Settings had it off), or hides it.
     pub(crate) fn companion_toggle(&mut self, target: &EventLoopWindowTarget<Ev>) {
-        let mut cfg = self.shared.store.load_settings();
+        let cfg = self.shared.store.load_settings();
         let shown = cfg.companion && !self.companion.hidden;
         if shown {
             self.companion.hidden = true;
         } else {
             self.companion.hidden = false;
             if !cfg.companion {
-                cfg.companion = true;
-                let _ = self.shared.store.save_settings(&cfg);
+                if let Err(message) = self.enable_companion_from_tray(cfg) {
+                    self.show_popup(
+                        target,
+                        crate::pipeline::Popup::Notice {
+                            action: "Companion".into(),
+                            message,
+                        },
+                        None,
+                    );
+                    return;
+                }
             }
         }
         self.companion_sync(target);

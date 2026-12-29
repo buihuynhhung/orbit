@@ -63,7 +63,9 @@ pub fn build_steps(k: &TourKeys, lang: UiLang) -> Vec<TutorialStep> {
         action_id: None,
     };
     let mut v = vec![
-        step(Scene::Select, t("Select text anywhere"), t("In any app, a browser, a PDF or a chat, highlight the words you want help with.")),
+        step(Scene::Select, t("Select text anywhere"), format!("{} {} · {}",
+            t("In any app, a browser, a PDF or a chat, highlight the words you want help with."),
+            t("Open the ring"), k.ring)),
         step(Scene::Ring, t("Open the ring"), tv("Press {key}. The ring appears right under your pointer and follows it.", k.ring)),
         step(
             Scene::Ring,
@@ -157,6 +159,7 @@ mod tests {
     #[test]
     fn the_shortcuts_come_from_the_settings() {
         let s = build_steps(&keys(), UiLang::En);
+        assert!(s[0].body.contains("Open the ring · Control+Alt+Space"));
         assert_eq!(
             s[1].body,
             "Press Control+Alt+Space. The ring appears right under your pointer and follows it."
@@ -166,6 +169,12 @@ mod tests {
             .any(|x| x.scene == Scene::Chat && x.body.contains("Press Alt+Q ")));
         let mut k = keys();
         k.ring = "Control+Alt+Shift+Space";
+        for lang in [UiLang::En, UiLang::Fr, UiLang::Fa] {
+            let intro = build_steps(&k, lang);
+            assert!(intro[0].body.contains(k.ring));
+            assert_eq!(intro[0].scene, Scene::Select);
+            assert_eq!(intro[1].scene, Scene::Ring);
+        }
         assert!(build_steps(&k, UiLang::En)[1]
             .body
             .contains("Control+Alt+Shift+Space"));

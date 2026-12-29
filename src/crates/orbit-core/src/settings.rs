@@ -363,7 +363,7 @@ impl Default for Settings {
             menu_scale: DEFAULT_MENU_SCALE,
             popup_width: 0,
             popup_height: 0,
-            companion: true,
+            companion: false,
             companion_skin: crate::companion::DEFAULT_SKIN.into(),
             companion_size: crate::companion::DEFAULT_SIZE,
             companion_x: crate::companion::AUTO,
@@ -1797,6 +1797,26 @@ mod tests {
                 &Settings::default()
             )
             .is_err());
+        }
+    }
+
+    #[test]
+    fn ring_first_defaults_preserve_saved_companion_choices() {
+        for fresh in [Settings::default(), migrate_settings(&json!({}))] {
+            assert!(!fresh.companion);
+            assert_eq!(fresh.menu_style, MenuStyle::Ring);
+            assert_eq!(fresh.shortcut, "Control+Alt+Space");
+            assert!(!fresh.agent_control && !fresh.voice_commands && !fresh.companion_see_window);
+        }
+        for enabled in [true, false] {
+            let saved = migrate_settings(
+                &json!({"companion":enabled,"shortcut":"Control+Shift+Space","menuStyle":"list"}),
+            );
+            let patched =
+                validate_settings_with_current(&json!({"history":false}), &saved).unwrap();
+            assert_eq!(patched.companion, enabled);
+            assert_eq!(patched.shortcut, saved.shortcut);
+            assert_eq!(patched.menu_style, MenuStyle::List);
         }
     }
 

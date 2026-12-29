@@ -74,6 +74,7 @@
     popupGrab: (kind) => send("popup-grab", kind),
     popupStyle: (s) => send("popup-style", s),
     getSettings: () => call("settings-get"),
+    onCompanionEnabled: on("companion-enabled"),
     speechModelStatus: () => call("settings-speech-model-status"),
     profileApps: () => call("settings-profile-apps"),
     approvedDestinations: () => call("settings-destinations"),

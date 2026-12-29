@@ -772,6 +772,8 @@ impl App {
 
     /// Opens the menu with an explicit text source (pre-captured, screen OCR, or captured on open).
     fn ring_show(&mut self, target: &EventLoopWindowTarget<Ev>, source: RingSource) {
+        let capture_source =
+            matches!(&source, RingSource::Capture).then(sys::keys::grab_foreground);
         let cfg = self.shared.store.load_settings();
         let (from_screen, known_text) = match source {
             RingSource::Capture => (false, None),
@@ -802,12 +804,12 @@ impl App {
         self.rs.cap = Some(rx);
         if let Some(t) = known_text {
             let _ = tx.send(Some(t)); // the text is already known
-        } else {
+        } else if let Some(source) = capture_source {
             // Capture the selection once the ring is up, then move the relevant actions first.
             let shared = self.shared.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(CHORD_RELEASE);
-                let text = shared.capture.capture_selection();
+                let text = shared.capture.capture_selection_for(source);
                 let _ = tx.send(Some(text.clone()));
                 let _ = shared.proxy.send_event(Ev::Captured(id, text));
             });
@@ -3078,6 +3080,7 @@ fn main() {
     let shared = Arc::new(Shared::new(proxy.clone(), store, Capture::new()));
     let ui_lang = current_ui(&shared.store);
     overlay::set_ui_lang(ui_lang);
+    let cfg = shared.store.load_settings();
 
     // Tray.
     let menu = tray_icon::menu::Menu::new();
@@ -3112,7 +3115,15 @@ fn main() {
         None,
     );
     let companion_item = tray_icon::menu::MenuItem::new(
-        orbit_core::i18n::tr(ui_lang, "Hide companion", &[]),
+        orbit_core::i18n::tr(
+            ui_lang,
+            if cfg.companion {
+                "Hide companion"
+            } else {
+                "Show companion"
+            },
+            &[],
+        ),
         true,
         None,
     );
@@ -3268,7 +3279,6 @@ fn main() {
         proxy,
     };
 
-    let cfg = shared.store.load_settings();
     // Bind each on its own so one taken shortcut does not leave the others dead.
     let mut keys = vec![
         ("ring", cfg.shortcut.clone(), Target::Ring),

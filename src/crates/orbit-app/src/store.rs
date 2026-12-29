@@ -467,6 +467,30 @@ pub(crate) mod recoverable {
     }
 
     #[test]
+    fn ring_first_fresh_store_and_legacy_restart() {
+        let Temp(ref store) = Temp::new();
+        assert!(!store.load_settings().companion);
+        for enabled in [true, false] {
+            let file = store.dir.join("settings.json");
+            fs::write(&file,json!({"companion":enabled,"companionSize":96,"shortcut":"Control+Shift+Space","futureFlag":true}).to_string()).unwrap();
+            let cfg = store.load_settings();
+            assert_eq!(cfg.companion, enabled);
+            assert_eq!(cfg.shortcut, "Control+Shift+Space");
+            let next = orbit_core::settings::validate_settings_with_current(
+                &json!({"menuScale":110}),
+                &cfg,
+            )
+            .unwrap();
+            store.save_settings(&next).unwrap();
+            assert_eq!(store.load_settings().companion, enabled);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&fs::read(file).unwrap()).unwrap()["futureFlag"],
+                true
+            );
+        }
+    }
+
+    #[test]
     fn ov02_speech_restart_preserves_local_selection_and_opaque_data() {
         use orbit_core::settings::validate_settings_with_current as patch;
         let tmp = Temp::new();

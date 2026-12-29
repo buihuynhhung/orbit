@@ -84,6 +84,8 @@ Matching a profile does not share the program name or window title with a provid
 
 ### A companion on your desktop
 
+On a fresh install, select text and press **Ctrl+Alt+Space** to open the Ring at the pointer. The character starts hidden. Enable it in Settings or from the tray. Orbit keeps your saved choice when you update.
+
 A small character (robot, cat, girl or a picture of your own) sits in a corner of the screen. Click it and a chat panel opens right above it, without taking focus from the app you are in. It smiles when an answer is done, droops on an error, falls asleep after 5 minutes and greets you by the time of day. Double-click opens the full chat, drag moves it, right-click hides it.
 
 <img src="media/readme/companion-moods.png" width="100%" alt="The companion greeting with Good morning, as a robot and as a girl, and its happy, sad and asleep moods">

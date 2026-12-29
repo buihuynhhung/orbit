@@ -350,7 +350,7 @@
         </div>
         <div class="row">
           <label class="name" for="companion">Companion<small>A character in a corner of the screen. Click it for the actions on the text you selected, double-click it to chat, drag it to move it, right-click it to hide it (the tray icon shows it again)</small></label>
-          <div class="ctl"><input id="companion" class="switch" type="checkbox" role="switch" aria-checked="true" /></div>
+          <div class="ctl"><input id="companion" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
         </div>
         <div class="row" id="companionrow">
           <label class="name" for="companionskin">Character<small>A built-in character, or your own picture (PNG, GIF, WebP or JPEG, 4 MB at most; an animated GIF moves)</small></label>
@@ -2449,6 +2449,12 @@
   };
   $("mousetrig").onchange = () => { showHold(); save(); };
   // Fork: the companion.
+  window.orbit.onCompanionEnabled(enabled => {
+    if (enabled !== true) return;
+    $("companion").checked = true;
+    $("companion").setAttribute("aria-checked", "true");
+    showCompanion();
+  });
   function showCompanion() {
     const on = $("companion").checked;
     $("companionrow").style.display = on ? "" : "none";
