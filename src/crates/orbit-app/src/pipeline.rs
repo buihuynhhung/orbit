@@ -92,7 +92,26 @@ struct Pull {
 }
 
 #[derive(Clone)]
+struct ResultRoute {
+    endpoint: orbit_core::chat_route::EndpointKey,
+    model: String,
+}
+impl ResultRoute {
+    fn resolved(cfg: &Settings, route: &Route) -> Option<Self> {
+        Some(Self {
+            endpoint: orbit_core::chat_route::EndpointKey::from_settings(cfg, route.provider)
+                .ok()?,
+            model: route.model.clone(),
+        })
+    }
+    fn needs_transfer(&self, next: &Self) -> bool {
+        self.endpoint != next.endpoint
+    }
+}
+
+#[derive(Clone)]
 struct LastRun {
+    route: ResultRoute,
     id: String,
     input: String,
     base: CompletionRequest,
@@ -103,6 +122,7 @@ struct LastRun {
 
 /// Each worker owns its prepared data, separate from the editable UI draft.
 struct Pending {
+    transfer_from: Option<ResultRoute>,
     invocation: Option<u64>,
     data: Option<Prepared>,
     cancel: CancellationToken,
@@ -111,6 +131,7 @@ struct Pending {
 impl Pending {
     fn new(data: Prepared, cancel: CancellationToken) -> Self {
         Self {
+            transfer_from: None,
             invocation: None,
             data: Some(data),
             cancel,
@@ -456,6 +477,9 @@ impl Pending {
         use orbit_core::chat_route::EndpointKey;
         use orbit_core::privacy::Flow;
         let ctrl = self.cancel.clone();
+        let ring = self.invocation.is_some();
+        let transfer = self.transfer_from.clone();
+        reviewing |= transfer.is_some();
         loop {
             let Some(data) = self.active() else {
                 return Ok(None);
@@ -469,6 +493,15 @@ impl Pending {
                 && !initial_approved;
             if reviewing || remember {
                 let decision = wait_review(data, &ctrl, |mut payload, answer| {
+                    if let Some(from) = &transfer {
+                        let ep = &from.endpoint;
+                        payload["transfer"] = json!({
+                            "fromProvider":label_of(ep.provider()),"fromModel":from.model,
+                            "fromHost":ep.host(),"fromPort":ep.port(),"fromLocal":ep.is_local(),
+                            "localToRemote":ep.is_local() && !data.route().destination.local,
+                            "includePrior":true
+                        });
+                    }
                     if remember {
                         payload["rememberDestination"] = json!(true);
                     }
@@ -525,6 +558,13 @@ impl Pending {
             }
             let approval_revoked = initial_approved && !host_approved(&route.destination.host);
             let changed = review_changed(data, cfg, &next);
+            if ring
+                && (changed
+                    || approval_revoked
+                    || (!reviewing && route.needs_destination_approval() && !initial_approved))
+            {
+                return Err(route_changed());
+            }
             if !changed && !approval_revoked {
                 return build(cfg, route).map(Some);
             }
@@ -829,6 +869,13 @@ async fn captured(cap: Option<watch::Receiver<Option<String>>>) -> Option<String
     }
 }
 
+fn route_changed() -> ProviderError {
+    ProviderError::new(
+        ErrorKind::Provider,
+        "Destination or privacy settings changed. Start a new request.",
+    )
+}
+
 fn transform_source(id: &str, source: Source, verified: bool) -> bool {
     verified
         && source == Source::Selection
@@ -905,6 +952,14 @@ impl RingRun {
     }
     fn fail(&self, e: &ProviderError, id: &str, provider: &str) {
         failure(self, Some(self.job.id), e, id, provider);
+    }
+    fn valid_dispatch(&self, data: &Prepared, cfg: &Settings, reviewing: bool) -> bool {
+        let route = data.route();
+        !review_changed(data, cfg, &self.store.load_settings())
+            && (reviewing
+                || !route.needs_destination_approval()
+                || self.store.destination_approved(&route.destination.host))
+            && !self.job.cancel.is_cancelled()
     }
     fn remember(&self, result: LastRun) -> bool {
         let mut last = self.last.lock().unwrap();
@@ -1014,6 +1069,9 @@ pub(crate) async fn run_pick(
 
     let mut cfg = shared.store.load_settings();
     let route = Route::resolve(&cfg, Some(&id));
+    let Some(result_route) = ResultRoute::resolved(&cfg, &route) else {
+        return shared.fail(&route_changed(), &id, &label_of(route.provider));
+    };
     let pid = route.provider;
     let label = label_of(pid);
     let to = &route.destination;
@@ -1039,7 +1097,7 @@ pub(crate) async fn run_pick(
         .and_then(|o| o.context.clone())
         .filter(|c| cfg.permits_context(c));
     let mut pending = Pending::new(
-        Prepared::action(route, &base, source, context.clone()),
+        Prepared::action(route, &base, source, context),
         ctrl.clone(),
     );
     pending.invocation = Some(shared.job.id);
@@ -1057,6 +1115,9 @@ pub(crate) async fn run_pick(
             message: "The original selection changed. Nothing was sent.".into(),
         });
         return;
+    }
+    if !shared.valid_dispatch(ready, &cfg, reviewing) {
+        return shared.fail(&route_changed(), &id, &label);
     }
     let label = label_of(ready.route().provider);
     shared.send(Ev::ShowPopup(
@@ -1098,11 +1159,12 @@ pub(crate) async fn run_pick(
                 .map(|o| o.field)
                 .filter(|f| transform_source(&id, source, f.editable()) && f.current());
             if !shared.remember(LastRun {
+                route: result_route,
                 id: id.clone(),
                 input: text.clone(),
                 base,
                 source,
-                context,
+                context: ready.context().cloned(),
                 result: result.clone(),
             }) {
                 return;
@@ -1144,10 +1206,22 @@ pub(crate) async fn run_follow_up(shared: RingRun, question: String, manual: boo
     ); // never the text
     let mut cfg = shared.store.load_settings();
     let route = Route::resolve(&cfg, Some(&prev.id));
+    let Some(result_route) = ResultRoute::resolved(&cfg, &route) else {
+        return shared.fail(&route_changed(), &prev.id, &label_of(route.provider));
+    };
+    let transfer = prev.route.needs_transfer(&result_route);
+    // Voice instructions can contain private material outside the reviewed selection.
+    if transfer && prev.source == Source::Voice {
+        shared.send_popup(Popup::Notice {
+            action: prev.id,
+            message: "The voice destination changed. Start a new request.".into(),
+        });
+        return;
+    }
     let pid = route.provider;
     let label = label_of(pid);
     let to = &route.destination;
-    let reviewing = needs_review(&route, manual);
+    let reviewing = transfer || needs_review(&route, manual);
     if !reviewing
         && route.needs_destination_approval()
         && !destination_ok(&shared, Some(&shared.job), &prev.id, &label, to).await
@@ -1178,6 +1252,7 @@ pub(crate) async fn run_follow_up(shared: RingRun, question: String, manual: boo
     };
     let mut pending = Pending::new(req, ctrl.clone());
     pending.invocation = Some(shared.job.id);
+    pending.transfer_from = transfer.then(|| prev.route.clone());
     let provider = match pending.authorize(&shared, &mut cfg, reviewing, None).await {
         Ok(Some(p)) => p,
         Ok(None) => return,
@@ -1186,6 +1261,9 @@ pub(crate) async fn run_follow_up(shared: RingRun, question: String, manual: boo
     let Some(ready) = pending.active() else {
         return;
     };
+    if !shared.valid_dispatch(ready, &cfg, reviewing) {
+        return shared.fail(&route_changed(), &prev.id, &label);
+    }
     let label = label_of(ready.route().provider);
     shared.send(Ev::ShowPopup(
         Popup::Loading {
@@ -1214,6 +1292,8 @@ pub(crate) async fn run_follow_up(shared: RingRun, question: String, manual: boo
                 });
             }
             if !shared.remember(LastRun {
+                route: result_route,
+                context: ready.context().cloned(),
                 result: result.clone(),
                 ..prev.clone()
             }) {
@@ -2185,7 +2265,11 @@ pub async fn run_voice(
     }
     match result {
         Ok(result) => {
+            let Some(route) = ResultRoute::resolved(&cfg, &Route::resolve(&cfg, None)) else {
+                return;
+            };
             *shared.last.lock().unwrap() = Some(LastRun {
+                route,
                 id: "voice".into(),
                 input: selection.clone(),
                 base,
@@ -2239,6 +2323,26 @@ mod privacy8 {
     use super::*;
 
     #[test]
+    fn ring_followup_transfer_requires_endpoint_not_model_change() {
+        let cfg = Settings::default();
+        let route = |pid, model| {
+            ResultRoute::resolved(&cfg, &Route::resolve_for(&cfg, pid, model)).unwrap()
+        };
+        let a = route(ProviderId::Ollama, "a");
+        assert!(!a.needs_transfer(&route(ProviderId::Ollama, "b")));
+        let b = route(ProviderId::Openai, "b");
+        assert!(a.needs_transfer(&b));
+        assert!(b.needs_transfer(&route(ProviderId::Gemini, "b")));
+        let path = |s: &str| {
+            let mut cfg = custom(1234);
+            cfg.custom_url = format!("https://example.invalid/{s}");
+            ResultRoute::resolved(&cfg, &Route::resolve(&cfg, None)).unwrap()
+        };
+        assert!(path("one").needs_transfer(&path("two")));
+        assert!(!path("one").needs_transfer(&path("one")));
+    }
+
+    #[test]
     fn panel_router_is_scoped_to_send_and_only_proposes_the_approved_user_text() {
         let question = "Could you arrange these windows side by side?";
         let req = CompletionRequest {
@@ -2283,6 +2387,134 @@ mod privacy8 {
             ([127, 0, 0, 1], 0).into(),
         ];
         tokio::net::TcpListener::bind(addresses).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn ring_followup_transfer_reviews_exact_input_and_never_reuses_consent() {
+        use orbit_core::privacy::PreviewMode;
+        let _lock = LOOPBACK.lock().await;
+        let socket = loopback().await;
+        let base = build_request("fix", "RING_SELECTION", "en", &[], &Default::default()).unwrap();
+        for case in [
+            "deny",
+            "cancel",
+            "endpoint",
+            "model",
+            "revoked",
+            "approved_remote",
+            "local_remote",
+            "wire",
+            "omit",
+            "same",
+        ] {
+            let mut cfg = fixture_config(&socket);
+            if !matches!(case, "wire" | "omit" | "same") {
+                cfg.custom_url = "https://second.invalid/private-path".into();
+            }
+            cfg.request_preview = if case == "approved_remote" {
+                PreviewMode::Standard
+            } else {
+                PreviewMode::Accept
+            };
+            let mut next = cfg.clone();
+            if case == "endpoint" {
+                next.custom_url.push_str("/changed");
+            }
+            if case == "model" {
+                next.model = "different".into();
+            }
+            let mut old = cfg.clone();
+            if case == "local_remote" {
+                old.provider = ProviderId::Ollama;
+            } else if case != "same" {
+                old.custom_url = "https://first.invalid/private-source".into();
+            }
+            let prior = ResultRoute::resolved(&old, &Route::resolve(&old, Some("fix"))).unwrap();
+            let route = Route::resolve(&cfg, Some("fix"));
+            let new = ResultRoute::resolved(&cfg, &route).unwrap();
+            let data = Prepared::follow_up(
+                route,
+                &base,
+                Source::Selection,
+                None,
+                "RING_PREVIOUS",
+                "RING_QUESTION",
+            )
+            .unwrap();
+            let token = CancellationToken::new();
+            let mut pending = Pending::new(data, token.clone());
+            pending.invocation = Some(9);
+            pending.transfer_from = prior.needs_transfer(&new).then_some(prior);
+            let mut reviews = 0;
+            let mut builds = 0;
+            let mut checks = 0;
+            let outcome = pending
+                .authorize_checked(
+                    &mut cfg,
+                    false,
+                    None,
+                    |ev| {
+                        if let Ev::ShowPopup(Popup::Review { payload, handle }, _) = ev {
+                            reviews += 1;
+                            assert_eq!(reviews, 1);
+                            assert_eq!(payload["selection"], "RING_SELECTION");
+                            assert_eq!(payload["previous"], "RING_PREVIOUS");
+                            assert_eq!(payload["input"], "RING_QUESTION");
+                            assert_eq!(
+                                payload["transfer"]["localToRemote"],
+                                case == "local_remote"
+                            );
+                            assert!(!payload.to_string().contains("private-"));
+                            assert!(!handle.remember);
+                            if case == "cancel" {
+                                token.cancel();
+                                return;
+                            }
+                            let omit = if case == "omit" {
+                                vec!["previous"]
+                            } else {
+                                vec![]
+                            };
+                            let args =
+                                if matches!(case, "deny" | "approved_remote" | "local_remote") {
+                                    json!([handle.id, false])
+                                } else {
+                                    json!([handle.id, true, omit])
+                                };
+                            let answer = handle.decide(&args).unwrap();
+                            handle.answer.send(answer).unwrap();
+                        }
+                    },
+                    || next.clone(),
+                    |cfg, r| {
+                        builds += 1;
+                        assert!(matches!(case, "wire" | "omit" | "same"));
+                        provider_for(cfg, r.provider, &r.model, |_| None)
+                    },
+                    |_| true,
+                    |_| {
+                        checks += 1;
+                        case != "revoked" || checks == 1
+                    },
+                )
+                .await;
+            assert_eq!(reviews, usize::from(case != "same"), "{case}");
+            if matches!(case, "wire" | "omit" | "same") {
+                let provider = outcome.unwrap().unwrap();
+                let request = pending.active().unwrap().request();
+                let (reply, body) = tokio::time::timeout(Duration::from_secs(5), async {
+                    tokio::join!(provider.complete(request, &token, None), receive(&socket))
+                })
+                .await
+                .unwrap();
+                assert_eq!(reply.unwrap(), "ok");
+                assert!(body.contains("RING_SELECTION") && body.contains("RING_QUESTION"));
+                assert_eq!(body.contains("RING_PREVIOUS"), case != "omit");
+            } else {
+                assert_eq!(builds, 0);
+                assert!(!matches!(outcome, Ok(Some(_))));
+            }
+        }
     }
 
     fn fixture_config(listener: &tokio::net::TcpListener) -> Settings {
