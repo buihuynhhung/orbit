@@ -10,7 +10,7 @@ import zipfile
 from scripts import verify_release as release
 
 
-VERSION = "1.2.3"
+VERSION = "2.0.0"
 
 
 class ArtifactTests(unittest.TestCase):
@@ -37,7 +37,7 @@ class ArtifactTests(unittest.TestCase):
             self.assertEqual(digest, hashlib.sha256((self.dist / name).read_bytes()).hexdigest())
         release.check(self.dist, VERSION)
         with self.assertRaises(ValueError):
-            release.check(self.dist, "1.2.4")
+            release.check(self.dist, "1.9.7")
 
     def test_reject_missing_extra_empty_or_changed_asset(self):
         release.assemble(self.raw, self.dist, VERSION)

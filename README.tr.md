@@ -172,7 +172,7 @@ Hedefi ve modeli kontrol edin. İsteğe bağlı bilgilerin veya eklerin işareti
 
 ## Sürümler
 
-GitHub Actions, `main` dalındaki uygun kod değişikliklerini test eder ve Windows ile Linux için paketler. 1.9.0’dan sonra her otomatik sürümde son sayı artar. Her sürümde `SHA256SUMS` dosyası ve birleştirilen çekme isteklerinin listesi bulunur. Yalnızca belgeleri veya `src/site/` dizinini değiştirmek yeni bir uygulama sürümü yayımlamaz. Sonraki sürümü denemek için [release iş akışında](../../actions/workflows/release.yml) **auto** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın.
+Push ve çekme istekleri CI kontrollerini çalıştırır, sürüm yayımlamaz. 2.0.0 denemesi için [release iş akışında](../../actions/workflows/release.yml) **major** seçeneğini seçin ve **dry_run** kutusunu işaretli bırakın. SHA-256 doğrulaması ve elle yayımlama için [kılavuza](docs/DEVELOPMENT.md) bakın.
 
 Bu çatal kendini güncellemez. Güncellemek için yeni sürümü eskisinin üzerine kurun veya taşınabilir klasördeki `orbit.exe` dosyasını değiştirin.
 

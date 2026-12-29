@@ -204,7 +204,7 @@ Kiểm tra nơi nhận và model, bỏ chọn thông tin tùy chọn hoặc tệ
 
 ## Phát hành và phiên bản
 
-GitHub Actions kiểm thử và đóng gói các thay đổi mã nguồn đủ điều kiện trên `main` cho Windows và Linux. Sau 1.9.0, mỗi lần phát hành tự động sẽ tăng số cuối của phiên bản. Mỗi bản có tệp `SHA256SUMS` và danh sách pull request đã gộp. Nếu chỉ sửa tài liệu hoặc `src/site/`, Orbit sẽ không phát hành bản ứng dụng mới. Để chạy thử, chọn **auto** và giữ dấu chọn **dry_run** trong [workflow release](../../actions/workflows/release.yml). Bạn cũng có thể chọn tăng minor hoặc major theo cách thủ công.
+Push và pull request chạy CI, không tự phát hành. Để chạy thử 2.0.0, chọn **major** trong [workflow release](../../actions/workflows/release.yml) và giữ dấu chọn **dry_run**. Xem [hướng dẫn](docs/DEVELOPMENT.md) để kiểm tra SHA-256 và phát hành thủ công.
 
 Orbit Companion không tự cập nhật. Để lên bản mới, cài bản mới đè lên bản cũ, hoặc thay `orbit.exe` trong thư mục portable.
 

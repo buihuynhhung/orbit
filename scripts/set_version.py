@@ -2,13 +2,13 @@
 
     python scripts/set_version.py 1.0.13     writes 1.0.13 into orbit-app, orbit-setup, Cargo.lock and CLAUDE.md
     python scripts/set_version.py --next auto [tag ...]
-                                              selects the automatic main release, starting at 1.9.0
+                                              previews the legacy automatic policy (local only)
     python scripts/set_version.py --next patch [tag ...]
                                               prints the version after the highest of Cargo.toml and the given tags
                                               (tags may be 1.0.12, v1.0.12 or fork-v1.0.12; others are ignored)
 
-The release workflow (.github/workflows/release.yml) uses both: it picks the next version, writes it before building, and
-commits it to main before publication.
+    git ls-remote --refs --tags origin | python scripts/set_version.py --candidate major
+                                              validates the reviewed 2.0.0 transition before packaging or publishing.
 """
 import re
 import sys
@@ -26,9 +26,13 @@ def current() -> tuple[int, int, int]:
     return tuple(int(p) for p in re.search(r'^version = "(\d+)\.(\d+)\.(\d+)"', text, re.M).groups())
 
 
-def next_version(bump: str, tags: list[str]) -> str:
+def highest(tags: list[str]) -> tuple[int, int, int]:
     seen = [current()] + [tuple(int(p) for p in m.groups()) for t in tags if (m := SEMVER.match(t.strip()))]
-    major, minor, patch = max(seen)
+    return max(seen)
+
+
+def next_version(bump: str, tags: list[str]) -> str:
+    major, minor, patch = highest(tags)
     # MCP Integration starts the 1.9 line. A tag alone retires this floor
     # even if the release commit has not reached main yet.
     if bump == "auto" and (major, minor, patch) < (1, 9, 0):
@@ -38,6 +42,21 @@ def next_version(bump: str, tags: list[str]) -> str:
     if bump == "minor":
         return f"{major}.{minor + 1}.0"
     return f"{major}.{minor}.{patch + 1}"
+
+
+def candidate(bump: str, refs: str) -> str:
+    # Pin this release window. A later release requires reviewing the baseline again.
+    tags = {}
+    for line in refs.splitlines():
+        sha, ref = line.split()
+        tags[ref.removeprefix("refs/tags/")] = sha
+    if bump != "major" or current() != (1, 9, 6):
+        sys.exit("Select major from app version 1.9.6")
+    if tags.get("v1.9.6") != "60a86f1f5e3a0e73afa9494e371c79acfcf63505":
+        sys.exit("Missing or changed v1.9.6")
+    if highest(list(tags)) != (1, 9, 6):
+        sys.exit("A newer version already exists")
+    return next_version(bump, list(tags))
 
 
 def write(version: str) -> None:
@@ -57,7 +76,9 @@ def write(version: str) -> None:
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if args[:1] == ["--next"] and len(args) >= 2 and args[1] in ("auto", "major", "minor", "patch"):
+    if args[:1] == ["--candidate"] and len(args) == 2:
+        print(candidate(args[1], sys.stdin.read()))
+    elif args[:1] == ["--next"] and len(args) >= 2 and args[1] in ("auto", "major", "minor", "patch"):
         print(next_version(args[1], args[2:]))
     elif len(args) == 1:
         write(args[0])

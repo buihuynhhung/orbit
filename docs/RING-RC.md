@@ -1,6 +1,6 @@
 # Orbit Ring-first 2.0.0-rc.1 · Windows x64
 
-**NO-GO cho phát hành.** Henry đã thử nhanh Phase 1.1, 2 và 3 trên Windows. Chưa nghiệm thu native đầy đủ. Mã ứng dụng từ `60a86f1..8ca804f`. Phase 4 chỉ thêm tài liệu và công cụ kiểm thử. Phiên bản trong app và installer vẫn là 1.9.6 vì [script phát hành](../scripts/set_version.py) chỉ nhận ba số. Dùng ZIP và SHA-256 để phân biệt bản thử.
+**NO-GO cho phát hành.** Henry đã thử nhanh Phase 1.1, 2, 3 và RC Phase 4 trên Windows. Ma trận native đầy đủ và p95 hotkey-to-visible vẫn NOT RUN. Mã ứng dụng từ `60a86f1..8ca804f`. Phase 4 chỉ thêm tài liệu và công cụ kiểm thử. Phiên bản trong app và installer vẫn là 1.9.6 vì [script phát hành](../scripts/set_version.py) chỉ nhận ba số. Dùng ZIP và SHA-256 để phân biệt bản thử.
 
 ## Changelog
 
@@ -59,5 +59,6 @@ Get-Content frames.txt | node scripts/ring-latency.cjs 240
 
 - [ ] Hoàn tất ma trận, thử nâng cấp, installer trong máy dùng một lần, Linux X11 và GNOME Wayland, kiểm tra quyền, bàn phím và RTL. Chặn phát hành nếu còn rủi ro bảo mật, hồi quy hoặc thiếu bằng chứng. Cập nhật [parity](../documentation/02-feature-parity-spec.md).
 - [ ] Sau khi Henry cho phép, chạy [release workflow](../.github/workflows/release.yml) trên đúng commit với dry_run=true và bump=major. Kiểm tra đầu ra đúng 2.0.0, đủ gói và checksum, bỏ qua publish. Kiểm tra lại tag mới nhất.
-- [ ] Trước merge phải có quyết định của Henry và kiểm soát trigger push vào main. Với 1.9.6 là bản cao nhất, auto chọn 1.9.7. Tạm tắt workflow khi merge, bật lại rồi dry-run trên main. Chỉ publish thủ công với major sau phê duyệt riêng. Kiểm tra tag, bản tải và hash. Giữ UPDATES_ENABLED=false.
-- [ ] Nếu lỗi, dừng phân phối, thoát app, khôi phục bản ổn định và bản sao dữ liệu trước nâng cấp theo cặp. Với portable thử nghiệm, mở lại thư mục cũ nguyên vẹn. Nếu đã merge, chặn tự phát hành trước khi tạo PR revert, kiểm thử lại, không ghi đè tag.
+- [ ] Henry duyệt PR và merge sau khi CI qua. Push và PR chỉ chạy CI, workflow phát hành chỉ nhận workflow_dispatch. Chạy lại dry-run trên main sau merge, xác nhận SHA, 12 tệp và SHA256SUMS theo [hướng dẫn](DEVELOPMENT.md).
+- [ ] Chỉ sau phê duyệt phát hành riêng, chọn main, bump=major, expected_sha là SHA đầy đủ đã chạy thử, dry_run=false. Nếu main, tag nền v1.9.6 hoặc đích 2.0.0 thay đổi, dừng để rà soát. Kiểm tra tag, bản tải và hash. Giữ UPDATES_ENABLED=false.
+- [ ] Nếu lỗi, dừng phân phối, thoát app, khôi phục bản ổn định và bản sao dữ liệu trước nâng cấp theo cặp. Với portable thử nghiệm, mở lại thư mục cũ nguyên vẹn. Nếu đã merge, tạo PR revert giữ nguyên chốt phát hành thủ công, kiểm thử lại. Nếu đã có tag, [khôi phục từ đúng run](DEVELOPMENT.md#recovery-if-the-tag-exists-without-a-release), không ghi đè tag.

@@ -232,7 +232,7 @@ Under **Excluded applications**, choose **Running apps** or enter a program name
 
 ## Releases and versions
 
-GitHub Actions tests and packages eligible code changes on `main` for Windows and Linux. After 1.9.0, automatic releases increment the patch number. Each release includes `SHA256SUMS` and a list of merged pull requests. Changes limited to documentation or `src/site/` do not trigger an app release. To preview the next automatic version, select **auto** and keep **dry_run** checked in the [release workflow](../../actions/workflows/release.yml). You can also choose a minor or major bump manually.
+Pushes and pull requests run CI without publishing. To rehearse 2.0.0, select **major** in the [release workflow](../../actions/workflows/release.yml) and leave **dry_run** checked. See the [release checks](docs/DEVELOPMENT.md) for package hashes and manual publication.
 
 Orbit Companion does not update itself. To update, install the newer release over the old one, or replace `orbit.exe` in the portable folder.
 
