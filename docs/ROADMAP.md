@@ -670,7 +670,7 @@ Orbit 2.0 puts the selected text and the pointer at the center of the workflow. 
 
 1. **Ring-first** (current). Teach selection and Ctrl+Alt+Space first. Keep the character off until enabled, honor saved preferences and protect focus, selection, clipboard and app profiles.
 2. **Smart Ring** (current opt-in slice). After the Phase 1.1 smoke check, test four local suggestions, More / Back and a typed Ask or Write in the existing menus. Keep configured profiles and custom actions. The smoke check did not measure native latency or DPI behavior.
-3. **Result Card** (proposal). Review answers beside the selection. Keep replacement explicit and check that the destination is still current.
+3. **Result Card** (Windows test build). Review and refine beside the selection. Recheck the target immediately before explicit replacement.
 4. **Native acceptance**. In a disposable session, check fresh and upgraded settings, app switches, clipboard restoration, Escape, keyboard navigation, multiple monitors and scaling on each supported desktop.
 
 Proposed warm target is p95 ≤ 150 ms. After warm-up, measure at least 100 shortcut activations from hotkey receipt to the first visible menu frame. Report misses, cold starts and profile matching separately. Exclude provider time. The ignored `warm_ring_prepare_baseline` test measures in-memory menu preparation only.
@@ -703,12 +703,28 @@ Henry reported a successful Phase 1.1 quick smoke check. Phase 2 is opt-in besid
 
 The Windows x64 offline run passed 609 Rust tests (4 ignored, 2 desktop probes filtered) and 151 Node tests. The tests cover migration, hidden and custom actions, profile order, More / Back, stable IDs, delayed capture, keyboard and pointer handling, cancellation and denial. The loopback fixture inspected one request per approved typed action and found no unchecked reference text. The debug preparation benchmark measured p95 of 13.9 µs for Smart Ring and 14.6 µs with a preselected profile over 1,000 warm samples each. This excludes hotkey delivery, profile lookup, capture and painting. Native p95 remains unmeasured.
 
-Before Result Card work, use a disposable desktop with synthetic text and a local mock endpoint.
+Henry reported a successful quick Windows smoke check of Phase 2. The full checklist below still needs a disposable desktop, synthetic text and a local mock endpoint.
 
 1. Enable Smart Ring and try Ctrl+Alt+Space in Notepad, Word, a browser and VS Code. Check text, code, logs, a matched profile, no selection and a protected field.
 2. Use pointer, wheel, digits, arrows, Enter and Ctrl+Enter across Ring, Stack, Arc and Dock. Browse More and Back. Check custom children and verify that delayed results do not reorder a menu in use.
 3. Exercise Ask and Write with the reference unchecked, then explicitly include selected text or OCR. Check the received body. Deny review, cancel with Escape and reopen. Verify no late result, paste or second send.
 4. Measure warm hotkey-to-visible latency separately. Check scaling and placement on multiple monitors. Virtual controls sharing one native window are distinguishable only from the first UIA observation onward.
+
+### Phase 3 Result Card
+
+Windows x64 offline checks passed 611 Rust tests and 154 Node tests. Four Rust tests were ignored and the screen capture and foreground app probes were filtered. This covers synthetic input, the embedded page and bridge, and loopback HTTP. Native focus, clipboard, replacement, scaling and latency remain unverified.
+
+- [x] Show the route and action, stream into the existing card and keep Copy and Refine for completed results. Ctrl+Alt+F opens refinement. Ctrl+Enter previews a typed request.
+- [x] Keep the original request and latest answer. Add no window context. Require one-time review for a different provider, model or endpoint, including another path at the same host.
+- [x] Show Before and After on verified transforms. Use Ctrl+Alt+V only after checking the original window, process, field, range and clipboard. Ask, Write, OCR and uncertain sources stay copy-only.
+- [ ] Defer Undo. The current capture API verifies a selection before paste but cannot prove which range was inserted or that its contents are unchanged. Never issue a blind Ctrl+Z.
+
+Use synthetic text and local mocks on an isolated Windows desktop for the outstanding checks.
+
+1. Select a typo and run Fix. Inspect Before, After and a long answer. Check Ctrl+Alt+C and explicit Ctrl+Alt+V separately. Verify clipboard restoration.
+2. Switch to an identical field or move the selection before replacement. Check that nothing is pasted. Repeat with Ask, Write, OCR and a protected field.
+3. Try the three presets and a typed refinement. Inspect the wire data after each. Change only the model, then the endpoint. Deny, then retry and approve. Verify the one-time review and omitted previous answer.
+4. Cancel a slow stream with Esc and reopen. Delay the old response, then simulate an error. Check focus, keyboard access and that only the new result can be copied.
 
 ## Deferred proposals
 

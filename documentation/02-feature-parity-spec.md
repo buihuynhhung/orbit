@@ -16,9 +16,9 @@ Baseline: Orbit 0.0.18. Status values: `todo`, `wip`, `done`, `verified` (done a
 | F-06 | Action ordering | Actions ordered by what was selected: word, sentence, paragraph, code, URL (selection-kind rules) | done |
 | F-06a | Smart Ring (optional) | Four actions plus More / Back in all four layouts. Status distinguishes reading, selected text, empty, unavailable and OCR. Local priorities respect profiles and freeze on interaction. | Rust fixtures and JS synthetic events, native pending |
 | F-06b | Ask and Write | Manual entry with explicit selection or OCR opt-in. No automatic replacement. Destination reviews and cancellation apply. | JS manual pane, Rust mock review and loopback HTTP, native pending |
-| F-07 | Result card | Streams for every provider. Fixed size, Show full answer and Show less, Follow up and Copy buttons with shortcuts printed on them | done |
+| F-07 | Result card | Stream and cancel at the pointer. Show route, full answer, Copy and Refine. Compare Before and After on verified transforms. | fixture only |
 | F-08 | Popup follow and auto-close | Follows the pointer until text exceeds the box. Auto-close after N seconds (default 10, 0 = never, max 120) | done |
-| F-09 | Follow-up | Ctrl+Alt+F. A different endpoint requires one-time review of prior input, question and optional previous output. A model change alone keeps the same destination. | loopback only |
+| F-09 | Follow-up | Ctrl+Alt+F. A different model, provider or endpoint requires one-time review of prior input, instruction and optional latest output. No window context. | loopback only |
 | F-10 | Copy | `Ctrl+Alt+C` copies and closes | done |
 | F-11 | Replace in place | Ctrl+Alt+V only on Windows for verified editable selections after Translate, Rewrite, Fix or Simplify. Other results are copy-only. | fixture only |
 | F-12 | Close | `Ctrl+Alt+D` or Esc. Shared Esc stack across windows | done |

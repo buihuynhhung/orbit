@@ -54,6 +54,8 @@ Say you select this, typos included:
 | <img src="media/readme/icon-simplify.svg" width="22" alt=""> | **Simplify** | You can buy the first models this year. |
 | <img src="media/readme/icon-explain.svg" width="22" alt=""> | **Explain** | It gives a launch date: shops will start selling the first ones before January. |
 
+Use **Refine** (**Ctrl+Alt+F**) to shorten, simplify, change tone or type a request. Orbit uses the original input and latest answer without adding window context. **Ctrl+Enter** previews the request. Changing model, provider or endpoint requires a new review. Expand **Before** to compare a verified transformation with **After**.
+
 On Windows, **Ctrl+Alt+V** replaces the original selection only when Orbit can still verify the editable field and range. Look for the shortcut on the result card. For other results, use **Ctrl+Alt+C** to copy.
 
 There are also <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Summarize**, <img src="media/readme/icon-synonyms.svg" width="18" alt=""> **Synonyms** and <img src="media/readme/icon-examples.svg" width="18" alt=""> **Examples**, and you can add four actions of your own.

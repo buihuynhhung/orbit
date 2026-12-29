@@ -204,6 +204,15 @@ async fn scoped_ring_events_survive_pick_but_not_cancel_or_reopen() {
         for event in [
             Ev::AskText(tx, None),
             Ev::Partial("old".into()),
+            Ev::ShowPopup(
+                Popup::Error {
+                    action: "fix".into(),
+                    message: "old".into(),
+                    provider: "test".into(),
+                    fix: false,
+                },
+                None,
+            ),
             Ev::ClosePopup,
             Ev::ShowPopup(
                 Popup::Confirm {
@@ -218,6 +227,8 @@ async fn scoped_ring_events_survive_pick_but_not_cancel_or_reopen() {
                 Popup::Result {
                     action: "fix".into(),
                     text: "old".into(),
+                    route: "local".into(),
+                    before: None,
                     replace: None,
                 },
                 None,

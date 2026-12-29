@@ -1795,6 +1795,7 @@ impl App {
         self.end_edit(false);
         self.retire_replace();
         self.cs.owner = None;
+        self.cs.last_text.clear();
         self.clear_auto_close();
         self.unbind_popup_keys();
         self.cs.grab = None;
@@ -1809,6 +1810,7 @@ impl App {
     // shortcuts, so they work while typing. The countdown and the pointer-follow stop, or the box would vanish or dodge mid-sentence.
     fn start_edit(&mut self) {
         if self.cs.editing
+            || self.cs.replacing.is_some()
             || !matches!(self.cs.kind, "result" | "review" | "confirm")
             || self.card.is_none()
         {
@@ -1897,7 +1899,7 @@ impl App {
             }
             return;
         }
-        let fixed = self.cs.kind == "result" && !self.cs.expanded;
+        let fixed = self.cs.kind == "result" && !self.cs.expanded && !self.cs.editing;
         let max = if fixed { FIXED_H } else { self.max_height() };
         let height = needed.max(H_MIN).min(max);
         // Text taller than the box has to be scrolled, while streaming as well as in the finished answer. A card that
@@ -2029,17 +2031,24 @@ impl App {
             }
             "popup-ask" => self.start_edit(),
             "popup-followup" => {
-                if let Some(q) = a
-                    .as_str()
-                    .filter(|q| self.cs.kind == "result" && self.cs.editing && !q.trim().is_empty())
-                {
+                if let Some(q) = a.as_str().filter(|q| {
+                    self.cs.kind == "result"
+                        && self.cs.editing
+                        && !q.trim().is_empty()
+                        && q.encode_utf16().count() <= 1000
+                }) {
                     let owner = self.cs.owner;
+                    let field = self.cs.replace.take();
                     self.end_edit(false);
+                    if owner.is_none() {
+                        self.close_popup();
+                    }
                     let job = self.begin_ring_work();
                     let shared = self.handoff(job);
                     self.rt.spawn(pipeline::run_follow_up(
                         shared,
                         owner,
+                        field,
                         q.to_string(),
                         msg["a"][1].as_bool() == Some(true),
                     ));

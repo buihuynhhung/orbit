@@ -40,6 +40,8 @@ Orbit stays what it is: a quiet glass instrument at the cursor. Select text anyw
 
 ## 1.5 Allowed differences
 
+Phase 3 adds in-card refinement, route labels and Before/After for verified transforms. Keep Ctrl+Alt+V as the only replacement gesture. Require a one-time preview for model changes as well as endpoint changes. Refine uses the original request and latest answer without window context. Undo is deferred until the inserted range and text can be verified.
+
 Phase 2 adds an opt-in Smart Ring to the existing Ring, Stack, Arc and Dock. Keep the original menu for anyone who has not enabled it. Show local capture status, four primary actions and paged More / Back navigation. Respect enabled profiles, hidden actions and custom ordering. Freeze order on interaction. Ask and Write use the manual pane, with no imported text unless the user explicitly checks the selection or OCR option. They never replace text.
 
 Orbit 2.0 Phase 1 makes the character opt-in on fresh installs. Keep saved choices, shortcuts, action menus and profiles. The first interaction is selecting text and opening the Ring with the configured shortcut. Chat, voice and experimental computer control remain available on their existing terms.

@@ -105,7 +105,15 @@ impl ResultRoute {
         })
     }
     fn needs_transfer(&self, next: &Self) -> bool {
-        self.endpoint != next.endpoint
+        self.endpoint != next.endpoint || self.model != next.model
+    }
+
+    fn provider_model(&self) -> String {
+        format!("{} · {}", label_of(self.endpoint.provider()), self.model)
+    }
+
+    fn label(&self) -> String {
+        format!("{} · {}", self.provider_model(), self.endpoint.host())
     }
 }
 
@@ -117,8 +125,15 @@ struct LastRun {
     input: String,
     base: CompletionRequest,
     source: Source,
+    // Keep the settings purge guard, but never cache a window for card refinement.
     context: Option<WindowContext>,
     result: String,
+}
+
+impl LastRun {
+    fn refine(&self, route: Route, question: &str) -> Result<Prepared, String> {
+        Prepared::follow_up(route, &self.base, self.source, None, &self.result, question)
+    }
 }
 
 /// Each worker owns its prepared data, separate from the editable UI draft.
@@ -613,6 +628,8 @@ pub enum Popup {
     Result {
         action: String,
         text: String,
+        route: String,
+        before: Option<String>,
         replace: Option<Arc<SelectionSource>>,
     },
     Error {
@@ -660,9 +677,12 @@ impl Popup {
             Popup::Result {
                 action,
                 text,
+                route,
+                before,
                 replace,
             } => {
-                json!({"kind": "result", "action": action, "text": text, "canReplace": replace.is_some()})
+                let original = before.as_ref().filter(|_| replace.is_some());
+                json!({"kind": "result", "action": action, "text": text, "route": route, "before": original, "canReplace": original.is_some()})
             }
             Popup::Error {
                 action,
@@ -899,7 +919,15 @@ fn ring_replacement_requires_verified_transform() {
             assert!(!transform_source(id, s, true));
         }
     }
-    for id in ["explain", "examples", "synonyms", "custom", "summarize"] {
+    for id in [
+        "@ask",
+        "@write",
+        "explain",
+        "examples",
+        "synonyms",
+        "custom",
+        "summarize",
+    ] {
         assert!(!transform_source(id, Source::Selection, true));
     }
 }
@@ -1179,11 +1207,11 @@ pub(crate) async fn run_pick(
     if !shared.valid_dispatch(ready, &cfg, reviewing, approved) {
         return shared.fail(&route_changed(), &id, &label);
     }
-    let label = label_of(ready.route().provider);
+    let label = result_route.label();
     shared.send(Ev::ShowPopup(
         Popup::Loading {
             action: id.clone(),
-            provider: label.clone(),
+            provider: result_route.provider_model(),
             to: ready.route().destination.text(),
         },
         Some(ctrl.clone()),
@@ -1225,7 +1253,7 @@ pub(crate) async fn run_pick(
                 input: text.clone(),
                 base,
                 source,
-                context: ready.context().cloned(),
+                context: None,
                 result: result.clone(),
             }) {
                 return;
@@ -1243,6 +1271,8 @@ pub(crate) async fn run_pick(
                 Popup::Result {
                     action: id,
                     text: result,
+                    route: label,
+                    before: replace.as_ref().map(|_| text),
                     replace,
                 },
                 None,
@@ -1255,6 +1285,7 @@ pub(crate) async fn run_pick(
 pub(crate) async fn run_follow_up(
     shared: RingRun,
     owner: Option<u64>,
+    field: Option<Arc<SelectionSource>>,
     question: String,
     manual: bool,
 ) {
@@ -1302,16 +1333,7 @@ pub(crate) async fn run_follow_up(
     if ctrl.is_cancelled() {
         return;
     }
-    let req = match Prepared::follow_up(
-        route,
-        &prev.base,
-        prev.source,
-        prev.context
-            .clone()
-            .filter(|c| shared.store.load_settings().permits_context(c)),
-        &prev.result,
-        &question,
-    ) {
+    let req = match prev.refine(route, &question) {
         Ok(r) => r,
         Err(m) => {
             return shared.fail(
@@ -1336,19 +1358,28 @@ pub(crate) async fn run_follow_up(
     if !shared.valid_dispatch(ready, &cfg, reviewing, approved) {
         return shared.fail(&route_changed(), &prev.id, &label);
     }
-    let label = label_of(ready.route().provider);
+    let label = result_route.label();
     shared.send(Ev::ShowPopup(
         Popup::Loading {
             action: prev.id.clone(),
-            provider: label.clone(),
+            provider: result_route.provider_model(),
             to: ready.route().destination.text(),
         },
         Some(ctrl.clone()),
     ));
-    let result = provider
-        .complete(ready.request(), &ctrl, None)
-        .await
-        .map(|t| strip_result_tags(&t));
+    let mut partial = |text: &str| {
+        if !ctrl.is_cancelled() {
+            shared.send(Ev::Partial(strip_result_tags(text)));
+        }
+    };
+    let result = complete(
+        provider.as_ref(),
+        ready.request(),
+        &ctrl,
+        Some(&mut partial),
+    )
+    .await
+    .map(|t| strip_result_tags(&t));
     if ctrl.is_cancelled() {
         return;
     }
@@ -1366,7 +1397,6 @@ pub(crate) async fn run_follow_up(
             if !shared.remember(LastRun {
                 owner: Some(shared.job.id),
                 route: result_route,
-                context: ready.context().cloned(),
                 result: result.clone(),
                 ..prev.clone()
             }) {
@@ -1374,9 +1404,15 @@ pub(crate) async fn run_follow_up(
             }
             shared.send(Ev::ShowPopup(
                 Popup::Result {
-                    action: prev.id,
+                    before: field.as_ref().map(|_| prev.input.clone()),
+                    route: label,
                     text: result,
-                    replace: None,
+                    replace: field.filter(|f| {
+                        transform_source(&prev.id, prev.source, f.editable())
+                            && f.matches_text(&prev.input)
+                            && f.current()
+                    }),
+                    action: prev.id,
                 },
                 None,
             ));
@@ -2341,6 +2377,7 @@ pub async fn run_voice(
             let Some(route) = ResultRoute::resolved(&cfg, &Route::resolve(&cfg, None)) else {
                 return;
             };
+            let voice_route = route.label();
             *shared.last.lock().unwrap() = Some(LastRun {
                 owner: None,
                 route,
@@ -2354,6 +2391,8 @@ pub async fn run_voice(
             shared.send(Ev::ShowPopup(
                 Popup::Result {
                     action: "voice".into(),
+                    route: voice_route,
+                    before: None,
                     text: result.clone(),
                     replace: None,
                 },
@@ -2397,13 +2436,13 @@ mod privacy8 {
     use super::*;
 
     #[test]
-    fn ring_followup_transfer_requires_endpoint_not_model_change() {
+    fn ring_followup_transfer_requires_model_or_endpoint_change() {
         let cfg = Settings::default();
         let route = |pid, model| {
             ResultRoute::resolved(&cfg, &Route::resolve_for(&cfg, pid, model)).unwrap()
         };
         let a = route(ProviderId::Ollama, "a");
-        assert!(!a.needs_transfer(&route(ProviderId::Ollama, "b")));
+        assert!(a.needs_transfer(&route(ProviderId::Ollama, "b")));
         let b = route(ProviderId::Openai, "b");
         assert!(a.needs_transfer(&b));
         assert!(b.needs_transfer(&route(ProviderId::Gemini, "b")));
@@ -2412,8 +2451,53 @@ mod privacy8 {
             cfg.custom_url = format!("https://example.invalid/{s}");
             ResultRoute::resolved(&cfg, &Route::resolve(&cfg, None)).unwrap()
         };
+        assert!(!path("private-path").label().contains("private-path"));
         assert!(path("one").needs_transfer(&path("two")));
         assert!(!path("one").needs_transfer(&path("one")));
+    }
+
+    #[test]
+    fn refine_keeps_original_and_only_latest_result_without_window_context() {
+        let mut cfg = custom(9011);
+        cfg.share_context = true;
+        let route = Route::resolve(&cfg, Some("fix"));
+        let mut last = LastRun {
+            owner: Some(1),
+            id: "fix".into(),
+            input: "ORIGINAL".into(),
+            route: ResultRoute::resolved(&cfg, &route).unwrap(),
+            source: Source::Selection,
+            base: build_request("fix", "ORIGINAL", "en", &[], &Default::default()).unwrap(),
+            context: None,
+            result: "DRAFT_ONE".into(),
+        };
+        let first = last
+            .refine(Route::resolve(&cfg, Some("fix")), "FIRST_REQUEST")
+            .unwrap();
+        assert!(first.request().prompt.contains("DRAFT_ONE"));
+        last.result = "DRAFT_TWO".into();
+        let second = last.refine(route, "SECOND_REQUEST").unwrap();
+        assert!(second.context().is_none());
+        let prompt = &second.request().prompt;
+        for expected in ["ORIGINAL", "DRAFT_TWO", "SECOND_REQUEST"] {
+            assert!(prompt.contains(expected));
+        }
+        assert!(!prompt.contains("FIRST_REQUEST") && !prompt.contains("DRAFT_ONE"));
+    }
+
+    #[test]
+    fn card_without_current_field_never_exposes_before_or_replace() {
+        let mut popup = Popup::Result {
+            action: "fix".into(),
+            text: "answer".into(),
+            route: "Local · model".into(),
+            before: Some("private input".into()),
+            replace: None,
+        };
+        let payload = popup.take_json();
+        assert_eq!(payload["canReplace"], false);
+        assert_eq!(payload["text"], "answer");
+        assert!(!payload.to_string().contains("private input"));
     }
 
     #[test]
@@ -2475,6 +2559,7 @@ mod privacy8 {
             "endpoint",
             "model",
             "revoked",
+            "model_only",
             "approved_remote",
             "local_remote",
             "wire",
@@ -2500,6 +2585,8 @@ mod privacy8 {
             let mut old = cfg.clone();
             if case == "local_remote" {
                 old.provider = ProviderId::Ollama;
+            } else if case == "model_only" {
+                old.model = "previous-model".into();
             } else if case != "same" {
                 old.custom_url = "https://first.invalid/private-source".into();
             }
@@ -2549,12 +2636,14 @@ mod privacy8 {
                             } else {
                                 vec![]
                             };
-                            let args =
-                                if matches!(case, "deny" | "approved_remote" | "local_remote") {
-                                    json!([handle.id, false])
-                                } else {
-                                    json!([handle.id, true, omit])
-                                };
+                            let args = if matches!(
+                                case,
+                                "deny" | "approved_remote" | "local_remote" | "model_only"
+                            ) {
+                                json!([handle.id, false])
+                            } else {
+                                json!([handle.id, true, omit])
+                            };
                             let answer = handle.decide(&args).unwrap();
                             handle.answer.send(answer).unwrap();
                         }
@@ -2576,12 +2665,18 @@ mod privacy8 {
             if matches!(case, "wire" | "omit" | "same") {
                 let provider = outcome.unwrap().unwrap();
                 let request = pending.active().unwrap().request();
+                let mut partials = Vec::new();
+                let mut preview = |text: &str| partials.push(text.to_owned());
                 let (reply, body) = tokio::time::timeout(Duration::from_secs(5), async {
-                    tokio::join!(provider.complete(request, &token, None), receive(&socket))
+                    tokio::join!(
+                        complete(provider.as_ref(), request, &token, Some(&mut preview)),
+                        receive(&socket)
+                    )
                 })
                 .await
                 .unwrap();
                 assert_eq!(reply.unwrap(), "ok");
+                assert_eq!(partials, ["ok"]);
                 assert!(body.contains("RING_SELECTION") && body.contains("RING_QUESTION"));
                 assert_eq!(body.contains("RING_PREVIOUS"), case != "omit");
             } else {

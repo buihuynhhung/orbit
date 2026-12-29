@@ -42,11 +42,13 @@ test("tray opt-in updates open Settings without saving stale fields", () => {
   assert.equal(saves, 1);
 });
 
-test("popup rejects stale streams and held confirmation keys while preserving copy", () => {
+function resultPage() {
   const nodes = {}, sent = [];
   let focus;
   const document = Object.assign(element(), {
-    querySelector: element, createElement: element,
+    querySelector: element, createElement: () => Object.assign(element(), {
+      append(...children) { this.children = children; }
+    }),
     getElementById: id => nodes[id] ??= Object.assign(element(), { focus() { focus = id; } })
   });
   const window = { addEventListener() {}, ipc: { postMessage: raw => sent.push(JSON.parse(raw)) } };
@@ -54,6 +56,81 @@ test("popup rejects stale streams and held confirmation keys while preserving co
   vm.runInContext(read("bridge.js"), page);
   vm.runInContext(read("result-popup/result.html").split("<script>")[1].split("</script>")[0], page);
   const show = (kind, invocation, extra = {}) => window.__emit("popup-state", { kind, invocation, action: "fix", ...extra });
+  return { nodes, sent, document, window, show, focused: () => focus };
+}
+
+test("result streams, cancels and never exposes actions for errors or partials", () => {
+  const { nodes, sent, window, show } = resultPage();
+  show("loading", 1, { provider: "Local", to: "localhost" });
+  assert.equal(nodes.cancel.hidden, false);
+  assert.equal(nodes.copy.hidden, true);
+  window.__emit("popup-partial", { invocation: 1, text: "unfinished" });
+  assert.match(nodes.keys.textContent, /Streaming/);
+  nodes.cancel.onclick();
+  assert.deepEqual(sent, [{ ch: "popup-cancel", invocation: 1, a: [] }]);
+  show("error", 2, { message: "offline", fix: "settings" });
+  window.__emit("popup-partial", { invocation: 1, text: "late" });
+  assert.equal(nodes.body.textContent, "offline");
+  assert.equal(nodes.body.role, "alert");
+  assert.equal(nodes.settings.hidden, false);
+  assert.equal(nodes.followup.hidden, true);
+  assert.equal(nodes.copy.hidden, true);
+});
+
+test("verified result previews inert text, refines in place and drops stale edits", () => {
+  const { nodes, sent, window, show, focused } = resultPage();
+  show("loading", 1);
+  let preview;
+  nodes.body.prepend = (...items) => { preview = items; };
+  show("result", 2, { route: "Local · mock", text: "answer", canReplace: true, before: "<script>" });
+  assert.equal(nodes.route.textContent, "Local · mock");
+  assert.equal(preview[0].children[1].textContent, "<script>");
+  assert.equal(preview[1].textContent, "After");
+  assert.match(nodes.keys.textContent, /Ctrl\+Alt\+V/);
+  assert.deepEqual(sent, []);
+  nodes.followup.onclick();
+  window.__emit("popup-edit", { invocation: 2, editing: true });
+  assert.equal(focused(), "ask");
+  nodes.shorter.onclick();
+  assert.deepEqual(sent, [{ch:"popup-ask", invocation:2, a:[]},
+    {ch:"popup-followup", invocation:2, a:["Make it shorter.", false]}]);
+  show("loading", 3);
+  window.__emit("popup-edit", { invocation: 2, editing: true });
+  nodes.formal.onclick();
+  assert.equal(sent.length, 2);
+  show("result", 4, { action: "@ask", text: "latest" });
+  window.__emit("popup-partial", { invocation: 3, text: "late" });
+  assert.equal(nodes.body.textContent, "latest");
+  assert.match(nodes.keys.textContent, /Copy only/);
+  assert.equal(nodes.presets.hidden, true);
+  window.__emit("popup-edit", { invocation: 4, editing: true });
+  nodes.ask.value = "  polish  ";
+  nodes.ask.fire("keydown", { key:"Enter", repeat:true });
+  nodes.ask.fire("keydown", { key:"Enter", isComposing:true });
+  nodes.ask.fire("keydown", { key:"Enter", ctrlKey:true });
+  assert.deepEqual(sent.slice(2), [{ch:"popup-followup", invocation:4, a:["polish", true]}]);
+});
+
+test("full answer and refinement presets use the active card without a paste command", () => {
+  const { nodes, sent, window, show } = resultPage();
+  for (const [id, instruction, invocation] of [
+    ["formal", "Use a more formal tone.", 10],
+    ["simple", "Use simpler language.", 11]
+  ]) {
+    show("result", invocation, { text: "long answer ".repeat(500), canReplace: false });
+    nodes.more.onclick();
+    assert.equal(nodes.more.textContent, "Show less");
+    window.__emit("popup-edit", { invocation, editing: true });
+    nodes[id].onclick();
+    assert.deepEqual(sent.splice(0), [
+      { ch: "popup-expand", invocation, a: [true] },
+      { ch: "popup-followup", invocation, a: [instruction, false] }
+    ]);
+  }
+});
+
+test("popup rejects stale streams and held confirmation keys while preserving copy", () => {
+  const { nodes, sent, document, window, show, focused } = resultPage();
   show("loading", 1);
   show("loading", 2);
   window.__emit("popup-partial", { invocation: 2, text: "new" });
@@ -68,9 +145,9 @@ test("popup rejects stale streams and held confirmation keys while preserving co
   assert.equal(nodes.body.textContent, "answer");
   show("confirm", 4, { confirmationId: 42 });
   window.__emit("popup-edit", { invocation: 3, editing: true });
-  assert.equal(focus, undefined);
+  assert.equal(focused(), undefined);
   window.__emit("popup-edit", { invocation: 4, editing: true });
-  assert.equal(focus, "cancel");
+  assert.equal(focused(), "cancel");
   for (const key of ["Enter", " "]) {
     let prevented = false;
     document.fire("keydown", { key, repeat: true, preventDefault() { prevented = true; } });

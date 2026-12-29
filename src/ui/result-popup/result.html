@@ -56,6 +56,15 @@
       0 2px 5px rgba(var(--sh), 0.12),
       0 22px 44px -12px rgba(var(--sh), 0.42);
   }
+  @media (max-width: 420px) {
+    #row kbd { display: none; }
+    #row { flex-wrap: wrap; }
+  }
+  @media (max-height: 410px) {
+    #card:has(#route:not([hidden])) { overflow-y: auto; }
+    #card:has(#route:not([hidden])) > *:not(#body) { flex-shrink: 0; }
+    #card:has(#route:not([hidden])) #body { min-height: 48px; }
+  }
   #card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(70% 38% at 24% 0%, var(--hi-soft), transparent 70%); }
   #card > * { position: relative; z-index: 1; }
   #card.enter { animation: enter 320ms var(--ease-out) both; }
@@ -71,7 +80,15 @@
   .mark circle.ring { fill: none; stroke: currentColor; stroke-width: 1.7; }
   .mark circle.bead { fill: currentColor; }
   #title { min-width: 0; font-weight: 600; font-size: 13px; letter-spacing: 0.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #sub { margin-inline-start: auto; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+  #route, #body[data-notr] summary, #body[data-notr] strong { color: var(--ink-2); font-size: 12px; line-height: 1.4; }
+  #route { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: none; }
+  #body[data-notr] summary { cursor: pointer; font-weight: 600; }
+  #body[data-notr] details { border-inline-start: 2px solid var(--edge); padding-inline-start: 8px; margin-bottom: 6px; }
+  #body[data-notr] strong { display: block; }
+  #presets[hidden] { display: none; }
+  #presets { justify-content: flex-start; gap: 5px; flex-wrap: wrap; }
+  #presets button { height: 26px; font-size: 12px; padding: 0 9px; }
+  #sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-start: auto; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
   #sub[hidden], #tools[hidden] { display: none; }
   #tools { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 2px; flex: none; }
   .tsep { width: 1px; height: 14px; margin: 0 3px; background: var(--edge); flex: none; }
@@ -182,15 +199,19 @@
     </div>
     <span id="sub" hidden></span>
   </header>
+  <div id="route" data-notr dir="ltr" hidden></div>
   <div id="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>
   <div id="body" role="status" aria-live="polite"></div>
   <div class="row" id="morerow" style="justify-content: flex-start" hidden><button id="more">Show full answer</button></div>
+  <div class="row" id="presets" hidden>
+    <button id="shorter">Shorter</button><button id="formal">More formal</button><button id="simple">Simpler</button>
+  </div>
   <div class="ask" id="askrow" hidden><input id="ask" type="text" maxlength="1000" placeholder="Refine the result, then press Enter" aria-label="Follow-up question" /><button id="askpreview" type="button">Preview</button></div>
   <div class="row" id="row">
     <button id="cancel" hidden>Cancel</button>
     <button id="send" class="primary" hidden>Send</button>
     <button id="settings" class="primary" hidden>Open settings</button>
-    <button id="followup" hidden title="Ctrl+Alt+F">Follow up <kbd>Ctrl+Alt+F</kbd></button>
+    <button id="followup" hidden title="Ctrl+Alt+F">Refine <kbd>Ctrl+Alt+F</kbd></button>
     <button id="copy" class="primary" hidden>
       <svg id="copyicon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="3"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
       <svg id="doneicon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
@@ -249,7 +270,7 @@
 
   // Report the content's natural height so short states do not leave a void above the buttons.
   function fit() {
-    const parts = [$("skeleton"), $("body"), $("askrow"), $("row"), $("keys")].filter((el) => getComputedStyle(el).display !== "none");
+    const parts = [$("route"), $("skeleton"), $("body"), $("presets"), $("askrow"), $("row"), $("keys")].filter((el) => getComputedStyle(el).display !== "none");
     const head = document.querySelector("header").offsetHeight;
     const body = $("body");
     body.style.flex = "none"; // measure the text unstretched, then restore
@@ -257,7 +278,7 @@
     body.style.flex = "";
     const content = head + heights.reduce((a, b) => a + b, 0) + GAP * parts.length + PAD;
     // A result taller than the fixed box is cut off and offers the full answer; the same button folds it back.
-    const asking = !$("askrow").hidden ? $("askrow").offsetHeight + GAP : 0; // the open input must not make a short answer look clipped
+    const asking = !$("askrow").hidden ? $("askrow").offsetHeight + $("presets").offsetHeight + 2 * GAP : 0; // the open input must not make a short answer look clipped
     const tall = kind === "result" && !userSized && content - asking > fixedCap + 2;
     $("morerow").hidden = !tall;
     $("card").classList.toggle("clip", tall && !opened);
@@ -278,6 +299,7 @@
   function keysText(s) {
     if (s.kind === "confirm") return "Send also approves this destination for future requests.";
     if (s.kind === "result" && s.canReplace) return "Esc closes · Ctrl+Alt+V replaces your selection";
+    if (s.kind === "result") return "Copy only · Esc closes";
     return "Esc closes";
   }
   function bodyText(s) {
@@ -346,7 +368,7 @@
       add(tr, "strong", "Destination transfer");
       const fromHost = String(s.transfer.fromHost || "").replace(/:\d+$/, "");
       const fromLabel = [s.transfer.fromProvider, s.transfer.fromModel, fromHost + (s.transfer.fromPort ? ":" + s.transfer.fromPort : "")].filter(Boolean).join(" · ");
-      add(tr, "div", fromLabel + " → " + s.provider + " · " + host + (s.port ? ":" + s.port : ""), true);
+      add(tr, "div", fromLabel + " → " + s.provider + " · " + s.model + " · " + host + (s.port ? ":" + s.port : ""), true);
       if (s.transfer.localToRemote) {
         const warn = add(tr, "small", "Warning: switching from a local model to a remote destination.");
         warn.style.color = "var(--danger)";
@@ -418,6 +440,10 @@
     reviewId = review ? s.id : null;
     $("title").textContent = review ? "Request preview" : s.kind === "error" ? cap(s.action) + " failed" : cap(s.action);
     const sub = s.kind === "result" || review ? "" : s.provider || "";
+    card.scrollTop = 0;
+    $("route").hidden = kind !== "result" || !s.route;
+    $("route").textContent = $("route").title = s.route || "";
+    $("presets").hidden = true;
     $("tools").hidden = s.kind !== "result";
     $("sub").textContent = sub;
     $("sub").hidden = !sub;
@@ -451,7 +477,28 @@
     $("doneicon").hidden = true;
     body.setAttribute("role", s.kind === "error" ? "alert" : "status");
     body.classList.toggle("review", review);
+    if (kind === "result") body.setAttribute("data-notr", "");
+    else body.removeAttribute("data-notr");
     body.textContent = review ? "" : bodyText(s);
+    body.scrollTop = 0;
+    if (kind === "result" && s.canReplace && s.before) {
+      const original = document.createElement("details");
+      const heading = document.createElement("summary");
+      const labels = new Map(window.__UI?.exact || []);
+      heading.textContent = labels.get("Before") || "Before";
+      const input = document.createElement("div");
+      input.dir = "auto";
+      input.textContent = s.before;
+      original.append(heading, input);
+      original.addEventListener("toggle", () => {
+        if (!original.isConnected) return;
+        if (original.open && !opened && !userSized) $("more").onclick();
+        requestAnimationFrame(fit);
+      });
+      const after = document.createElement("strong");
+      after.textContent = labels.get("After") || "After";
+      body.prepend(original, after);
+    }
     if (review) {
       body.removeAttribute("dir");
       body.style.textAlign = "start";
@@ -487,13 +534,19 @@
       if (on) ((kind === "review" && $("body").querySelector("summary")) || $("cancel")).focus();
       return;
     }
-    $("askrow").hidden = !on;
+    $("presets").hidden = $("askrow").hidden = !on;
+    $("timer").classList.toggle("run", !on && !$("timer").hidden);
     if (on) $("ask").focus();
     else $("ask").value = "";
     requestAnimationFrame(() => { fit(); requestAnimationFrame(hint); });
   });
+  for (const [id, instruction] of [["shorter", "Make it shorter."], ["formal", "Use a more formal tone."], ["simple", "Use simpler language."]]) {
+    $(id).onclick = () => {
+      if (kind === "result" && !$("askrow").hidden) window.orbit.popupFollowUp(instruction, false);
+    };
+  }
   $("ask").addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.isComposing || e.repeat) return;
+    if (kind !== "result" || $("askrow").hidden || e.key !== "Enter" || e.isComposing || e.repeat) return;
     const q = $("ask").value.trim();
     if (q) window.orbit.popupFollowUp(q, e.ctrlKey);
   });
@@ -511,7 +564,10 @@
   window.orbit.onPopupPartial((text) => {
     if (kind !== "loading") return;
     streamed = true;
+    $("keys").hidden = false;
+    $("keys").textContent = "Streaming · Esc cancels";
     $("card").classList.remove("wait");
+    $("body").setAttribute("data-notr", "");
     $("body").textContent = text;
     $("body").scrollTop = $("body").scrollHeight;
     requestAnimationFrame(() => { fit(); requestAnimationFrame(hint); });
