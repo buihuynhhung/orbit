@@ -620,7 +620,7 @@ impl App {
             Some(EscOwner::Agent) => self.agent_escape(),
             Some(EscOwner::AgentConfirm) => self.agent_resolve(false),
             Some(EscOwner::Popup) => {
-                if self.cs.editing && self.cs.kind != "review" {
+                if self.cs.editing && self.cs.kind == "result" {
                     self.end_edit(true);
                 } else {
                     self.dismiss();
@@ -846,14 +846,23 @@ impl App {
 
     /// Opens the menu with an explicit text source (pre-captured, screen OCR, or captured on open).
     fn ring_show(&mut self, target: &EventLoopWindowTarget<Ev>, source: RingSource) {
-        let activated = matches!(source, RingSource::Capture).then(sys::keys::grab_foreground);
+        // Retire pending input before the platform call, which may wait on UIA.
+        self.cancel_ring_work();
+        if let Some(cancel) = self.cs.replacing.take() {
+            cancel.cancel();
+        }
+        let activated = if matches!(source, RingSource::Capture) {
+            sys::capture::selection_source()
+        } else {
+            None
+        };
         let job = self.begin_ring_work();
         let cfg = self.shared.store.load_settings();
         let (from_screen, known_text, selection) = match source {
             RingSource::Capture => (
                 false,
                 None,
-                pipeline::Origin::capture(&cfg).filter(|o| Some(o.field.hwnd()) == activated),
+                activated.map(|field| pipeline::Origin::capture(&cfg, field)),
             ),
             RingSource::PreCaptured(t, field) => (false, Some(t), Some(field)),
             RingSource::ScreenText(t) => (true, Some(t), None),
@@ -1114,7 +1123,9 @@ impl App {
         }
         self.badge_gen = self.badge_gen.wrapping_add(1);
         let gen = self.badge_gen;
-        let Some(origin) = pipeline::Origin::capture(&cfg).filter(|o| o.field.hwnd() == activated)
+        let Some(origin) = sys::capture::selection_source()
+            .filter(|f| f.hwnd() == activated)
+            .map(|field| pipeline::Origin::capture(&cfg, field))
         else {
             return;
         };
@@ -1890,11 +1901,13 @@ impl App {
                     .as_str()
                     .filter(|q| self.cs.kind == "result" && self.cs.editing && !q.trim().is_empty())
                 {
+                    let owner = self.cs.owner;
                     self.end_edit(false);
                     let job = self.begin_ring_work();
                     let shared = self.handoff(job);
                     self.rt.spawn(pipeline::run_follow_up(
                         shared,
+                        owner,
                         q.to_string(),
                         msg["a"][1].as_bool() == Some(true),
                     ));
@@ -1920,8 +1933,11 @@ impl App {
             "popup-send"
                 if self.cs.kind == "confirm" && a.as_u64() == Some(self.cs.confirmation_id) =>
             {
+                // Finish keyboard inspection before the worker rechecks the source.
+                self.end_edit(false);
                 self.shared
-                    .answer_destination(self.cs.confirmation_id, true)
+                    .answer_destination(self.cs.confirmation_id, true);
+                self.close_popup();
             }
             "popup-expand" => {
                 if let Some(open) = a.as_bool() {

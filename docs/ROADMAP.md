@@ -685,6 +685,18 @@ In a disposable desktop with synthetic text and no live credentials, check the f
 - Repeat with two app profiles and an unmatched app. Switch windows while capture is pending. Check for stale text, late reordering and changes to an unrelated clipboard copy.
 - Enable the character from the tray with Settings open. Check the shortcut, temporary hide, Settings opt-out and restart. Repeat with saved on/off values and a custom Ring shortcut.
 
+### Phase 1.1 reliability gate
+
+The local Windows x64 checks passed 597 Rust tests and 141 Node tests. Four Rust cases were ignored and two desktop probes were filtered. This is synthetic and loopback evidence only.
+
+| Path | Evidence | Still to verify on a disposable desktop |
+|---|---|---|
+| Selection and Replace | Simulated window, PID, field, range, password and clipboard changes. Check the original field before and after staging. | Use two fields with identical text and two windows. Change focus or selection during capture and before Ctrl+Alt+V. Check the decoy and any newer clipboard content. Repeat with read-only, protected and rich-text controls. |
+| Ring lifecycle | Rust rejects retired manual, confirmation, partial and result events. Node exercises the embedded bridge and all four menu styles with synthetic pointer and keyboard input. | Try Esc before capture, during review and while streaming. Reopen quickly, hold Enter, test the floating selection button and cancel the screen picker. Check that only an explicit Send approves. |
+| Follow-up | Mock decisions cover already approved remote destinations, local to remote, cancellation, revocation and configuration changes. Loopback HTTP checks retained and omitted prior text. | Use isolated test endpoints. Check model-only changes, two paths at one host, denied transfers and exact review text. Compare the receiver payload with the approved fields. |
+
+Windows requires a focused UIA TextPattern with one range and stable identity. Its field probe can wait up to 100 ms before rendering. Unsupported sources stop without synthetic Ctrl+C. X11 has only guarded PRIMARY reads and native Wayland may lack the required evidence. A voice result crossing endpoints requires a new request because the original voice instruction can include additional text. Warm hotkey-to-visible p95 remains unmeasured.
+
 ## Deferred proposals
 
 ### 20. Coordinated voice, desktop and tool workflows

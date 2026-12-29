@@ -10,15 +10,15 @@ Baseline: Orbit 0.0.18. Status values: `todo`, `wip`, `done`, `verified` (done a
 |---|---|---|---|
 | F-01 | Tray app, single instance | Tray icon (planet with a ring, white or black glyph to match the taskbar). A second launch opens Settings in the running instance. Tray menu has Quit, Settings, tutorial, restart-to-update when ready | done |
 | F-02 | Global ring shortcut | `Ctrl+Alt+Space` default. First tutorial step shows the configured shortcut. Rebindable. Registered on start, released on quit | done |
-| F-03 | Selection capture | Windows UI Automation first, simulated `Ctrl+C` fallback. Clipboard restored byte for byte. Warm capture around 30 ms | done |
+| F-03 | Selection capture | Ring 1.1 uses a single UIA range bound to the original window, PID and field. X11 requires a matching PRIMARY owner and version. No simulated copy on an uncertain source. | fixture only |
 | F-04 | Ring menu | 8 actions then Screenshot and Screen text (10 entries). Opens at the pointer and follows it. Non-activating. Keys 1-9, arrows, Enter, Esc | done |
 | F-05 | Stack menu | Vertical list beside the pointer, chosen in Settings, General | done |
 | F-06 | Action ordering | Actions ordered by what was selected: word, sentence, paragraph, code, URL (selection-kind rules) | done |
 | F-07 | Result card | Streams for every provider. Fixed size, Show full answer and Show less, Follow up and Copy buttons with shortcuts printed on them | done |
 | F-08 | Popup follow and auto-close | Follows the pointer until text exceeds the box. Auto-close after N seconds (default 10, 0 = never, max 120) | done |
-| F-09 | Follow-up | `Ctrl+Alt+F`. Question plus previous answer sent as context. Reply replaces the old one. Esc closes only the input | done |
+| F-09 | Follow-up | Ctrl+Alt+F. A different endpoint requires one-time review of prior input, question and optional previous output. A model change alone keeps the same destination. | loopback only |
 | F-10 | Copy | `Ctrl+Alt+C` copies and closes | done |
-| F-11 | Replace in place | `Ctrl+Alt+V` only. Never offered for Screen text results. No Replace button | done |
+| F-11 | Replace in place | Ctrl+Alt+V only on Windows for verified editable selections after Translate, Rewrite, Fix or Simplify. Other results are copy-only. | fixture only |
 | F-12 | Close | `Ctrl+Alt+D` or Esc. Shared Esc stack across windows | done |
 | F-13 | Paste box | Fallback text input when no selection can be read | done |
 | F-14 | Pointer highlight | Four corner brackets flash around the pointer when a shortcut fires; optional | done |

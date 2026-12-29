@@ -48,7 +48,7 @@ Diyelim ki şu cümleyi yazım hatalarıyla birlikte seçtiniz.
 | <img src="media/readme/icon-simplify.svg" width="22" alt=""> | **Sadeleştir** | İlk modelleri bu yıl satın alabileceksiniz. |
 | <img src="media/readme/icon-explain.svg" width="22" alt=""> | **Açıkla** | Cümle, mağazaların ilk modelleri ocak ayından önce satmaya başlayacağını söylüyor. |
 
-Sonucu beğendiniz mi? <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> ile seçili metnin yerine yapıştırın. Siz bunu yapana kadar Orbit metninizi değiştirmez.
+Windows’ta **Ctrl+Alt+V** yalnızca Orbit özgün düzenlenebilir alanı ve seçimi doğrulayabildiğinde çalışır. Kısayol sonuç kartında görünür. Diğer sonuçları **Ctrl+Alt+C** ile kopyalayın.
 
 Ayrıca <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Özetle**, <img src="media/readme/icon-synonyms.svg" width="18" alt=""> **Eş anlamlılar** ve <img src="media/readme/icon-examples.svg" width="18" alt=""> **Örnekler** işlemlerini kullanabilir, dört özel işlem ekleyebilirsiniz.
 
@@ -120,7 +120,7 @@ Ubuntu 22.04 veya üstü, Debian 12, Linux Mint 21 ve Fedora 40; diğer dağıt�
 | Tuşlar | İşlev |
 |---|---|
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> | Seçili metin için halkayı açar |
-| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Yanıtı seçili metnin yerine yapıştırır |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Doğrulanmış seçimi kısayol gösterildiğinde değiştirir (Windows) |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> | Yanıtı kopyalar |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd> | Devam sorusu sormanızı sağlar |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> | Metni çevirip sesli okur |

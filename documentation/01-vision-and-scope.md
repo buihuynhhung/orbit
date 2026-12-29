@@ -42,6 +42,8 @@ Orbit stays what it is: a quiet glass instrument at the cursor. Select text anyw
 
 Orbit 2.0 Phase 1 makes the character opt-in on fresh installs. Keep saved choices, shortcuts, action menus and profiles. The first interaction is selecting text and opening the Ring with the configured shortcut. Chat, voice and experimental computer control remain available on their existing terms.
 
+Phase 1.1 supersedes the earlier Ring capture and paste rules below. Bind selection, optional context and replacement to the original source. Avoid simulated copy on uncertain fields. On Windows, offer Ctrl+Alt+V only on verified editable selections for Fix, Rewrite, Simplify and Translate. Keep Linux results copy-only until the field can be verified. A new Ring or Escape cancels pending work. To approve a destination by keyboard, inspect the card with Ctrl+Alt+F, tab to Send and press Enter. Changing endpoints requires a one-time review of transferred input and previous output, even on an approved host.
+
 | Difference | Why it is fine |
 |---|---|
 | Windows can plan opening Notepad and typing one quoted line locally. Remote planning shows “Thinking” while waiting. | Computer control, plan approval and focus checks remain required. The local task needs no model request or screenshot. |

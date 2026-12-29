@@ -54,7 +54,7 @@ Giả sử bạn bôi đen câu này, có cả lỗi chính tả:
 | <img src="media/readme/icon-simplify.svg" width="22" alt=""> | **Simplify** (đơn giản hóa) | You can buy the first models this year. |
 | <img src="media/readme/icon-explain.svg" width="22" alt=""> | **Explain** (giải thích) | Câu này báo ngày ra mắt: cửa hàng sẽ bắt đầu bán những mẫu đầu tiên trước tháng Giêng. |
 
-Ưng kết quả? <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> sẽ thay đoạn chữ của bạn bằng nó. Orbit không bao giờ tự sửa gì khi bạn chưa bấm phím này.
+Trên Windows, **Ctrl+Alt+V** chỉ thay văn bản khi Orbit còn xác minh được đúng ô nhập và vùng chọn ban đầu. Hãy xem phím tắt trên thẻ kết quả. Với kết quả khác, dùng **Ctrl+Alt+C** để sao chép.
 
 Ngoài ra còn <img src="media/readme/icon-summarize.svg" width="18" alt=""> **Summarize** (tóm tắt), <img src="media/readme/icon-synonyms.svg" width="18" alt=""> **Synonyms** (từ đồng nghĩa) và <img src="media/readme/icon-examples.svg" width="18" alt=""> **Examples** (ví dụ), và bạn tự thêm được bốn hành động riêng.
 
@@ -148,7 +148,7 @@ Ubuntu 22.04 trở lên, Debian 12, Linux Mint 21, Fedora 40, và các bản kh�
 | Phím | Tác dụng |
 |---|---|
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> | Mở vòng menu trên đoạn chữ đã bôi đen |
-| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Thay đoạn chữ bằng câu trả lời |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>V</kbd> | Thay vùng chọn đã xác minh khi thẻ hiện phím tắt (Windows) |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>C</kbd> | Copy câu trả lời |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F</kbd> | Hỏi tiếp |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>T</kbd> | Dịch và đọc to |

@@ -111,6 +111,7 @@ impl ResultRoute {
 
 #[derive(Clone)]
 struct LastRun {
+    owner: Option<u64>,
     route: ResultRoute,
     id: String,
     input: String,
@@ -122,6 +123,7 @@ struct LastRun {
 
 /// Each worker owns its prepared data, separate from the editable UI draft.
 struct Pending {
+    initially_approved: bool,
     transfer_from: Option<ResultRoute>,
     invocation: Option<u64>,
     data: Option<Prepared>,
@@ -131,6 +133,7 @@ struct Pending {
 impl Pending {
     fn new(data: Prepared, cancel: CancellationToken) -> Self {
         Self {
+            initially_approved: false,
             transfer_from: None,
             invocation: None,
             data: Some(data),
@@ -485,6 +488,10 @@ impl Pending {
                 return Ok(None);
             };
             let initial_approved = host_approved(&data.route().destination.host);
+            self.initially_approved = initial_approved;
+            let Some(data) = self.active() else {
+                return Ok(None);
+            };
             // Chat uses its cancellable review card so Stop and Esc restore the draft.
             // A manual preview, transfer or revalidation only authorizes one send.
             let remember = !reviewing
@@ -902,10 +909,10 @@ pub struct Origin {
     context: Option<WindowContext>,
 }
 impl Origin {
-    pub fn capture(cfg: &Settings) -> Option<Self> {
-        let field = Arc::new(crate::sys::capture::selection_source()?);
+    pub fn capture(cfg: &Settings, field: SelectionSource) -> Self {
+        let field = Arc::new(field);
         let context = crate::context_now(cfg, field.hwnd());
-        Some(Self { field, context })
+        Self { field, context }
     }
 }
 
@@ -953,11 +960,16 @@ impl RingRun {
     fn fail(&self, e: &ProviderError, id: &str, provider: &str) {
         failure(self, Some(self.job.id), e, id, provider);
     }
-    fn valid_dispatch(&self, data: &Prepared, cfg: &Settings, reviewing: bool) -> bool {
+    fn valid_dispatch(
+        &self,
+        data: &Prepared,
+        cfg: &Settings,
+        reviewing: bool,
+        approved: bool,
+    ) -> bool {
         let route = data.route();
         !review_changed(data, cfg, &self.store.load_settings())
-            && (reviewing
-                || !route.needs_destination_approval()
+            && ((!approved && (reviewing || !route.needs_destination_approval()))
                 || self.store.destination_approved(&route.destination.host))
             && !self.job.cancel.is_cancelled()
     }
@@ -1106,6 +1118,7 @@ pub(crate) async fn run_pick(
         Ok(None) => return,
         Err(e) => return shared.fail(&e, &id, &label),
     };
+    let approved = pending.initially_approved;
     let Some(ready) = pending.active() else {
         return;
     };
@@ -1116,7 +1129,7 @@ pub(crate) async fn run_pick(
         });
         return;
     }
-    if !shared.valid_dispatch(ready, &cfg, reviewing) {
+    if !shared.valid_dispatch(ready, &cfg, reviewing, approved) {
         return shared.fail(&route_changed(), &id, &label);
     }
     let label = label_of(ready.route().provider);
@@ -1159,6 +1172,7 @@ pub(crate) async fn run_pick(
                 .map(|o| o.field)
                 .filter(|f| transform_source(&id, source, f.editable()) && f.current());
             if !shared.remember(LastRun {
+                owner: Some(shared.job.id),
                 route: result_route,
                 id: id.clone(),
                 input: text.clone(),
@@ -1191,12 +1205,22 @@ pub(crate) async fn run_pick(
     }
 }
 
-pub(crate) async fn run_follow_up(shared: RingRun, question: String, manual: bool) {
+pub(crate) async fn run_follow_up(
+    shared: RingRun,
+    owner: Option<u64>,
+    question: String,
+    manual: bool,
+) {
     let ctrl = shared.job.cancel.clone();
     if ctrl.is_cancelled() {
         return;
     }
-    let Some(prev) = shared.last.lock().unwrap().clone() else {
+    let prev = shared.last.lock().unwrap().clone();
+    let Some(prev) = prev.filter(|r| r.owner == owner) else {
+        shared.send_popup(Popup::Notice {
+            action: "Follow up".into(),
+            message: "The result changed. Start a new request.".into(),
+        });
         return;
     };
     println!(
@@ -1258,10 +1282,11 @@ pub(crate) async fn run_follow_up(shared: RingRun, question: String, manual: boo
         Ok(None) => return,
         Err(e) => return shared.fail(&e, &prev.id, &label),
     };
+    let approved = pending.initially_approved;
     let Some(ready) = pending.active() else {
         return;
     };
-    if !shared.valid_dispatch(ready, &cfg, reviewing) {
+    if !shared.valid_dispatch(ready, &cfg, reviewing, approved) {
         return shared.fail(&route_changed(), &prev.id, &label);
     }
     let label = label_of(ready.route().provider);
@@ -1292,6 +1317,7 @@ pub(crate) async fn run_follow_up(shared: RingRun, question: String, manual: boo
                 });
             }
             if !shared.remember(LastRun {
+                owner: Some(shared.job.id),
                 route: result_route,
                 context: ready.context().cloned(),
                 result: result.clone(),
@@ -2269,6 +2295,7 @@ pub async fn run_voice(
                 return;
             };
             *shared.last.lock().unwrap() = Some(LastRun {
+                owner: None,
                 route,
                 id: "voice".into(),
                 input: selection.clone(),
