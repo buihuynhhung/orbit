@@ -80,6 +80,8 @@ Cùng bấm **Ctrl+Alt+Space**, bạn có thể đặt **Explain** ở đầu me
 
 Orbit nhận diện ứng dụng ngay trên máy. Nếu không có hồ sơ phù hợp, Orbit dùng menu chung. Việc chọn hồ sơ không gửi tên chương trình hay tiêu đề cửa sổ cho AI. Bạn có thể bật chia sẻ ngữ cảnh riêng. Khi bạn chọn thao tác mở trang web, chạy chương trình hoặc dùng phím tắt, Orbit thực hiện ngay. [Xem hướng dẫn](https://orbitcompanion.vercel.app/huong-dan/#profiles).
 
+Bật **Smart Ring** cạnh mục chọn kiểu menu trong Cài đặt, rồi nhấn **Ctrl+Alt+Space**. Trang đầu có tối đa bốn tác vụ. Chọn **More** để xem thêm hoặc **Back** để quay lại. **Ask** mở ô đặt câu hỏi, **Write** mở ô yêu cầu soạn văn bản. Orbit chỉ dùng phần bạn nhập, trừ khi bạn đánh dấu dùng thêm vùng chọn hoặc chữ OCR. Nhấn **Ctrl+Enter** để gửi hoặc **Esc** để hủy.
+
 ### Nhân vật đồng hành trên màn hình
 
 Khi mới cài, hãy chọn văn bản rồi nhấn **Ctrl+Alt+Space** để mở Ring ngay tại con trỏ. Nhân vật mặc định được ẩn. Bạn có thể bật trong Cài đặt hoặc từ khay hệ thống. Khi cập nhật, Orbit giữ lựa chọn bạn đã lưu.

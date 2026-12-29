@@ -9,11 +9,31 @@
   // Slots are a rendering detail. Resolve them against the displayed menu, then
   // pass the native host only the invocation and stable parent/child IDs.
   let menu, menuDone = false, popup, badge, badgeDone = false;
+  const captureStates = new Set(["Reading selection…", "Selection", "No selection",
+    "Selection unavailable or protected", "Screen text"]);
+  const smartIcons = new Map([
+    ["@ask", '<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M10 9a2 2 0 1 1 3 1.7l-1 .7M12 14h.01"/>'],
+    ["@write", '<path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1Z M14 6l4 4M13 20h8"/>'],
+    ["@more", '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'],
+    ["@back", '<path d="M20 12H4m7-7-7 7 7 7"/>']
+  ]);
+  let touched = false, firstPoint;
+  const touchMenu = () => {
+    if (!menu || menuDone || touched || !captureStates.has(menu.capture)) return;
+    touched = true;
+    send("ring-touch");
+  };
   // A press begun on one action or card must not activate another on release.
   let surface, pressed, reordered = false;
   const watchPress = () => {
-    document.addEventListener("pointermove", () => { reordered = false; }, true);
-    document.addEventListener("pointerdown", () => { pressed = surface; }, true);
+    document.addEventListener("pointermove", e => {
+      reordered = false;
+      if (touched || !menu || !captureStates.has(menu.capture)) return;
+      firstPoint ??= [e.clientX, e.clientY];
+      if (Math.hypot(e.movementX, e.movementY) >= 4 ||
+          Math.hypot(e.clientX - firstPoint[0], e.clientY - firstPoint[1]) >= 4) touchMenu();
+    }, true);
+    document.addEventListener("pointerdown", () => { pressed = surface; touchMenu(); }, true);
     const check = e => {
       if (pressed !== undefined && pressed !== surface && (e.detail || e.type === "contextmenu")) {
         e.preventDefault();
@@ -44,6 +64,8 @@
         if (payload.reveal) {
           if (menu && id <= menu.invocation) return;
           menuDone = false;
+          firstPoint = undefined;
+          touched = false;
         } else if (id !== menu?.invocation || menuDone) return;
         menu = payload;
         const order = JSON.stringify([id, menu.actions.map(a => [a.id, a.subs?.map(s => s.id)])]);
@@ -93,7 +115,25 @@
     if (r) r(value);
   };
   window.orbit = {
-    onState: on("menu-state"),
+    onState: cb => {
+      const status = document.getElementById("capture");
+      const labels = new Map(ui.exact);
+      on("menu-state")(state => {
+        const smart = captureStates.has(state.capture);
+        const text = smart ? labels.get(state.capture) ?? state.capture : "";
+        if (status.textContent !== text) status.textContent = text;
+        status.hidden = !smart;
+        if (!smart) return cb(state);
+        const actions = state.actions.map(a => {
+          if (!smartIcons.has(a.id)) return a;
+          const icon = smartIcons.get(a.id);
+          return { ...a, label: labels.get(a.label) ?? a.label,
+            icon: ui.rtl && a.id === "@back" ? '<g transform="translate(24 0) scale(-1 1)">' + icon + "</g>" : icon };
+        });
+        // Rust adds a 44 DIP status row below the normal menu bounds.
+        cb({ ...state, actions, captureHeight: 44 });
+      });
+    },
     onBadge: on("badge-show"),
     badgeOpen: () => badgeAction("badge-open"),
     badgeRun: (review = false) => badgeAction("badge-run", review),
@@ -245,7 +285,7 @@
     agentResume: () => send("agent-resume"),
     agentApprove: () => send("agent-approve"),
     agentCancel: () => send("agent-cancel"),
-    submitManual: (t) => send("manual-submit", t),
+    submitManual: (t, option) => typeof option === "boolean" ? send("manual-submit", t, option) : send("manual-submit", t),
     cancelManual: () => send("manual-cancel"),
     ringHover: (index, sub) => ringAction("ring-hover", index, sub),
     ringPick: (index, sub, review = false) => ringAction("ring-pick", index, sub, review),
@@ -254,6 +294,10 @@
       menuDone = true;
       send("ring-dismiss");
     },
+    // A callback from a detached page must not resolve its old slot in the new menu.
+    menuItemEvents: el => (type, fn) => el.addEventListener(type, e => {
+      if (el.isConnected) fn(e);
+    }),
     // Sub-options of the highlighted action (#133), shared by the Stack, Arc and Dock. The page draws one (make, which also
     // places it) and says what a highlight shows (label); this keeps which one is highlighted or under the pointer.
     subMenu: ({ make, label }) => {
@@ -274,10 +318,11 @@
           const el = make(b, k, subs.length, i);
           el.setAttribute("role", "menuitem");
           el.setAttribute("aria-label", b.label);
-          el.addEventListener("pointermove", () => { if (k !== m.on) { m.select(k); window.orbit.ringHover(m.parent, k); } });
-          el.addEventListener("pointerenter", () => (m.under = k));
-          el.addEventListener("pointerleave", () => { if (m.under === k) m.under = -1; });
-          el.addEventListener("click", (e) => { e.stopPropagation(); if (e.button === 0) window.orbit.ringPick(m.parent, k, e.ctrlKey); });
+          const listen = window.orbit.menuItemEvents(el);
+          listen("pointermove", () => { if (k !== m.on) { m.select(k); window.orbit.ringHover(m.parent, k); } });
+          listen("pointerenter", () => (m.under = k));
+          listen("pointerleave", () => { if (m.under === k) m.under = -1; });
+          listen("click", (e) => { e.stopPropagation(); if (e.button === 0) window.orbit.ringPick(m.parent, k, e.ctrlKey); });
           return el;
         });
         return true;

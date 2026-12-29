@@ -27,6 +27,22 @@ fn warm_ring_prepare_baseline() {
     for (name, cfg, profile) in [
         ("fresh", Settings::default(), None),
         ("profile", settings(), Some("work")),
+        (
+            "smart",
+            Settings {
+                smart_ring: true,
+                ..Settings::default()
+            },
+            None,
+        ),
+        (
+            "smart-profile",
+            Settings {
+                smart_ring: true,
+                ..settings()
+            },
+            Some("work"),
+        ),
     ] {
         let mut samples = Vec::with_capacity(1000);
         for i in 0..1100 {
@@ -47,6 +63,8 @@ fn warm_ring_prepare_baseline() {
             state.items[0].id,
             if profile.is_some() {
                 "fix"
+            } else if cfg.smart_ring {
+                "@ask"
             } else {
                 "translate"
             }
@@ -209,4 +227,91 @@ async fn scoped_ring_events_survive_pick_but_not_cancel_or_reopen() {
         }
         assert!(rx.await.is_err());
     }
+}
+
+#[test]
+fn smart_ring_orders_and_freezes_across_capture_and_pages() {
+    let cfg = Settings {
+        smart_ring: true,
+        ..settings()
+    };
+    let mut state = RingState::default();
+    state.prepare(&cfg, None, None);
+    assert_eq!(ids(&state), ["@ask", "@write", "fix", "rewrite", "@more"]);
+    assert!(state.apply_capture(state.open_id, "const x = call();"));
+    assert_eq!(
+        ids(&state),
+        ["explain", "fix", "summarize", "rewrite", "@more"]
+    );
+    state.prepare(&cfg, Some("talk".into()), None);
+    assert!(state.apply_capture(state.open_id, "Hi there"));
+    assert_eq!(ids(&state)[..2], ["explain", "fix"]);
+    state.prepare(&cfg, None, Some("const x = call();"));
+    assert_eq!(ids(&state)[..2], ["translate", "summarize"]);
+    state.prepare(&cfg, None, None);
+    state.touched = true;
+    state.apply_capture(state.open_id, "const x = call();");
+    assert_eq!(ids(&state)[0], "@ask");
+}
+
+#[test]
+fn smart_pages_use_stable_ids_for_digits_children_and_back() {
+    let cfg = Settings {
+        smart_ring: true,
+        ..settings()
+    };
+    let mut state = RingState::default();
+    state.prepare(&cfg, None, None);
+    let first = state.open_id;
+    assert_eq!(state.capture, CaptureState::Reading);
+    let more = json!({"invocation":first,"a":["@more",null]});
+    let (digit, sub) = state.resolve_pick(&more).unwrap();
+    assert_eq!((digit, sub), (4, None));
+    let id = state.items[digit].id.clone();
+    assert!(state.change_page(&id));
+    assert!(state.resolve_pick(&more).is_none());
+    let page = state.items.clone();
+    assert!(state.finish_capture(Some("const a = f();")));
+    assert_eq!(state.capture, CaptureState::Selection);
+    assert_eq!(state.items, page);
+    assert!(!state.finish_capture(None));
+    assert!(state.change_page("@back"));
+    assert_eq!(state.items[2].id, "fix");
+    assert_eq!(
+        state.resolve_pick(&json!({"invocation":state.open_id,"a":["fix","short",true]})),
+        Some((2, Some(0)))
+    );
+    assert!(!state.change_page("@back"));
+    assert!(state
+        .resolve_pick(&json!({"invocation":first,"a":["fix","short"]}))
+        .is_none());
+}
+
+#[test]
+fn smart_capture_keeps_unavailable_distinct_from_empty_and_respects_profiles() {
+    let mut cfg = Settings {
+        smart_ring: true,
+        ..settings()
+    };
+    let mut state = RingState::default();
+    for (input, status) in [
+        (None, CaptureState::Unavailable),
+        (Some(""), CaptureState::Empty),
+    ] {
+        state.prepare(&cfg, None, None);
+        assert!(state.finish_capture(input));
+        assert_eq!(state.capture, status);
+        assert_eq!(ids(&state)[..2], ["@ask", "@write"]);
+    }
+    cfg.builtin_overrides
+        .entry("fix".into())
+        .or_default()
+        .hidden = Some(true);
+    state.prepare(&cfg, Some("work".into()), None);
+    state.finish_capture(Some("Subject: test"));
+    assert_eq!(ids(&state)[0], "explain");
+    assert!(!state.library.iter().any(|a| a.id == "fix"));
+    state.prepare(&cfg, Some("missing".into()), None);
+    state.finish_capture(Some("Subject: test"));
+    assert_eq!(ids(&state)[0], "rewrite");
 }

@@ -82,6 +82,8 @@ Orbit matches apps locally and falls back to the global menu when no profile app
 
 Matching a profile does not share the program name or window title with a provider. Context sharing is a separate setting. A profile changes which actions appear. Selecting a website, program or shortcut still performs that action immediately. See the [1.1.0 validation record](documentation/02-feature-parity-spec.md#scp-06-release-readiness) for platform coverage.
 
+**Smart Ring** is optional. Enable it beside the menu style in Settings and press **Ctrl+Alt+Space**. The first page shows up to four actions. Choose **More** or **Back** to browse. Use **Ask** or **Write** for a blank composer. Only the text you type is used unless you explicitly include a selection or OCR text. Press **Ctrl+Enter** to submit or **Esc** to cancel.
+
 ### A companion on your desktop
 
 On a fresh install, select text and press **Ctrl+Alt+Space** to open the Ring at the pointer. The character starts hidden. Enable it in Settings or from the tray. Orbit keeps your saved choice when you update.

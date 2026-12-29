@@ -82,10 +82,11 @@
 <main>
   <header>
     <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><circle class="ring" cx="8" cy="8" r="6"/><circle class="bead" cx="8" cy="2" r="1.9"/></svg>
-    <h1>No selection found</h1>
+    <h1 id="title">No selection found</h1>
   </header>
-  <p>Paste or type the text you want Orbit to work on.</p>
+  <p id="prompt">Paste or type the text you want Orbit to work on.</p>
   <textarea id="t" dir="auto" aria-label="Text to use" placeholder="Paste text here" autofocus></textarea>
+  <label hidden id="attach"><input type="checkbox" id="include"> <span id="source"></span></label>
   <div class="row">
     <span class="tip"><kbd>Ctrl</kbd><kbd>Enter</kbd> use <kbd>Esc</kbd> cancel</span>
     <button id="cancel">Cancel</button>
@@ -93,13 +94,46 @@
   </div>
 </main>
 <script>
-  const t = document.getElementById("t");
-  const submit = () => t.value.trim() ? window.orbit.submitManual(t.value) : window.orbit.cancelManual();
-  document.getElementById("go").onclick = submit;
-  document.getElementById("cancel").onclick = () => window.orbit.cancelManual();
+  const mode = "{{mode}}", reference = "{{reference}}";
+  const get = id => document.getElementById(id);
+  const t = get("t"), include = get("include");
+  const smart = mode === "ask" || mode === "write";
+  const available = smart && (reference === "selection" || reference === "screen");
+  get("attach").hidden = !available;
+  include.checked = false;
+  if (smart) {
+    const labels = new Map(window.__UI?.exact || []);
+    const tr = s => labels.get(s) || s;
+    const action = tr(mode === "ask" ? "Ask" : "Write");
+    const prompt = tr(mode === "ask" ? "Ask a question" : "Describe what to write");
+    get("title").textContent = get("go").textContent = action;
+    get("prompt").textContent = prompt;
+    t.placeholder = "";
+    t.setAttribute("aria-label", prompt);
+    if (available) get("source").textContent = tr(reference === "screen" ? "Use screen text" : "Use selected text");
+  }
+  let done = false;
+  const cancel = () => {
+    if (done) return;
+    done = true;
+    window.orbit.cancelManual();
+  };
+  const submit = () => {
+    if (done) return;
+    if (!t.value.trim()) return cancel();
+    done = true;
+    window.orbit.submitManual(t.value, smart ? available && include.checked : undefined);
+  };
+  get("go").onclick = submit;
+  get("cancel").onclick = cancel;
   t.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.ctrlKey) submit();
-    if (e.key === "Escape") window.orbit.cancelManual();
+    if (e.key === "Enter" && e.ctrlKey) {
+      e.preventDefault();
+      if (!e.repeat && !e.isComposing) submit();
+    }
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && !e.isComposing) cancel();
   });
 </script>
 </body>

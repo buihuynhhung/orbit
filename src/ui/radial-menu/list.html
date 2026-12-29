@@ -65,9 +65,13 @@
   @keyframes slide-rtl { from { opacity: 0; transform: translateX(10px) scale(0.97); } }
   @keyframes in-rtl { from { opacity: 0; translate: 6px 0; } }
   @media (prefers-reduced-motion: reduce) { .open .card, .open .row, #side:not([hidden]) { animation: none; } #pill, .srow { transition: none; } }
+  #capture { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 50%); pointer-events: none;
+    box-sizing: border-box; width: max-content; max-width: calc(100vw - 8px); padding: 4px 10px;
+    border-radius: 12px; text-align: center; font: 600 12px/15px var(--font); }
 </style>
 </head>
 <body>
+<div id="capture" role="status" aria-live="polite" aria-atomic="true" class="card" data-notr hidden></div>
 <div id="stage">
   <div class="card" role="menu" aria-label="Orbit actions">
     <div id="list"><div id="pill"></div></div>
@@ -80,6 +84,7 @@
   const list = document.getElementById("list");
   const pill = document.getElementById("pill");
   const ROW = 38;
+  let menuHeight = innerHeight;
   let rows = [], built = "", current = -1, lastPtr = null, under = -1; // under: the row the pointer is on
   const side = document.getElementById("side");
   let acts = [];
@@ -125,10 +130,11 @@
           window.orbit.ringHover(i);
         }
       };
-      el.addEventListener("pointermove", hover);
-      el.addEventListener("pointerenter", () => (under = i));
-      el.addEventListener("pointerleave", () => { if (under === i) under = -1; });
-      el.addEventListener("click", (e) => {
+      const listen = window.orbit.menuItemEvents(el);
+      listen("pointermove", hover);
+      listen("pointerenter", () => (under = i));
+      listen("pointerleave", () => { if (under === i) under = -1; });
+      listen("click", (e) => {
         if (e.button === 0) window.orbit.ringPick(i, null, e.ctrlKey);
       });
       list.appendChild(el);
@@ -151,7 +157,7 @@
     if (!subs.show(acts, i)) return;
     const n = subs.els.length;
     side.hidden = !n;
-    if (n) side.style.top = Math.max(0, Math.min(8 + i * ROW - 6, innerHeight - (n * 34 + 12) - 2)) + "px";
+    if (n) side.style.top = Math.max(0, Math.min(8 + i * ROW - 6, menuHeight - (n * 34 + 12) - 2)) + "px";
   }
 
   function select(index) {
@@ -174,7 +180,8 @@
     else window.orbit.ringDismiss();
   });
 
-  window.orbit.onState(({ actions, index, sub, reveal }) => {
+  window.orbit.onState(({ actions, index, sub, reveal, captureHeight = 0 }) => {
+    menuHeight = innerHeight - captureHeight;
     lastPtr = null;
     acts = actions;
     if (reveal) {

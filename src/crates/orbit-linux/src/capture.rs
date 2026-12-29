@@ -26,13 +26,80 @@ pub struct SelectionSource {
     text: std::sync::Arc<str>,
 }
 
-pub fn selection_source() -> Option<SelectionSource> {
+pub struct PendingSource {
+    window: u32,
+    deadline: Instant,
+    reply: std::sync::mpsc::Receiver<Option<SelectionSource>>,
+}
+
+/// Only grab ownership metadata here. Resolve the PRIMARY data on a worker,
+/// failing closed if an earlier selection read is still blocked.
+pub fn begin_selection() -> Option<PendingSource> {
+    use std::sync::{mpsc::channel, Mutex};
+    use x11rb::protocol::xproto::ConnectionExt as _;
+    static READING: Mutex<()> = Mutex::new(());
     let window = front();
     if window == 0 {
         return None;
     }
+    let owner = x()?
+        .conn
+        .get_selection_owner(AtomEnum::PRIMARY.into())
+        .ok()?
+        .reply()
+        .ok()?
+        .owner;
+    let (tx, reply) = channel();
+    let deadline = Instant::now() + TIMEOUT;
+    std::thread::Builder::new()
+        .name("orbit-primary".into())
+        .spawn(move || {
+            let Ok(_guard) = READING.try_lock() else {
+                return;
+            };
+            if Instant::now() >= deadline {
+                return;
+            }
+            let source = read_source(window, owner).filter(|_| Instant::now() <= deadline);
+            let _ = tx.send(source);
+        })
+        .ok()?;
+    Some(PendingSource {
+        window,
+        deadline,
+        reply,
+    })
+}
+
+impl PendingSource {
+    pub fn hwnd(&self) -> isize {
+        self.window as isize
+    }
+
+    pub fn finish(self) -> Option<SelectionSource> {
+        if front() != self.window {
+            return None;
+        }
+        self.reply
+            .recv_timeout(self.deadline.saturating_duration_since(Instant::now()))
+            .ok()?
+            .filter(SelectionSource::current)
+    }
+}
+
+pub fn selection_source() -> Option<SelectionSource> {
+    begin_selection()?.finish()
+}
+
+fn read_source(window: u32, owner: u32) -> Option<SelectionSource> {
+    if front() != window {
+        return None;
+    }
     let s = sel()?;
     let version = s.version(AtomEnum::PRIMARY.into())?;
+    if version.owner != owner || front() != window {
+        return None;
+    }
     let text = if version.owner == 0 {
         String::new()
     } else {

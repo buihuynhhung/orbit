@@ -8,7 +8,8 @@ function element() {
   const events = {};
   return {
     style: { setProperty() {} }, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
-    appendChild() {}, append(child) { child.parentElement = this; }, prepend() {}, remove() {},
+    appendChild() {}, append(child) { child.parentElement = this; }, prepend() {},
+    isConnected: true, remove() { this.isConnected = false; },
     replaceChildren() { this.textContent = ""; }, querySelector: element, querySelectorAll() { return []; },
     setAttribute(key, value) { this[key] = value; },
     removeAttribute(key) { delete this[key]; },
@@ -122,23 +123,107 @@ test("pointer gesture cannot confirm a replacement card or a reordered Ring item
   assert.deepEqual(sent, [{ ch: "badge-run", invocation: 7, a: [true] }]);
 });
 
+function menuPage(style, ui) {
+  const nodes = {}, sent = [];
+  const document = Object.assign(element(), {
+    documentElement: element(), createElement: element, createElementNS: element,
+    getElementById: id => nodes[id] ??= element()
+  });
+  const window = { __UI: ui, ipc: { postMessage: raw => sent.push(JSON.parse(raw)) } };
+  const page = vm.createContext({ window, document, innerWidth: 640, innerHeight: 480 });
+  const html = read("radial-menu/" + style + ".html");
+  vm.runInContext(read("bridge.js"), page);
+  vm.runInContext(html.split("<script>")[1].split("</script>")[0], page);
+  const slots = () => vm.runInContext(style === "list" ? "rows" : "items", page);
+  return { window, document, page, html, nodes, slots, sent };
+}
+
+test("manual submission carries only an explicit boolean option", () => {
+  const { window, sent } = menuPage("menu");
+  for (const flag of [undefined, false, true, "true"]) window.orbit.submitManual("fixture", flag);
+  assert.deepEqual(sent.map(m => m.a), [["fixture"], ["fixture", false], ["fixture", true], ["fixture"]]);
+});
+
+test("Arc and Stack reserve the status row when the pointer is near the bottom", () => {
+  const actions = ["fix", "explain", "translate", "rewrite", "@more"].map(id =>
+    ({ id, label: id, subs: [{ id: "short", label: "Short" }] }));
+  const place = (style, invocation, capture) => style.window.__emit("menu-state", {
+    invocation, actions, capture, index: 4, reveal: true, origin: [320, 475], down: false
+  });
+  const arc = menuPage("arc");
+  place(arc, 1, "Selection");
+  assert.equal(vm.runInContext("geo.cy", arc.page), 480 - 44 - 86);
+  place(arc, 2, "");
+  assert.equal(vm.runInContext("geo.cy", arc.page), 480 - 86);
+  const stack = menuPage("list");
+  stack.page.innerHeight = 264;
+  place(stack, 1, "Selection");
+  assert.ok(parseFloat(stack.nodes.side.style.top) + 46 <= 264 - 44);
+});
+
 for (const style of ["menu", "list", "arc", "dock"]) {
-  test(style + " refreshes key hints and ignores a release from the previous profile", () => {
-    const nodes = {}, sent = [];
-    const document = Object.assign(element(), {
-      documentElement: element(), createElement: element, createElementNS: element,
-      getElementById: id => nodes[id] ??= element()
+  test(style + " Smart Ring scopes status, pointer interaction and page navigation", () => {
+    const { window, document, html, nodes, slots, sent } = menuPage(style, {
+      lang: "fr", patterns: [], exact: [["Ask","Demander"], ["More","Plus"], ["Back","Retour"],
+        ["Write","Écrire"], ["Reading selection…","Lecture…"], ["Selection","Sélection"]]
     });
-    const window = { ipc: { postMessage: raw => sent.push(JSON.parse(raw)) } };
-    const page = vm.createContext({ window, document, innerWidth: 640, innerHeight: 480 });
-    vm.runInContext(read("bridge.js"), page);
-    vm.runInContext(read("radial-menu/" + style + ".html").split("<script>")[1].split("</script>")[0], page);
+    const main = ["Ask", "Write", "Explain", "Fix", "More"];
+    const show = (invocation, reveal, capture, labels = main, index = 0) => window.__emit("menu-state", {
+      invocation, reveal, capture, index,
+      actions: labels.map(label => ({ id: (["Explain", "Fix"].includes(label) ? "" : "@") + label.toLowerCase(), label, subs: [] }))
+    });
+    const click = i => (style === "menu" ? nodes.stage : slots()[i]).fire("click", {
+      button: 0, target: { closest: () => null }, stopPropagation() {}, clientX: 124, clientY: 124
+    });
+    show(1, true, "Reading selection…");
+    assert.match(html, /id="capture" role="status" aria-live="polite"/);
+    assert.equal(nodes.capture.textContent, "Lecture…");
+    assert.equal(nodes.capture.hidden, false);
+    assert.equal(slots()[0]["aria-label"], "Demander (key 1)");
+    assert.equal(slots()[1]["aria-label"], "Écrire (key 2)");
+    assert.equal(slots()[4]["aria-label"], "Plus (key 5)");
+    assert.equal(new Set([0,1,4].map(i => slots()[i].innerHTML)).size, 3);
+    document.fire("pointermove", { clientX: 124, clientY: 124 });
+    assert.deepEqual(sent, []);
+    document.fire("pointermove", { clientX: 128, clientY: 124 });
+    document.fire("pointerdown", { button: 0 });
+    assert.deepEqual(sent.splice(0), [{ ch: "ring-touch", invocation: 1, a: [] }]);
+    show(1, false, "Selection", main, 4);
+    assert.equal(nodes.capture.textContent, "Sélection");
+    assert.equal(slots()[4]["aria-current"], "true");
+    const oldAction = slots()[0];
+    click(4);
+    assert.deepEqual(sent.splice(0), [{ ch: "ring-pick", invocation: 1, a: ["@more", null] }]);
+    show(2, true, "Screen text", ["Back", "Fix"]);
+    show(1, false, "No selection");
+    window.__emit("ring-release", 1);
+    oldAction.fire("click", { button: 0, stopPropagation() {} });
+    assert.deepEqual(sent, []);
+    assert.equal(nodes.capture.textContent, "Screen text");
+    assert.equal(slots()[0]["aria-label"], "Retour (key 1)");
+    document.fire("pointerdown", { button: 0 });
+    click(0);
+    assert.deepEqual(sent.splice(0), [{ ch: "ring-touch", invocation: 2, a: [] },
+      { ch: "ring-pick", invocation: 2, a: ["@back", null] }]);
+    show(3, true, "No selection");
+    assert.equal(nodes.capture.textContent, "No selection");
+    show(3, false, "Selection unavailable or protected");
+    assert.equal(nodes.capture.textContent, "Selection unavailable or protected");
+    show(4, true, "synthetic private text");
+    assert.equal(nodes.capture.textContent, "");
+    assert.equal(nodes.capture.hidden, true);
+    show(5, true, "", ["Explain", "Fix"]);
+    document.fire("pointerdown", { button: 0 });
+    assert.deepEqual(sent, []);
+  });
+
+  test(style + " refreshes key hints and ignores a release from the previous profile", () => {
+    const { window, document, page, nodes, slots, sent } = menuPage(style);
     let invocation = 1;
     const open = (...ids) => window.__emit("menu-state", {
       invocation: ++invocation,
       actions: ids.map(id => ({ id, label: id, subs: [] })), index: 0, reveal: true
     });
-    const slots = () => vm.runInContext(style === "list" ? "rows" : "items", page);
     const point = () => style === "menu"
       ? document.fire("pointermove", { clientX: 124, clientY: 34 })
       : slots()[0].fire("pointerenter");

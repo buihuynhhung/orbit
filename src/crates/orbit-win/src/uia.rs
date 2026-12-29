@@ -1,6 +1,8 @@
 //! Selection read through UI Automation, no clipboard. Runs on one dedicated COM thread.
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::core::Interface;
 use windows::Win32::Foundation::HWND;
@@ -16,7 +18,7 @@ const SEARCH_NODES: usize = 600;
 const SEARCH_BUDGET: Duration = Duration::from_millis(300);
 
 enum Req {
-    Field(isize, Sender<Option<Field>>),
+    Field(crate::capture::FocusOwner, Instant, Sender<Option<Field>>),
     Selection(Sender<String>),
     SelectionAt(i32, i32, Sender<String>),
     PasswordAt(i32, i32, Sender<bool>),
@@ -43,6 +45,7 @@ const TEXT_BUDGET: Duration = Duration::from_millis(1500);
 
 pub struct Uia {
     tx: Sender<Req>,
+    field_busy: Arc<AtomicBool>,
 }
 
 impl Default for Uia {
@@ -75,6 +78,8 @@ impl Uia {
     /// Starts the COM thread. The first request pays for creating the automation engine; call `read` once early to warm it.
     pub fn new() -> Uia {
         let (tx, rx): (Sender<Req>, Receiver<Req>) = channel();
+        let field_busy = Arc::new(AtomicBool::new(false));
+        let busy = field_busy.clone();
         std::thread::Builder::new()
             .name("orbit-uia".into())
             .spawn(move || {
@@ -85,8 +90,19 @@ impl Uia {
                 };
                 for req in rx {
                     match req {
-                        Req::Field(hwnd, reply) => {
-                            let _ = reply.send(auto.as_ref().and_then(|a| field_of(a, hwnd)));
+                        Req::Field(owner, deadline, reply) => {
+                            // A queued read must never be rebound to the next focused control.
+                            let valid = || {
+                                Instant::now() <= deadline
+                                    && crate::capture::focus_owner() == Some(owner)
+                            };
+                            let field = auto
+                                .as_ref()
+                                .filter(|_| valid())
+                                .and_then(|a| field_of(a, owner.0))
+                                .filter(|_| valid());
+                            busy.store(false, Ordering::Release);
+                            let _ = reply.send(field);
                         }
                         Req::Selection(reply) => {
                             let _ = reply.send(
@@ -151,13 +167,25 @@ impl Uia {
                 }
             })
             .expect("uia thread");
-        Uia { tx }
+        Uia { tx, field_busy }
     }
 
-    pub(crate) fn field(&self, hwnd: isize, timeout: Duration) -> Option<Field> {
+    pub(crate) fn request_field(
+        &self,
+        owner: crate::capture::FocusOwner,
+        deadline: Instant,
+    ) -> Option<Receiver<Option<Field>>> {
+        // Never allow a blocked COM provider to turn the next activation into
+        // a delayed read of a different virtual field sharing the same HWND.
+        if self.field_busy.swap(true, Ordering::AcqRel) {
+            return None;
+        }
         let (tx, rx) = channel();
-        self.tx.send(Req::Field(hwnd, tx)).ok()?;
-        rx.recv_timeout(timeout).ok().flatten()
+        if self.tx.send(Req::Field(owner, deadline, tx)).is_err() {
+            self.field_busy.store(false, Ordering::Release);
+            return None;
+        }
+        Some(rx)
     }
 
     /// The controls of the front window that a person could click or type in, or empty when slower than `timeout`.
@@ -678,4 +706,20 @@ fn read_selection(auto: &IUIAutomation, pt: Option<(i32, i32)>) -> String {
         }
     }
     selection_from_foreground(auto, &walker)
+}
+
+#[test]
+fn stalled_field_read_never_queues_a_later_capture() {
+    let (tx, rx) = channel();
+    let worker = Uia {
+        tx,
+        field_busy: Default::default(),
+    };
+    let owner = (11, 12, 13);
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let first = worker.request_field(owner, deadline).unwrap();
+    drop(first); // Cancelling the caller does not interrupt a blocked provider.
+    assert!(worker.request_field(owner, deadline).is_none());
+    assert!(matches!(rx.try_recv(), Ok(Req::Field(..))));
+    assert!(rx.try_recv().is_err());
 }

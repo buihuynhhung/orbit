@@ -75,9 +75,13 @@
   @keyframes rise { from { opacity: 0; translate: 0 6px; } }
   @media (prefers-reduced-motion: reduce) { .open .bub, .open #cap, .open #hint, .st { animation: none; } .bub, .st { transition: none; } }
   @media (prefers-color-scheme: dark) { .bub.on { color: #fff; } }
+  #capture { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 50%); pointer-events: none;
+    box-sizing: border-box; width: max-content; max-width: calc(100vw - 8px); padding: 4px 10px;
+    border-radius: 12px; text-align: center; font: 600 12px/15px var(--font); }
 </style>
 </head>
 <body>
+<div id="capture" role="status" aria-live="polite" aria-atomic="true" class="glass" data-notr hidden></div>
 <div id="stage" role="menu" aria-label="Orbit actions">
   <div id="cap" class="glass" aria-hidden="true"><span id="clabel"></span><kbd id="ckey"></kbd></div>
   <div id="hint" class="glass" aria-hidden="true"><kbd>&larr;</kbd><kbd>&rarr;</kbd><svg class="wheel" viewBox="0 0 10 14" width="9" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="0.7" y="0.7" width="8.6" height="12.6" rx="4.3"/><path d="M5 3.4v2.6"/></svg> choose <span class="sep"></span><kbd>Enter</kbd> run <span class="sep"></span><kbd>Esc</kbd> close</div>
@@ -128,25 +132,26 @@
     },
   });
   function wire(el, i) {
-    el.addEventListener("pointerenter", () => (under = i));
-    el.addEventListener("pointerleave", () => { if (under === i) under = -1; });
-    el.addEventListener("pointermove", (e) => {
+    const listen = window.orbit.menuItemEvents(el);
+    listen("pointerenter", () => (under = i));
+    listen("pointerleave", () => { if (under === i) under = -1; });
+    listen("pointermove", (e) => {
       if (lastPtr === null) { lastPtr = { x: e.clientX, y: e.clientY }; return; } // the menu opened under a still pointer
       if (Math.hypot(e.clientX - lastPtr.x, e.clientY - lastPtr.y) < 4) return;
       lastPtr = { x: e.clientX, y: e.clientY };
       if (i !== shown || subs.on >= 0) { select(i); subs.select(-1); window.orbit.ringHover(i); }
     });
-    el.addEventListener("click", (e) => { e.stopPropagation(); if (e.button === 0) window.orbit.ringPick(i, null, e.ctrlKey); });
+    listen("click", (e) => { e.stopPropagation(); if (e.button === 0) window.orbit.ringPick(i, null, e.ctrlKey); });
   }
   document.addEventListener("click", (e) => { if (e.button === 0) window.orbit.ringDismiss(); });
   document.addEventListener("contextmenu", (e) => e.preventDefault());
 
-  function build(actions, origin, down) {
+  function build(actions, origin, down, H) {
     items.forEach((el) => el.remove());
     const n = actions.length;
     const span = ((n <= 8 ? 180 : 230) * Math.PI) / 180;
     const R = Math.max(116, ((n - 1) * 50) / span); // keeps 50 px between bubbles however many actions there are
-    const W = innerWidth, H = innerHeight, pad = actions.some((a) => a.subs && a.subs.length) ? 86 : 30; // room for a fan
+    const W = innerWidth, pad = actions.some((a) => a.subs && a.subs.length) ? 86 : 30; // room for a fan
     // Drawn round the pointer, moved in just enough to stay whole when the window was pushed back on screen.
     const cx = Math.min(Math.max(origin[0], R + pad), W - R - pad);
     const back = R * Math.max(0, Math.sin(span / 2 - Math.PI / 2)); // a fan wider than a half circle curls back past the pointer
@@ -200,10 +205,14 @@
     else window.orbit.ringDismiss();
   });
 
-  window.orbit.onState(({ actions, index, sub, reveal, origin, down }) => {
+  window.orbit.onState(({ actions, index, sub, reveal, origin, down, captureHeight = 0 }) => {
     acts = actions;
     const sig = JSON.stringify([actions.map((x) => x.id + ":" + x.label + ":" + (x.icon || "")), origin, down]);
-    if (reveal || sig !== built) { build(actions, origin || [innerWidth / 2, innerHeight / 2], !!down); built = sig; }
+    if (reveal || sig !== built) {
+      const h = innerHeight - captureHeight;
+      build(actions, origin || [innerWidth / 2, h / 2], !!down, h);
+      built = sig;
+    }
     if (reveal) {
       lastPtr = null;
       under = -1;

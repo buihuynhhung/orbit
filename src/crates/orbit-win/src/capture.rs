@@ -3,21 +3,23 @@ use crate::{
     clipboard, keys,
     uia::{Field, Uia},
 };
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::{mpsc::Receiver, Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 /// Apps that answer slower than this are read through the clipboard instead.
 const UIA_TIMEOUT: Duration = Duration::from_millis(400);
 /// Let the target app read the clipboard before it is restored.
 const PASTE_SETTLE: Duration = Duration::from_millis(150);
 
+pub(crate) type FocusOwner = (isize, u32, isize);
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct SelectionSource {
-    owner: (isize, u32, isize),
+    owner: FocusOwner,
     field: Arc<Field>,
 }
 
-fn focus_owner() -> Option<(isize, u32, isize)> {
+pub(crate) fn focus_owner() -> Option<FocusOwner> {
     use windows::Win32::UI::WindowsAndMessaging::*;
     let mut info = GUITHREADINFO {
         cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
@@ -44,14 +46,60 @@ fn field_worker() -> &'static Uia {
     WORKER.get_or_init(Uia::new)
 }
 
-/// Snapshot only a single, accessible selection in the original foreground window.
-pub fn selection_source() -> Option<SelectionSource> {
-    let owner = focus_owner()?;
-    let field = field_worker().field(owner.0, Duration::from_millis(100))?;
-    (focus_owner()? == owner).then(|| SelectionSource {
-        owner,
-        field: Arc::new(field),
+pub struct PendingSource {
+    owner: FocusOwner,
+    deadline: Instant,
+    reply: Receiver<Option<Field>>,
+}
+
+/// Pin the native focus and queue the UIA read at activation. No provider or
+/// automation reply is awaited on the path to showing the Ring.
+pub fn begin_selection() -> Option<PendingSource> {
+    PendingSource::start(focus_owner()?, |owner, deadline| {
+        field_worker().request_field(owner, deadline)
     })
+}
+
+impl PendingSource {
+    fn start(
+        owner: FocusOwner,
+        submit: impl FnOnce(FocusOwner, Instant) -> Option<Receiver<Option<Field>>>,
+    ) -> Option<Self> {
+        let deadline = Instant::now() + Duration::from_millis(100);
+        Some(Self {
+            owner,
+            deadline,
+            reply: submit(owner, deadline)?,
+        })
+    }
+
+    pub fn hwnd(&self) -> isize {
+        self.owner.0
+    }
+
+    fn observed(self, current: impl Fn() -> Option<FocusOwner>) -> Option<SelectionSource> {
+        if current()? != self.owner {
+            return None;
+        }
+        let field = self
+            .reply
+            .recv_timeout(self.deadline.saturating_duration_since(Instant::now()))
+            .ok()??;
+        (current()? == self.owner).then(|| SelectionSource {
+            owner: self.owner,
+            field: Arc::new(field),
+        })
+    }
+
+    /// Worker only. Recheck UIA identity and exact range against the original
+    /// reply, including when the native HWND hosts multiple virtual fields.
+    pub fn finish(self) -> Option<SelectionSource> {
+        self.observed(focus_owner).filter(SelectionSource::current)
+    }
+}
+
+pub fn selection_source() -> Option<SelectionSource> {
+    begin_selection()?.observed(focus_owner)
 }
 
 impl SelectionSource {
@@ -220,6 +268,53 @@ fn read_selection(
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn pending_observation_is_submitted_before_the_reply_and_cannot_retarget() {
+        let owner = (12, 34, 56);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let pending = PendingSource::start(owner, |requested, _| {
+            assert_eq!(requested, owner);
+            Some(rx)
+        })
+        .unwrap();
+        // The hotkey path has returned before the mock worker can answer.
+        assert_eq!(pending.hwnd(), owner.0);
+        tx.send(Some(Field {
+            pid: 34,
+            runtime: vec![9],
+            start: 1,
+            text: "sample".into(),
+            editable: true,
+        }))
+        .unwrap();
+        let calls = Cell::new(0);
+        assert!(pending
+            .observed(|| {
+                calls.set(calls.get() + 1);
+                Some(if calls.get() == 1 {
+                    owner
+                } else {
+                    (12, 34, 57)
+                })
+            })
+            .is_none());
+    }
+
+    #[test]
+    fn pending_observation_rejects_expired_or_protected_field_without_retry() {
+        let owner = (12, 34, 56);
+        for protected in [true, false] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut pending = PendingSource::start(owner, |_, _| Some(rx)).unwrap();
+            if protected {
+                tx.send(None).unwrap();
+            } else {
+                pending.deadline = Instant::now();
+            }
+            assert!(pending.observed(|| Some(owner)).is_none());
+        }
+    }
 
     #[test]
     fn field_requires_same_window_process_control_and_selection() {

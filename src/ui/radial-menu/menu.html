@@ -120,9 +120,13 @@
     .open #dial, .open .item, .open .divider, .open #center, .open #hint, #clabel.swap { animation: none; }
     .item, #arm, #hl, .seg, .seg > path, .seg .ic { transition: none; animation: none; }
   }
+  #capture { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 50%); pointer-events: none;
+    box-sizing: border-box; width: max-content; max-width: calc(100vw - 8px); padding: 4px 10px;
+    border-radius: 12px; text-align: center; font: 600 12px/15px var(--font); }
 </style>
 </head>
 <body>
+<div id="capture" role="status" aria-live="polite" aria-atomic="true" class="glass" data-notr hidden></div>
 <div id="stage">
   <div id="dial" class="glass" role="menu" aria-label="Orbit actions">
     <div id="well"></div>

@@ -341,6 +341,10 @@
           <div class="ctl"><select id="menustyle" style="width:160px"><option value="ring">Ring</option><option value="list">Stack</option><option value="arc">Arc</option><option value="dock">Dock</option></select></div>
         </div>
         <div class="row">
+          <label class="name" for="smartring">Smart Ring<small>Show up to four suggested actions and open More for the rest</small></label>
+          <div class="ctl"><input id="smartring" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
+        </div>
+        <div class="row">
           <label class="name" for="menuscale">Menu size<small>How big the action menu looks on screen</small></label>
           <div class="ctl"><input id="menuscale" type="range" min="70" max="150" step="5" /><span id="menuscalelabel" class="val"></span></div>
         </div>
@@ -1883,6 +1887,8 @@
     $("theme").value = d.settings.theme;
     $("popupfollow").checked = d.settings.popupFollowPointer;
     $("menustyle").value = d.settings.menuStyle;
+    $("smartring").checked = d.settings.smartRing === true;
+    $("smartring").setAttribute("aria-checked", String($("smartring").checked));
     $("menuscale").value = d.settings.menuScale;
     showScale();
     $("selbtn").checked = d.settings.selectionButton;
@@ -2343,6 +2349,7 @@
       theme: $("theme").value,
       popupFollowPointer: $("popupfollow").checked,
       menuStyle: $("menustyle").value,
+      smartRing: $("smartring").checked,
       menuScale: parseInt($("menuscale").value, 10),
       selectionButton: $("selbtn").checked,
       mouseTrigger: $("mousetrig").value,
@@ -2441,6 +2448,10 @@
   $("theme").onchange = save;
   $("popupfollow").onchange = save;
   $("menustyle").onchange = save;
+  $("smartring").onchange = () => {
+    $("smartring").setAttribute("aria-checked", String($("smartring").checked));
+    save();
+  };
   $("menuscale").oninput = () => { showScale(); later(); };
   $("keepalive").onchange = save;
   $("selbtn").onchange = () => {

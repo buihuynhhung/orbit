@@ -866,7 +866,8 @@ fn failure(shared: &Shared, invocation: Option<u64>, e: &ProviderError, id: &str
 }
 
 /// The text the selection reader found, or empty when it found none or stopped.
-async fn captured(cap: Option<watch::Receiver<Option<String>>>) -> Option<String> {
+pub(crate) type CaptureRx = watch::Receiver<Option<(String, Option<Origin>)>>;
+async fn captured(cap: Option<CaptureRx>) -> Option<(String, Option<Origin>)> {
     let mut rx = cap?;
     loop {
         if let Some(t) = rx.borrow().clone() {
@@ -983,11 +984,31 @@ impl RingRun {
     }
 }
 
+async fn compose_text(
+    id: &str,
+    reference: Option<String>,
+    screen: bool,
+    ctrl: &CancellationToken,
+    emit: impl FnOnce(Ev),
+) -> Option<String> {
+    if ctrl.is_cancelled() {
+        return None;
+    }
+    let composer = orbit_core::smart_ring::Composer {
+        write: id == "@write",
+        screen,
+        reference,
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    emit(Ev::Compose(tx, composer));
+    let text = tokio::select! {_=ctrl.cancelled()=>return None,t=rx=>t.ok()?};
+    (!ctrl.is_cancelled() && !text.trim().is_empty()).then_some(text)
+}
+
 pub(crate) async fn run_pick(
     shared: RingRun,
     id: String,
-    cap: Option<watch::Receiver<Option<String>>>,
-    origin: Option<Origin>,
+    cap: Option<CaptureRx>,
     from_screen: bool,
     manual: bool,
 ) {
@@ -1002,6 +1023,14 @@ pub(crate) async fn run_pick(
         return;
     }
     // A website, program or shortcut the user set up runs at once and needs no selection.
+    let capture = tokio::select! {_=ctrl.cancelled()=>return,c=captured(cap)=>c};
+    if ctrl.is_cancelled() {
+        return;
+    }
+    let (captured_text, origin) = match capture {
+        Some((text, origin)) => (Some(text), origin),
+        None => (None, None),
+    };
     let custom = shared.store.load_settings().custom_actions;
     if let Some(c) = custom.iter().find(|c| c.id == id && !c.kind.is_prompt()) {
         if ctrl.is_cancelled()
@@ -1041,39 +1070,57 @@ pub(crate) async fn run_pick(
         }
         return;
     }
-    let capture = tokio::select! {_=ctrl.cancelled()=>return,c=captured(cap)=>c};
-    let Some(mut text) = capture else {
-        shared.send_popup(Popup::Notice {
-            action: id,
-            message: "Cannot verify this selection. Select text in an accessible field.".into(),
+    let (text, source) = if matches!(id.as_str(), "@ask" | "@write") {
+        let reference = captured_text.filter(|t| {
+            !t.trim().is_empty()
+                && (from_screen
+                    || origin
+                        .as_ref()
+                        .is_some_and(|o| o.field.matches_text(t) && o.field.current()))
         });
-        return;
-    };
-    if !from_screen
-        && origin
-            .as_ref()
-            .is_none_or(|o| !o.field.matches_text(&text) || !o.field.current())
-    {
-        shared.send_popup(Popup::Notice {
-            action: id,
-            message: "Selection unavailable or changed. Select text again.".into(),
-        });
-        return;
-    }
-    let source = if text.is_empty() {
-        // Nothing was selected: a small paste box takes the text instead.
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        shared.send(Ev::AskText(tx, None));
-        text = tokio::select! {_=ctrl.cancelled()=>return,t=rx=>t.unwrap_or_default()};
-        if text.is_empty() {
+        let Some(text) =
+            compose_text(&id, reference, from_screen, &ctrl, |ev| shared.send(ev)).await
+        else {
+            return;
+        };
+        (text, Source::Manual)
+    } else {
+        let Some(mut text) = captured_text else {
+            shared.send_popup(Popup::Notice {
+                action: id,
+                message: "Cannot verify this selection. Select text in an accessible field.".into(),
+            });
+            return;
+        };
+        if !from_screen
+            && origin
+                .as_ref()
+                .is_none_or(|o| !o.field.matches_text(&text) || !o.field.current())
+        {
+            shared.send_popup(Popup::Notice {
+                action: id,
+                message: "Selection unavailable or changed. Select text again.".into(),
+            });
             return;
         }
-        Source::Manual
-    } else if from_screen {
-        Source::ScreenText
-    } else {
-        Source::Selection
+        let source = if text.is_empty() {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            shared.send(Ev::AskText(tx, None));
+            text = tokio::select! {_=ctrl.cancelled()=>return,t=rx=>t.unwrap_or_default()};
+            if text.is_empty() {
+                return;
+            }
+            Source::Manual
+        } else if from_screen {
+            Source::ScreenText
+        } else {
+            Source::Selection
+        };
+        (text, source)
     };
+    if ctrl.is_cancelled() {
+        return;
+    }
     println!(
         "action={id} source={source:?} chars={}",
         text.chars().count()
@@ -2542,6 +2589,87 @@ mod privacy8 {
                 assert!(!matches!(outcome, Ok(Some(_))));
             }
         }
+    }
+
+    #[tokio::test]
+    async fn smart_typed_composer_review_and_loopback_are_scoped_and_copy_only() {
+        let _lock = LOOPBACK.lock().await;
+        let socket = loopback().await;
+        let mut cfg = fixture_config(&socket);
+        cfg.share_context = true;
+        for id in ["@ask", "@write"] {
+            for case in ["cancel", "deny", "send"] {
+                let token = CancellationToken::new();
+                let text = compose_text(id, Some("RING_IGNORED".into()), true, &token, |event| {
+                    let Ev::Compose(tx, pane) = event else {
+                        panic!("expected composer")
+                    };
+                    assert_eq!(pane.write, id == "@write");
+                    if case == "cancel" {
+                        token.cancel();
+                        return;
+                    }
+                    tx.send(pane.submit("RING_TYPED", false).unwrap()).unwrap();
+                })
+                .await;
+                if case == "cancel" {
+                    assert!(text.is_none());
+                    continue;
+                }
+                let source = Source::Manual;
+                let base =
+                    build_request(id, &text.unwrap(), "en", &[], &Default::default()).unwrap();
+                let data = Prepared::action(Route::resolve(&cfg, Some(id)), &base, source, None);
+                assert!(!transform_source(id, source, true));
+                let mut pending = Pending::new(data, token.clone());
+                pending.invocation = Some(7);
+                let next = cfg.clone();
+                let mut builds = 0;
+                let provider = pending
+                    .authorize_with(
+                        &mut cfg,
+                        true,
+                        None,
+                        |event| {
+                            if let Ev::ShowPopup(Popup::Review { handle, payload }, _) = event {
+                                assert_eq!(payload["input"], "RING_TYPED");
+                                for key in ["selection", "app", "title", "previous"] {
+                                    assert!(payload[key].is_null());
+                                }
+                                assert!(payload["files"].as_array().unwrap().is_empty());
+                                handle.answer.send((case == "send").then(Vec::new)).unwrap();
+                            }
+                        },
+                        || next.clone(),
+                        |cfg, r| {
+                            builds += 1;
+                            provider_for(cfg, r.provider, &r.model, |_| None)
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(builds, usize::from(case == "send"));
+                if case == "deny" {
+                    assert!(provider.is_none());
+                    continue;
+                }
+                let provider = provider.unwrap();
+                let req = pending.active().unwrap().request();
+                let (reply, body) = tokio::time::timeout(Duration::from_secs(5), async {
+                    tokio::join!(provider.complete(req, &token, None), receive(&socket))
+                })
+                .await
+                .unwrap();
+                assert_eq!(reply.unwrap(), "ok");
+                assert_eq!(body.matches("RING_TYPED").count(), 1);
+                assert!(!body.contains("RING_IGNORED"));
+            }
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), socket.accept())
+                .await
+                .is_err()
+        );
     }
 
     fn fixture_config(listener: &tokio::net::TcpListener) -> Settings {

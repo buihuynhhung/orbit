@@ -203,7 +203,13 @@
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
-  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const cap = (s) => {
+    if (s === "@ask" || s === "@write") {
+      const label = s === "@ask" ? "Ask" : "Write";
+      return new Map(window.__UI?.exact || []).get(label) || label;
+    }
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
   const GAP = 12, PAD = 32;
   let fresh = true; // the window was hidden: play the entrance on the next state
   let fixedCap = 0, kind = "loading", opened = false; // collapsed content height, current state kind, full answer shown
@@ -348,7 +354,7 @@
     }
     add(body, "h3", "Required");
     const flow = add(body, "div", s.flow);
-    if (s.flow === "Action" || s.flow === "Follow up") add(flow, "bdi", " · " + s.action, true);
+    if (s.flow === "Action" || s.flow === "Follow up") add(flow, "bdi", " · " + (s.action === "@ask" || s.action === "@write" ? cap(s.action) : s.action), true);
     if (s.selection) detail("Selected text", s.selection);
     if (s.original) detail("Original text", s.original);
     if (s.input) detail(s.flow === "Follow up" ? "Follow-up question" : "Message", s.input);
