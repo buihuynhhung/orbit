@@ -75,17 +75,17 @@ Baseline: Orbit 0.0.18. Status values: `todo`, `wip`, `done`, `verified` (done a
 | F-60 | Screenshot | Drag a rectangle on any monitor, Esc or right click cancels. Copies to clipboard. Optional save to Pictures\Orbit (off by default) | done |
 | F-61 | Screen text | Drag a rectangle, Windows OCR (installed OCR languages), then the ring opens on the text. No cloud call for the picture | done |
 
-### Computer control (experimental)
+### Computer control (retired after Ring-first 2.0.0)
 
 | ID | Feature | Behavior to match | Status |
 |---|---|---|---|
-| F-70 | Trigger | Hold `Ctrl+Alt+A`, or a voice command that opens with computer, agent, orbit do, take control | done |
-| F-71 | Plan and approval | Plan shown, approved once with Enter. Max 12 plan steps | done |
-| F-72 | Execution loop | Real mouse and keyboard through SendInput. Max 25 steps, stops on 3 identical repeats, type text max 500 chars, model coordinates on a 0-1000 grid | done |
-| F-73 | Safety | Risky steps ask again. Esc stops at any time. Password fields refused. Only Win and Win+D allowed as Windows-key combos | done |
-| F-74 | Control model vision | When the model needs to look, the front app's control names go to the selected control model, or a screenshot when they are not enough and the model supports images (not for opening an app or a website, #77); disclosed in Settings | done |
-| F-76 | Control model | Provider and model chosen independently under Settings → Voice (Gemini default, OpenAI, Anthropic, Ollama, Custom). Custom is accessibility-only; Ollama checks `/api/show` for `vision`; mid-task route/key changes stop without sending to the new endpoint; plan card displays destination and scope | done |
-| F-75 | Visuals | Brackets glide to each target, working chip | done |
+| F-70 | Trigger | Hold `Ctrl+Alt+A`, or a voice command that opens with computer, agent, orbit do, take control | removed (2.0.x) |
+| F-71 | Plan and approval | Plan shown, approved once with Enter. Max 12 plan steps | removed (2.0.x) |
+| F-72 | Execution loop | Real mouse and keyboard through SendInput. Max 25 steps, stops on 3 identical repeats, type text max 500 chars, model coordinates on a 0-1000 grid | removed (2.0.x) |
+| F-73 | Safety | Risky steps ask again. Esc stops at any time. Password fields refused. Only Win and Win+D allowed as Windows-key combos | removed (2.0.x) |
+| F-74 | Control model vision | When the model needs to look, the front app's control names go to the selected control model, or a screenshot when they are not enough and the model supports images (not for opening an app or a website, #77); disclosed in Settings | removed (2.0.x) |
+| F-76 | Control model | Provider and model chosen independently under Settings → Voice (Gemini default, OpenAI, Anthropic, Ollama, Custom). | removed (2.0.x) |
+| F-75 | Visuals | Brackets glide to each target, working chip | removed (2.0.x) |
 
 ### Setup and upkeep
 
@@ -339,21 +339,21 @@ Features of this fork only (buihuynhhung/orbit), not in Orbit 0.0.18; the differ
 | ID | Feature | Behavior | Windows | Linux |
 |---|---|---|---|---|
 | FK-01 | Updates off | No scheduled check, download or silent install while `UPDATES_ENABLED` is false. F-86 stays `done` upstream and is inactive here | done | done |
-| FK-02 | Companion | Optional corner character (off on fresh installs, saved choices retained, native 2.0 checks pending), four skins, click for its chat panel (FK-07), double-click for the chat, drag to move, right-click to hide, tray item to show or hide, thinking state while an answer loads | done | done |
+| FK-02 | Companion | Corner character, four skins, click for its chat panel (FK-07), double-click for the chat, drag to move, right-click to hide, tray item to show or hide, thinking state while an answer loads | removed (2.0.x) | removed (2.0.x) |
 | FK-03 | Share what I am working in | App name and window title in front added to actions and chat. Off by default, notice before turning on | done | done |
 | FK-04 | Chat screen button | Display under the chat captured, shrunk to 1600 px, attached as a removable image | done | done |
-| FK-05 | Chat Do it and Companion Enter | Full Chat retains Do it. Companion Enter uses local rules and one approved AI response for answers, clarification, screen guidance and tool proposals. AI app and control proposals require native confirmation. Only a single matching app can launch. Windows plans opening Notepad and typing one quoted line locally, targeting a blank editor. Control requires opt-in and plan approval. Manual preview, voice and MCP stay separate. Native panel checks pending. | done | done |
+| FK-05 | Chat Do it and Companion Enter | Retired with Computer control and Companion panel. | removed (2.0.x) | removed (2.0.x) |
 | FK-06 | Busy provider retry | 500, 502, 503, 504, 529 (and a 5xx in a Gemini stream) asked again after 2 s and 5 s, then "The model is busy right now" message | done | done |
-| FK-07 | Companion moods, bubble and chat panel | Hover, happy, sad and asleep moods; time-of-day greeting, Done and error bubbles; click opens a non-activating chat panel (box takes the keyboard on a click, Esc gives it back), streamed answers, Selected text, Open chat, Copy, Continue in chat, New | wip | wip |
-| FK-08 | Companion Type into | One-line command from a panel answer typed into the app the panel opened over, on a click, never with Enter, only if that window is in front; disabled for apps run as administrator. Optional "Run commands without asking" types and presses Enter, risky commands still wait | wip | wip |
-| FK-09 | Companion Open in browser | One http(s) link from a panel answer opened in a new tab of the browser the panel opened over (Ctrl+T, link, Enter), or the default browser for a verified non-browser target. Recheck focus before each step. Stop, New, close and target changes invalidate all pending panel actions. Auto-open requires "Run commands without asking" | wip | wip |
-| VC-01 | Voice Companion | In the panel choose Voice, review the three destinations and explicitly select a single turn or continuous listening. Mute, interrupt, end, hide and destination changes invalidate pending work as applicable. Spoken exchanges remain separate from saved chat and window actions. [Evidence and pending checks](../docs/PROJECT_STATUS.md#160-voice-companion) | done | wip |
-| SC-01 | Smarter Computer Use | Prefer Windows UIA and Linux AT-SPI controls over screenshots, reconcile moved targets, verify post-action effects (checking password status before any value read), report the last confirmed step without silently repeating verified side effects, enforce Privacy exclusions and capture-permission boundaries, and support Pause/Resume (`Ctrl+Alt+P`), focus-change revalidation and Cancel from a non-activating HUD. Automated coverage only pending live desktop checks on Windows, X11 and GNOME Wayland. | done | done |
+| FK-07 | Companion moods, bubble and chat panel | Retired (display name "Orbit Companion" retained). | removed (2.0.x) | removed (2.0.x) |
+| FK-08 | Companion Type into | Retired from Companion panel; command parser salvaged in `orbit-core::cursor_context`. | removed (2.0.x) | removed (2.0.x) |
+| FK-09 | Companion Open in browser | Retired from Companion panel; link parser salvaged in `orbit-core::cursor_context`. | removed (2.0.x) | removed (2.0.x) |
+| VC-01 | Voice Companion | Retired; dictation, voice-on-selection, offline Whisper and TTS playback remain active. | removed (2.0.x) | removed (2.0.x) |
+| SC-01 | Smarter Computer Use | Retired along with `orbit-agent`. | removed (2.0.x) | removed (2.0.x) |
 | MCP-01 | MCP Integration | Streamable HTTP MCP client in Settings → MCP and Chat Tools drawer with per-server, per-tool permissions (`deny`/`ask`/`allow`), discovery without execution, mandatory destination and canonical-argument preview for mutating tools, single-use epoch-bound approvals, no retry on timeout (reporting uncertain outcomes), disconnect/revocation dropping late results, redirect rejection, credential isolation (`mcp:<id>`), and untrusted output framing. Automated coverage on Windows; live desktop checks on Windows, X11 and GNOME Wayland remain open. | done | done |
 | MCP-04 | MCP toggle and server mentions (1.9.3) | Chat defaults to Off. On enables Auto. A leading @ selects one permitted server for one message. Settings handles configuration. Approval previews stay in Chat. Embedded JS and isolated Edge checks cover routing, cancellation and reset. Live account and native checks remain open. | done | done |
 | MCP-03 | Chat routing (1.9.2) | Mention only by default, Auto for a conversation, Off for plain messages. Leading @ selects one permitted tool or a Composio app. Check server epochs, reject ambiguous names and mixed-app dispatches, retain approvals. Embedded Chat and loopback coverage. Native desktop and live account checks remain open. | done | done |
 | MCP-02 | AI tool calling (1.9.1) | Opt in to one server for one Chat turn. The model chooses allowed tools and JSON arguments. Keep Ask, mutation, Composio dispatch and follow-up approvals, a six-call limit, duplicate rejection and cancellation. Synthetic loopback and embedded page tests cover Composio search, execution and final answers. Native desktop and live account checks remain open. | done | done |
-| FK-10 | Companion sees the window | Off by default ("Let the companion see the window", notice before on). Skip image and text when the target is obscured, focus or visibility is uncertain, or the session is Wayland. Recheck before and after capture. Eligible panel questions carry a direct capture of the original window (companion masked, at most 1600 px) and, on Windows, the buttons and text UI Automation reads there (window.txt, at most 6000 characters, never a password box or a typed value), never while a password box has focus there; a "Looking at <app>" chip with × keeps it back for that panel. Replies to chats come as plain text, never typed or sent. An answer about what to click ends with a hidden `Point:` line; Orbit draws an orange frame for 4.4 s around the item of that name (UI Automation), else around the percent point read from the picture, never clicks, and "Show me where" draws it again. A suggested chat reply (after a `Reply:` line) gets "Insert into <app>": pasted on a click into the box with the keyboard in that window, clipboard put back, never Enter. Shortcut "Open the companion panel" (default Alt+Shift+Space, fallback Ctrl+Alt+Shift+Space, set in Settings, bound only while the companion is on) opens the panel over the app in front with the keyboard in its box, after the password check; pressed again it closes the panel | done | wip |
+| FK-10 | Companion sees the window | Retired from Companion panel; pure window-text and `Reply:` parsers salvaged in `orbit-core::cursor_context`. | removed (2.0.x) | removed (2.0.x) |
 
 ### Release evidence
 

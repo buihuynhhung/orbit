@@ -76,7 +76,6 @@ const actions = {
   "window close (native cancellation without visibility event)": f => f.nativeHide(),
   Escape: f => f.escape(),
   "New chat": f => f.get("new").onclick(),
-  "Do it": f => { f.get("input").value = "test"; f.get("act").onclick(); },
   "Show my screen": f => f.get("screen").onclick(),
 };
 for (const phase of ["starting", "recording"]) {

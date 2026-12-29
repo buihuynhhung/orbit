@@ -43,7 +43,7 @@ function player(linux = false) {
     ctx.speechSynthesis = {
       getVoices: () => [{ name: "Installed", lang: "en-US", localService: true }],
       cancel() {},
-      speak(u) { spoken.push(u); u.onstart(); },
+      speak(u) { spoken.push(u); if (u.onstart) u.onstart(); },
     };
   }
   vm.runInContext(read("speech/speech.html").split("<script>")[1].split("</script>")[0], ctx);
@@ -60,78 +60,19 @@ function player(linux = false) {
   return { ctx, sent, spoken, play, emit, tick, release, audio, context: () => context };
 }
 
-test("Voice Companion waits for Linux Speech Dispatcher to confirm cancel", async () => {
-  const { ctx, play, emit, sent, tick } = player(true);
-  play("9007199254740993");
-  await tick();
-  const id = sent.find((m) => m.ch === "tts-speak").a[0];
-  emit("speech-stop", { job: "9" });
-  assert.equal(ctx.speechSynthesis.speaking, true);
-  emit("speech-stop", { job: "9007199254740993" });
-  await tick();
-  assert.equal(sent.at(-1).ch, "tts-cancel");
-  ctx.__ttsEnd(id + 1, "canceled");
-  await tick();
-  assert.equal(sent.at(-1).ch, "tts-cancel");
-  ctx.__ttsEnd(id, "canceled");
-  await tick();
-  await tick();
-  assert.deepEqual(sent.at(-1), { ch: "speech-stopped", a: [{ job: "9007199254740993" }] });
-  assert.equal(sent.filter((m) => m.ch === "tts-speak").length, 1);
-});
-
-test("Voice Companion stops queued system speech and ignores stale utterance callbacks", async () => {
-  const { play, emit, sent, spoken, tick } = player();
-  play("1");
-  await tick();
-  emit("speech-stop", { job: "1" });
-  spoken[0].onend();
-  await tick();
-  assert.deepEqual(sent.map((m) => m.ch), ["speech-started", "speech-stopped"]);
-  play("2");
-  await tick();
-  spoken[0].onend();
-  assert.equal(spoken.length, 2);
-  spoken[1].onend();
-  spoken[2].onend();
-  await tick();
-  assert.deepEqual(sent.at(-1), { ch: "speech-done", a: [{ job: "2", ok: true }] });
-  assert.equal(sent.filter((m) => m.ch === "speech-started").length, 2);
-});
-
-test("Voice Companion rejects stale audio and does not complete a suspended PCM stream", async () => {
-  const { play, emit, tick, sent, release, context } = player();
-  play("3", "pcm");
-  emit("speech-audio", { job: "1", data: "AAA=", last: true });
-  assert.equal(context(), undefined);
-  emit("speech-audio", { job: "3", data: "AAA=", last: true });
-  await tick();
-  assert.deepEqual(sent.map((m) => m.ch), ["speech-started"]);
-  context().currentTime = 2;
-  await tick();
-  emit("speech-stop", { job: "3" });
-  await tick();
-  assert.equal(sent.length, 1);
-  release();
-  await tick();
-  assert.deepEqual(sent.at(-1), { ch: "speech-stopped", a: [{ job: "3" }] });
-  assert.equal(sent.length, 2);
-});
-
-test("Voice Companion cancels media playback and regular read-aloud keeps its job ID", async () => {
+test("regular read-aloud keeps its job ID and cancels media playback", async () => {
   const { play, emit, tick, sent, audio, spoken } = player();
-  play("4", "audio");
+  play("4", "audio", false);
   emit("speech-audio", { job: "4", data: "AAA=", last: true });
   assert.equal(audio.paused, false);
   emit("speech-stop", { job: "4" });
   assert.equal(audio.paused, true);
   assert.equal(audio.src, "");
   // A queued mode switch belonging to the canceled stream must not restart the audio.
-  play("4", "audio");
+  play("4", "audio", false);
   emit("speech-audio", { job: "4", data: "AAA=", last: true });
   assert.equal(audio.paused, true);
   await tick();
-  assert.deepEqual(sent.at(-1), { ch: "speech-stopped", a: [{ job: "4" }] });
   play("5", "system", false);
   await tick();
   spoken[0].onend();

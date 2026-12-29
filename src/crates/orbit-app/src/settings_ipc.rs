@@ -307,17 +307,6 @@ fn provider_id(v: &Value) -> Option<ProviderId> {
 }
 
 impl App {
-    /// Tray opt-in has the same shortcut reservation and rollback as a Settings save.
-    pub(super) fn enable_companion_from_tray(&mut self, mut next: Settings) -> Result<(), String> {
-        next.companion = true;
-        let shared = self.shared.clone();
-        self.save(&next, || shared.store.save_settings(&next))?;
-        if let Some(settings) = self.settings.as_ref() {
-            settings.eval("window.__emit('companion-enabled', true)");
-        }
-        Ok(())
-    }
-
     /// Moves one global shortcut. Returns an error message, or "" on success.
     pub(crate) fn bind_key(&mut self, role: &'static str, accel: &str, target: Target) -> String {
         if self
@@ -591,7 +580,6 @@ impl App {
                 .err()
                 .map(|_| "Saved conversations could not be read."),
             "hasKey": has_key,
-            "hasCompanionImage": self.companion_has_image(),
             "mcpStatus": self.mcp_status_payload(&cfg),
         })
     }
@@ -671,7 +659,6 @@ impl App {
                 });
                 return;
             }
-            "companion-image" => self.companion_set_image(&a[0]),
             "settings-save" => {
                 let current = self.shared.store.load_settings();
                 match settings_patch_with_keys(a, &current, |id| self.mcp_has_key(id)) {
@@ -692,7 +679,6 @@ impl App {
                                 }
                                 let _ = self.proxy.send_event(Ev::UpdateCheck(None));
                                 let _ = self.proxy.send_event(Ev::RefreshUi);
-                                let _ = self.proxy.send_event(Ev::CompanionSync);
                                 json!({"ok": true, "contextProfiles": next.context_profiles, "mcp": next.mcp, "mcpStatus": self.mcp_status_payload(&next)})
                             }
                             Err(error) => json!({"ok": false, "error": error}),
@@ -707,7 +693,6 @@ impl App {
                     Ok(k) => match self.shared.store.secrets().set(&acc, &k) {
                         Ok(()) => {
                             self.cancel_chat_tools();
-                            self.agent.key_updated(&acc);
                             json!({"ok": true})
                         }
                         Err(e) => json!({"ok": false, "error": e}),
@@ -719,7 +704,6 @@ impl App {
                 Some(acc) => {
                     self.shared.store.secrets().clear(&acc);
                     self.cancel_chat_tools();
-                    self.agent.key_updated(&acc);
                     json!({"ok": true})
                 }
             },
@@ -1049,14 +1033,6 @@ trait SaveRuntime {
                 Target::Voice,
                 "The voice shortcut is unavailable (another app may use it).",
             ));
-            if next.agent_control {
-                plan.push((
-                    "agent",
-                    &next.agent_shortcut,
-                    Target::Agent,
-                    "The computer control shortcut is unavailable (another app may use it).",
-                ));
-            }
         }
         plan.push((
             "chat",
@@ -1064,14 +1040,6 @@ trait SaveRuntime {
             Target::Chat,
             "The chat shortcut is unavailable (another app may use it).",
         ));
-        if next.companion {
-            plan.push((
-                "companion",
-                &next.companion_shortcut,
-                Target::Companion,
-                "The companion shortcut is unavailable (another app may use it).",
-            ));
-        }
         let mut added = Vec::new();
         let mut bindings = Bindings::new();
         let mut targets = std::collections::HashMap::new();
@@ -1130,8 +1098,6 @@ impl SaveRuntime for App {
         self.hk.extend(targets);
     }
     fn effects(&mut self, next: &Settings) {
-        self.agent.settings_saved(next);
-        self.vc_settings_changed(next);
         self.speech.settings_saved(next);
         if self
             .manual_speech
@@ -1150,7 +1116,6 @@ impl SaveRuntime for App {
         {
             self.chat_ctx = None;
         }
-        self.apply_companion_privacy(next);
         self.shared.clear_excluded_context(next);
         self.mcp_settings_saved(next);
         if self.chat_origin.is_some() || self.chat_saves.pending.is_some() {
@@ -1398,39 +1363,19 @@ mod recoverable {
     }
 
     #[test]
-    fn ring_first_registers_companion_only_on_opt_in() {
-        let mut rt = Fake::default();
-        let mut cfg = Settings::default();
-        rt.save(&cfg, || Ok(())).unwrap();
-        assert_eq!(rt.active[&id("Control+Alt+Space")], Target::Ring);
-        assert_eq!(rt.active[&id(&cfg.chat_shortcut)], Target::Chat);
-        assert!(!rt.active.contains_key(&id(&cfg.companion_shortcut)));
-        cfg.companion = true;
-        rt.save(&cfg, || Ok(())).unwrap();
-        assert_eq!(rt.active[&id(&cfg.companion_shortcut)], Target::Companion);
-        cfg.companion = false;
-        rt.save(&cfg, || Ok(())).unwrap();
-        assert!(!rt.active.contains_key(&id(&cfg.companion_shortcut)));
-        assert_eq!(rt.active[&id("Control+Alt+Space")], Target::Ring);
-    }
-
-    #[test]
     fn swap_reuses_keys_and_retires_disabled_roles_after_commit() {
         let mut rt = Fake::default();
-        let mut next = Settings {
-            companion: true,
-            ..Settings::default()
-        };
+        let mut next = Settings::default();
         rt.save(&next, || Ok(())).unwrap();
         std::mem::swap(&mut next.shortcut, &mut next.speak_shortcut);
-        next.companion = false;
+        next.voice_commands = false;
         next.auto_start = true;
         next.theme = orbit_core::settings::Theme::Dark;
         rt.blocked = Some(id(&next.shortcut));
         rt.save(&next, || Ok(())).unwrap();
         assert_eq!(rt.active[&id(&next.shortcut)], Target::Ring);
         assert_eq!(rt.active[&id(&next.speak_shortcut)], Target::Speak);
-        assert!(!rt.active.contains_key(&id(&next.companion_shortcut)));
+        assert!(!rt.active.contains_key(&id(&next.voice_shortcut)));
         assert_eq!(rt.effects.last(), Some(&next));
     }
 
@@ -1456,16 +1401,14 @@ mod recoverable {
         let next = Settings {
             shortcut: "Control+Alt+Z".into(),
             voice_commands: true,
-            agent_control: true,
-            companion_shortcut: "Alt+Shift+B".into(),
-            companion: true,
+            chat_shortcut: "Alt+Shift+B".into(),
             ..Settings::default()
         };
-        rt.blocked = Some(id(&next.companion_shortcut));
+        rt.blocked = Some(id(&next.chat_shortcut));
         assert!(rt
             .save(&next, || panic!("must not write"))
             .unwrap_err()
-            .contains("companion"));
+            .contains("chat"));
         assert_eq!((rt.bound, rt.active, rt.effects), before);
     }
 
@@ -1476,7 +1419,6 @@ mod recoverable {
         let before = (rt.bound.clone(), rt.active.clone(), rt.effects.clone());
         let next = Settings {
             shortcut: "Control+Alt+Z".into(),
-            companion: false,
             auto_start: true,
             theme: orbit_core::settings::Theme::Dark,
             ..Settings::default()

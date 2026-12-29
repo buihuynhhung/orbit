@@ -199,23 +199,6 @@ pub enum SettingsSync {
     },
 }
 
-/// Result of importing a completed Companion conversation into Chat.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CompanionImport {
-    Matched {
-        route: ChatRoute,
-    },
-    DestinationChanged {
-        from: EndpointKey,
-        to: ChatRoute,
-        local_to_remote: bool,
-    },
-    Unavailable {
-        origin: EndpointKey,
-        error: RouteError,
-    },
-}
-
 /// Dispatch decision for the next Chat send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendPlan {
@@ -321,30 +304,6 @@ impl ConversationState {
                     to: route,
                 },
                 _ => SettingsSync::Ready { route },
-            },
-        }
-    }
-
-    /// Import a completed Companion conversation (`Continue in chat`).
-    /// Preserves the imported origin and clears any unrelated Chat override.
-    pub fn import_companion(
-        &mut self,
-        cfg: &Settings,
-        imported_origin: EndpointKey,
-    ) -> CompanionImport {
-        self.selection = ChatSelection::FollowSettings;
-        self.transfer_approved = false;
-        self.origin = Some(imported_origin.clone());
-        match self.resolve(cfg) {
-            Err(error) => CompanionImport::Unavailable {
-                origin: imported_origin,
-                error,
-            },
-            Ok(route) if route.endpoint == imported_origin => CompanionImport::Matched { route },
-            Ok(route) => CompanionImport::DestinationChanged {
-                local_to_remote: imported_origin.is_local() && !route.endpoint.is_local(),
-                from: imported_origin,
-                to: route,
             },
         }
     }
@@ -633,53 +592,6 @@ mod tests {
                 model: "mock/fast".into(),
             }
         );
-    }
-
-    #[test]
-    fn ms01_companion_handoff_preserves_origin_and_never_inherits_unrelated_chat_override() {
-        let cfg = Settings {
-            provider: ProviderId::Gemini,
-            model: "gemini-flash-lite-latest".into(),
-            ..Default::default()
-        };
-        let mut state = ConversationState::new();
-        // Chat had an unrelated OpenAI override before Continue in chat.
-        state
-            .select(&cfg, ProviderId::Openai, "gpt-6-luna")
-            .unwrap();
-
-        let matching_origin = EndpointKey::from_settings(&cfg, ProviderId::Gemini).unwrap();
-        let matched = state.import_companion(&cfg, matching_origin.clone());
-        let CompanionImport::Matched { route } = matched else {
-            panic!("expected matched companion import");
-        };
-        assert!(!route.is_override);
-        assert_eq!(route.endpoint, matching_origin);
-        assert_eq!(state.selection(), &ChatSelection::FollowSettings);
-        assert_eq!(state.origin(), Some(&matching_origin));
-
-        // Different origin (e.g. Companion ran on Ollama, Settings now point to Gemini).
-        let ollama_origin = EndpointKey::from_settings(&cfg, ProviderId::Ollama).unwrap();
-        let crossed = state.import_companion(&cfg, ollama_origin.clone());
-        let CompanionImport::DestinationChanged {
-            from,
-            to,
-            local_to_remote,
-        } = crossed
-        else {
-            panic!("expected boundary on mismatched companion origin");
-        };
-        assert_eq!(from, ollama_origin);
-        assert_eq!(to.endpoint.provider(), ProviderId::Gemini);
-        assert!(local_to_remote);
-        assert_eq!(state.origin(), Some(&ollama_origin));
-        assert!(matches!(
-            state.plan_send(&cfg, true).unwrap(),
-            SendPlan::BoundaryCrossed {
-                local_to_remote: true,
-                ..
-            }
-        ));
     }
 
     #[test]

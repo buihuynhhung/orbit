@@ -54,8 +54,6 @@ pub struct VoiceState {
     pub pressed_at: Option<Instant>,
     pub since: Option<Instant>,
     pub spec: Vec<Vec<u16>>,
-    /// The press that started this recording was the computer-control shortcut.
-    pub agent: bool,
     engine: Option<Box<dyn Recognizer>>,
     settings: Option<Settings>,
     request: Option<VoiceRequest>,
@@ -202,25 +200,6 @@ impl RecorderWin {
         }
     }
 
-    pub(crate) fn cancel_companion(&mut self, id: &str) {
-        if self.loaded {
-            self.emit("voice-rec-stop", &json!({"id": id, "send": false}));
-        } else {
-            // A cancelled capture must never be opened by a later page load.
-            self.pending.clear();
-        }
-    }
-
-    pub(crate) fn reset_after_companion(&mut self) {
-        // As in voice_finish, WebKit needs a fresh hidden page for each capture.
-        // A page still loading has not recorded anything and may be reused.
-        #[cfg(target_os = "linux")]
-        if self.loaded {
-            self.loaded = false;
-            let _ = self.view.reload();
-        }
-    }
-
     pub(crate) fn emit(&mut self, channel: &str, payload: &Value) {
         let js = format!(
             "window.__emit({},{})",
@@ -246,7 +225,7 @@ fn mic_text(reason: &str) -> &'static str {
 impl App {
     /// True from the key going down until the transcript is back; the other shortcuts stay out of the way meanwhile.
     pub(crate) fn voice_busy(&self) -> bool {
-        self.voice.phase != Phase::Idle || self.vc.busy()
+        self.voice.phase != Phase::Idle
     }
 
     pub(crate) fn ensure_recorder(&mut self, target: &EventLoopWindowTarget<Ev>) {
@@ -258,9 +237,6 @@ impl App {
     /// Voice commands were turned on (the recorder page loads now, so the first press is quick) or off (it is torn down).
     pub(crate) fn set_voice_enabled(&mut self, target: &EventLoopWindowTarget<Ev>, on: bool) {
         self.voice.on = on;
-        if self.vc.busy() {
-            return;
-        }
         if on {
             self.ensure_recorder(target);
         } else {
@@ -348,11 +324,10 @@ impl App {
         ) {
             Ok(engine) => {
                 // The transcript will tell us whether we need the foreground selection.
-                self.voice.request =
-                    (!self.voice.dictation && !self.voice.agent).then(|| VoiceRequest {
-                        selection: self.speech.watch_selection(SpeechRoute::voice(&cfg)),
-                        answer: self.speech.pending_answer(&cfg),
-                    });
+                self.voice.request = (!self.voice.dictation).then(|| VoiceRequest {
+                    selection: self.speech.watch_selection(SpeechRoute::voice(&cfg)),
+                    answer: self.speech.pending_answer(&cfg),
+                });
                 self.voice.settings = Some(cfg);
                 self.voice.engine = Some(engine);
                 true
@@ -390,12 +365,7 @@ impl App {
     }
 
     /// The shortcut went down. `accelerator` is the one that is registered, so we know which keys to watch.
-    pub(crate) fn press_voice(
-        &mut self,
-        target: &EventLoopWindowTarget<Ev>,
-        accelerator: &str,
-        agent: bool,
-    ) {
+    pub(crate) fn press_voice(&mut self, target: &EventLoopWindowTarget<Ev>, accelerator: &str) {
         if self.voice.phase != Phase::Idle && self.voice.since.is_some_and(|s| s.elapsed() > STUCK)
         {
             self.voice_cancel(); // a recording that never ended: start over
@@ -411,7 +381,6 @@ impl App {
         self.voice.attempt += 1;
         let my = self.voice.attempt;
         self.voice.spec = spec;
-        self.voice.agent = agent;
         self.voice.pressed_at = Some(Instant::now());
         if !self.prepare_voice(target) {
             return;
@@ -432,7 +401,6 @@ impl App {
         self.voice.attempt += 1;
         let my = self.voice.attempt;
         self.voice.spec = vec![];
-        self.voice.agent = false;
         self.voice.pressed_at = Some(Instant::now());
         self.voice.dictation = true;
         self.voice.dict_id = id;
@@ -652,7 +620,7 @@ impl App {
         let Some(cfg) = self.voice.settings.take() else {
             return self.voice_cancel();
         };
-        let (dictating, agent) = (self.voice.dictation, self.voice.agent);
+        let dictating = self.voice.dictation;
         let pending = self.voice.request.take();
         self.voice_finish();
         match r {
@@ -671,7 +639,7 @@ impl App {
                 },
                 None,
             ),
-            Ok(text) => self.on_voice_text(target, text, agent, cfg, pending),
+            Ok(text) => self.on_voice_text(text, cfg, pending),
             Err(e) if dictating => {
                 let m = if e.kind != ErrorKind::Cancelled {
                     e.message
@@ -694,35 +662,13 @@ impl App {
         }
     }
 
-    /// What the spoken request becomes: a voice question, or (with computer control on) a task for the agent.
+    /// Runs the spoken request against the current selection if the transcript refers to it.
     pub(crate) fn on_voice_text(
         &mut self,
-        target: &EventLoopWindowTarget<Ev>,
         text: String,
-        agent: bool,
         cfg: Settings,
         pending: Option<VoiceRequest>,
     ) {
-        let task = if agent {
-            Some(text.trim().to_string()).filter(|t| !t.is_empty())
-        } else {
-            orbit_core::agent::agent_task(&text)
-        };
-        if let Some(task) = task {
-            if !cfg.agent_control || !self.shared.store.load_settings().agent_control {
-                return self.show_popup(
-                    target,
-                    Popup::Notice {
-                        action: "Computer control".into(),
-                        message:
-                            "Computer control is off. Turn it on in Settings, under Voice commands."
-                                .into(),
-                    },
-                    None,
-                );
-            }
-            return self.start_agent(target, task);
-        }
         let shared = self.shared.clone();
         let Some(request) = pending else { return };
         let selection = orbit_core::voice::refers_to_selection(&text).then_some(request.selection);

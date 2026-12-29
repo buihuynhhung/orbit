@@ -6,16 +6,13 @@ This is the implementation map for the fork. [Original design](../documentation/
 
 ## Ownership and dependencies
 
-The [workspace](../src/Cargo.toml) has seven members, Rust 2021 and resolver 2. Paths below are relative to `src/crates/<crate>/src/` unless qualified. Manifests declare compatible versions. [Cargo.lock](../src/Cargo.lock) records the resolved graph.
+The [workspace](../src/Cargo.toml) has six members, Rust 2021 and resolver 2. Paths below are relative to `src/crates/<crate>/src/` unless qualified. Manifests declare compatible versions. [Cargo.lock](../src/Cargo.lock) records the resolved graph.
 
 ```mermaid
 flowchart TD
     UI["src/ui · bundled pages and bridge"] <-->|IPC and events| App["orbit-app · Tao + Wry"]
     App --> Core["orbit-core · rules and data"]
     App --> Providers["orbit-providers · HTTP and streaming"]
-    App --> Agent["orbit-agent · control loop"]
-    Agent --> Providers
-    Agent --> Core
     Providers --> Core
     App -->|cfg windows| Win["orbit-win"]
     App -->|cfg linux| Linux["orbit-linux"]
@@ -26,9 +23,8 @@ flowchart TD
 
 | Entry point | Responsibility and reason for the boundary |
 |---|---|
-| [orbit-core](../src/crates/orbit-core/src/lib.rs) | Actions, prompts, settings, chat, i18n, layout, image operations and control rules. Serde, regex, Unicode normalization, base64 and PNG processing stay testable without a desktop. |
+| [orbit-core](../src/crates/orbit-core/src/lib.rs) | Actions, prompts, settings, chat, i18n, layout, image operations, [shortcuts](../src/crates/orbit-core/src/shortcuts.rs) and [cursor_context](../src/crates/orbit-core/src/cursor_context.rs). Serde, regex, Unicode normalization, base64 and PNG processing stay testable without a desktop. |
 | [orbit-providers](../src/crates/orbit-providers/src/lib.rs) | Async `Provider` adapters, Reqwest with rustls, error mapping, stream decoding, transcription and speech. Provider-specific wire formats stay out of the UI. |
-| [orbit-agent](../src/crates/orbit-agent/src/run.rs) | `run_agent` consumes injected `AgentDeps`. The loop can be tested with synthetic observations and actions. [vision.rs](../src/crates/orbit-agent/src/vision.rs) builds Gemini requests. |
 | [orbit-app](../src/crates/orbit-app/Cargo.toml) | Binary `orbit`, tray, windows, IPC, settings store, global shortcuts and Tokio runtime. UI hosts and audio orchestration live here. There are no separate `orbit-ui` or `orbit-audio` workspace members. |
 | [orbit-win](../src/crates/orbit-win/src/lib.rs) and [orbit-linux](../src/crates/orbit-linux/src/lib.rs) | Native services behind the same module names. `main.rs` aliases one as `sys` at compile time. Shared call sites depend on matching signatures, while behavior can vary by desktop. |
 | [orbit-setup](../src/crates/orbit-setup/build.rs) | Separate Windows executable. Its build script copies a previously built `orbit.exe` into the installer payload. Cargo has no dependency edge that builds the app first. |
@@ -78,13 +74,13 @@ sequenceDiagram
 The diagram follows a successful prompt action. A pick can precede capture. In `main.rs`, `ring_show` opens immediately, then the worker publishes to both a watch channel and `Ev::Captured`. `on_captured` only reorders a still-open, untouched menu of the same generation. `run_pick` waits for text if needed. Cancelling manual input or refusing a new destination ends the request.
 
 1. [actions.rs](../src/crates/orbit-core/src/actions.rs) builds visible actions and sub-options. [kind.rs](../src/crates/orbit-core/src/kind.rs) classifies text. Screen tools branch to [screen_tool.rs](../src/crates/orbit-app/src/screen_tool.rs). User-defined website, program and shortcut actions call native services directly.
-2. [settings.rs](../src/crates/orbit-core/src/settings.rs) resolves per-action overrides and global defaults. `build_provider` selects Gemini, Anthropic, OpenAI, Ollama or `OpenAi::compatible` for Custom. [destination.rs](../src/crates/orbit-core/src/destination.rs) supplies the host label. `destination_ok` handles ordinary destination confirmation for actions, follow-ups and voice answers. Text actions, follow-ups, Chat and Companion can also require a one-time review. Speech and computer control retain separate consent paths.
+2. [settings.rs](../src/crates/orbit-core/src/settings.rs) resolves per-action overrides and global defaults. `build_provider` selects Gemini, Anthropic, OpenAI, Ollama or `OpenAi::compatible` for Custom. [destination.rs](../src/crates/orbit-core/src/destination.rs) supplies the host label. `destination_ok` handles ordinary destination confirmation for actions, follow-ups and voice answers. Text actions, follow-ups and Chat can also require a one-time review. Speech retains separate consent paths.
 3. [prompts.rs](../src/crates/orbit-core/src/prompts.rs) builds the request. Optional [context](../src/crates/orbit-core/src/context.rs) adds app and title. [stream.rs](../src/crates/orbit-providers/src/stream.rs) buffers bytes across chunks for SSE or Ollama line-delimited JSON. `orbit_providers::complete` accumulates deltas, retries eligible streaming errors once without streaming and waits 2 s then 5 s on `Busy`. `run_follow_up` calls the adapter directly without that wrapper.
-4. `Shared` keeps distinct cancellation tokens for the result card, chat and companion. Jobs return `Ev` through `EventLoopProxy`. `LastRun` holds follow-up state in memory. A successful selection result can be replaced. Manual and OCR input cannot. Opt-in action history is separate from chat.
+4. `Shared` keeps distinct cancellation tokens for the result card and chat. Jobs return `Ev` through `EventLoopProxy`. `LastRun` holds follow-up state in memory. A successful selection result can be replaced. Manual and OCR input cannot. Opt-in action history is separate from chat.
 
 ### Privacy review and dispatch
 
-[Privacy rules](../src/crates/orbit-core/src/privacy.rs) bind the preview and outbound request to one `Prepared` value. Standard keeps ordinary prompts. Remote review includes LAN destinations, while Always also covers loopback. Manual review applies once. App exclusions suppress automatic context and Companion capture independently of menu profiles. Explicit full-display sharing can still include excluded windows and requires confirmation when exclusions exist.
+[Privacy rules](../src/crates/orbit-core/src/privacy.rs) bind the preview and outbound request to one `Prepared` value. Standard keeps ordinary prompts. Remote review includes LAN destinations, while Always also covers loopback. Manual review applies once. App exclusions suppress automatic context independently of menu profiles. Explicit full-display sharing can still include excluded windows and requires confirmation when exclusions exist.
 
 [Pending::authorize_with](../src/crates/orbit-app/src/pipeline.rs) waits for the review ID and omission choices from the [result card](../src/ui/result-popup/result.html). Rust applies `Prepared::restricted`, checks cancellation and reloads settings. Changes can require another review or block a conversation destination change. A one-time Send leaves saved approvals unchanged. Retries reuse the filtered request. [Provider clients](../src/crates/orbit-providers/src/lib.rs) disable automatic redirects so a server cannot silently move an approved request to another endpoint. This policy also applies to calls sharing that client, including voice.
 
@@ -113,25 +109,9 @@ Send echoes the displayed information. [Native IPC](../src/crates/orbit-app/src/
 | User path | Processing and boundary |
 |---|---|
 | Full chat | [chat.html](../src/ui/chat/chat.html) supplies messages. [chat.rs](../src/crates/orbit-core/src/chat.rs) validates attachments, replaces older images and PDFs with filename notes, keeps text files and trims old pairs against a 60,000-character budget. `run_chat` reads the current provider on each send. [screen_share.rs](../src/crates/orbit-app/src/screen_share.rs) hides chat and offers a removable display PNG before sending. |
-| Companion | [companion_win.rs](../src/crates/orbit-app/src/companion_win.rs) remembers the target at panel open. App/title sharing, window visibility and automatic execution are independent opt-ins. Panel input is limited to 12 messages. When allowed, `companion_ask` adds a fresh PNG and optionally Windows UI Automation text to the latest turn. [Windows](../src/crates/orbit-win/src/shots.rs) and [X11](../src/crates/orbit-linux/src/shots.rs) read the target window directly. [shot.rs](../src/crates/orbit-core/src/shot.rs) crops, masks and shrinks to 1,600 px. Unverified targets, changed bounds, password focus, obstruction or Wayland suppress both files. Full-display sharing remains a separate chat action. |
-| Panel actions | [companion.rs](../src/crates/orbit-core/src/companion.rs) parses pointing hints, suggested replies, commands and links. A native turn serial, cancellation token and target snapshot bind capture, send, reply and delayed actions. The bridge sends the original reply ID on clicks. Rust resolves the action from that turn and checks focus again before input. A frame only highlights. Insert pastes without Enter. Manual command typing leaves Enter to the user. Auto-run can open links or type and press Enter for commands outside the risk filter. This path is independent of the agent loop. |
 | Screen tools | [region.rs](../src/crates/orbit-core/src/region.rs) maps the drag to pixels. Screenshot attempts a clipboard copy and optional save. Screen text uses local Windows OCR or Linux Tesseract and reopens the menu on recognized text. |
 | Audio | [voice.rs](../src/crates/orbit-app/src/voice.rs) handles held keys and click-driven chat dictation. [hide_chat](../src/crates/orbit-app/src/chat_win.rs) cancels dictation before hiding the window. The page and recorder use separate attempt IDs to ignore late events. [stt.rs](../src/crates/orbit-providers/src/stt.rs) sends WAV to Gemini. [speech.rs](../src/crates/orbit-app/src/speech.rs) coordinates system speech, Gemini or OpenAI. Linux system speech uses [tts.rs](../src/crates/orbit-app/src/tts.rs). |
-| Do it and computer control | [agent_run.rs](../src/crates/orbit-app/src/agent_run.rs) handles a recognized single-app request locally, even with control off. Longer tasks require control enabled. The agent starts with text, can request controls or screenshots, asks for plan approval and checks steps, cancellation and repetition. [agent.rs](../src/crates/orbit-core/src/agent.rs) defines limits including 25 actions, six steps per batch and 500 typed characters. |
-
-### Control model adapters (1.8.0)
-
-Computer control resolves its route independently of Chat and per-action settings via [control_model.rs](../src/crates/orbit-core/src/control_model.rs) and runs behind the `ControlModel` trait in [control.rs](../src/crates/orbit-agent/src/control.rs). `BoundControl` pins the starting route. [The host](../src/crates/orbit-app/src/agent_run.rs) checks the route and key before each model step and desktop action. Changing the active route or updating its key in Settings cancels pending work. Changes to unrelated providers leave the run intact. Requests never follow redirects.
-
-| Provider | Default model | Screenshots | JSON mode | Destination | Key |
-|---|---|---|---|---|---|
-| Gemini | `gemini-flash-lite-latest` | Yes | `responseMimeType: application/json` | Remote | Required (`gemini`) |
-| OpenAI | `gpt-6-luna` | Yes | `response_format: json_object` (`reasoning_effort: none` for `gpt-6*`) | Remote | Required (`openai`) |
-| Anthropic | `claude-haiku-5-5` | Yes | Prompted JSON | Remote | Required (`anthropic`) |
-| Ollama | `qwen3.5:4b` | Only if `/api/show` reports `vision` | `format: "json"` | Local (`127.0.0.1:11434`) | None |
-| Custom | User-entered (`agentModel`) | No (`vision: false`) | Prompted JSON (`max_tokens`) | Host of `customUrl` | Optional (`custom`) |
-
-The plan approval and focus-revalidation HUD in [agent.html](../src/ui/agent/agent.html) displays the destination label (`<provider> · <model> · <host>`, never credentials or private paths) and local/remote scope.
+| Salvaged Ring 2.0 core | [shortcuts.rs](../src/crates/orbit-core/src/shortcuts.rs) normalizes keyboard shortcuts for `ActionKind::Keys`. [cursor_context.rs](../src/crates/orbit-core/src/cursor_context.rs) holds pure window-text formatting and `Reply:` / single-line command / link parsers ready for PR 3 (Context-on-Ring). |
 
 ### MCP client and tool permissions (1.9.0)
 

@@ -82,8 +82,6 @@
   .row .name small { display: block; margin-top: 1px; font-weight: 400; font-size: 12px; color: var(--ink-2); }
   .row .name small[hidden] { display: none; }
   .ctl { display: flex; align-items: center; gap: 8px; flex: none; }
-  #agentmodelrow .ctl { flex-direction: column; width: min(280px, 58%); }
-  #agentprovider, #agentmodel { width: 100%; }
   .note { margin: 8px 6px 0; font-size: 12px; color: var(--ink-2); }
 
   input[type="text"], input[type="password"], input[type="number"], input:not([type]), select {
@@ -353,36 +351,8 @@
           <div class="ctl"><input id="selbtn" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
         </div>
         <div class="row">
-          <label class="name" for="companion">Companion<small>A character in a corner of the screen. Click it for the actions on the text you selected, double-click it to chat, drag it to move it, right-click it to hide it (the tray icon shows it again)</small></label>
-          <div class="ctl"><input id="companion" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
-        </div>
-        <div class="row" id="companionrow">
-          <label class="name" for="companionskin">Character<small>A built-in character, or your own picture (PNG, GIF, WebP or JPEG, 4 MB at most; an animated GIF moves)</small></label>
-          <div class="ctl"><select id="companionskin" style="width:160px"><option value="robot">Robot</option><option value="girl">Girl</option><option value="cat">Cat</option><option value="custom">My picture</option></select></div>
-        </div>
-        <div class="row" id="companionpicrow">
-          <label class="name" for="companionfile">Picture<small id="companionpicnote">No picture chosen</small></label>
-          <div class="ctl"><button id="companionclear" class="link" type="button">Remove</button><input id="companionfile" type="file" accept="image/png,image/gif,image/webp,image/jpeg" /></div>
-        </div>
-        <div class="row">
           <label class="name" for="sharectx">Share what I am working in<small>Tell the AI the name of the app and window in front with each request and chat, so it understands the text. Window titles can name files, mails or sites. The chat's screen button sends a picture only when you press it. Off by default</small></label>
           <div class="ctl"><input id="sharectx" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
-        </div>
-        <div class="row">
-          <label class="name" for="autorun">Run commands without asking<small>When a companion answer holds a command, type it into the app you were in and press Enter, without waiting for your click. Commands that delete, change the system or chain other commands still wait for you. Off by default</small></label>
-          <div class="ctl"><input id="autorun" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
-        </div>
-        <div class="row">
-          <span class="name" id="l-companionkey">Open the companion panel<small>Ask about the window you are in without the mouse. Press it again to close the panel</small></span>
-          <div class="ctl"><button id="companionShortcut" class="keys" type="button" aria-labelledby="l-companionkey"></button><button id="companion-reset" class="link" type="button">Reset</button></div>
-        </div>
-        <div class="row">
-          <label class="name" for="seewindow">Let the companion see the window<small>When you ask in the companion's panel, send a picture of the window you are in, and the buttons and text Orbit can read in it, with the question, so it can answer about what is on screen. Never while a password box has focus. Off by default</small></label>
-          <div class="ctl"><input id="seewindow" class="switch" type="checkbox" role="switch" aria-checked="false" /></div>
-        </div>
-        <div class="row" id="companionsizerow">
-          <label class="name" for="companionsize">Character size<small>How big the character is on screen</small></label>
-          <div class="ctl"><input id="companionsize" type="range" min="72" max="240" step="8" /><span id="companionsizelabel" class="val"></span></div>
         </div>
         <div class="row">
           <label class="name" for="mousetrig">Mouse shortcut<small>Open the action menu from anywhere with the mouse. Middle-click takes over middle-click in every app (opening links in a new tab, for example)</small></label>
@@ -503,22 +473,9 @@
           <label class="name" for="voiceread">Read voice answers aloud<small>Speaks the first paragraphs of the answer with your read-aloud voice. Esc stops it. Off by default</small></label>
           <div class="ctl"><input id="voiceread" class="switch" type="checkbox" role="switch" /></div>
         </div>
-        <div class="row">
-          <label class="name" for="agentctl">Computer control (experimental)<small>Type a task in the chat and press Do it, or say "computer, ..." after a voice command. Opening one app ("open Notepad") works even when this is off. When it needs to look, sends a screenshot of your screen, or the names of the buttons and fields in the app in front, to the control model you choose below. Uses your real mouse and keyboard. Off by default</small></label>
-          <div class="ctl"><input id="agentctl" class="switch" type="checkbox" role="switch" /></div>
-        </div>
-        <div class="row" id="agentmodelrow">
-          <label class="name" for="agentprovider">Control model<small>Computer control sends its requests to this model. Chat and actions keep their own models.</small></label>
-          <div class="ctl"><select id="agentprovider"></select><input id="agentmodel" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Control model" /></div>
-        </div>
-        <div class="row" id="agentmodelnoterow" hidden><small id="agentmodelnote" class="state"></small></div>
         <div class="row" id="voicekeyrow">
           <span class="name" id="l-voicekey">Hold to speak<small>Hold, speak, then let go. Esc cancels</small></span>
           <div class="ctl"><button id="voiceShortcut" class="keys" type="button" aria-labelledby="l-voicekey"></button><button id="voice-reset" class="link" type="button">Reset</button></div>
-        </div>
-        <div class="row" id="agentkeyrow">
-          <span class="name" id="l-agentkey">Hold for computer control<small>Hold, speak, then let go. Esc cancels</small></span>
-          <div class="ctl"><button id="agentShortcut" class="keys" type="button" aria-labelledby="l-agentkey"></button><button id="agent-reset" class="link" type="button">Reset</button></div>
         </div>
         <div class="row">
           <span class="name" id="l-speak">Read aloud<small>Select text, then press this</small></span>
@@ -869,7 +826,6 @@
 
   // Status toast: successes fade by themselves, problems stay until the next message.
   let toast;
-  let hasCompanionPic = false; // fork: the companion's custom picture is stored
   const say = (msg, ok) => {
     const s = $("status");
     s.textContent = msg;
@@ -881,7 +837,7 @@
   // Tabs: one glass pill slides to the active tab.
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   // Move the original rows so both pages use the same consent handlers and values.
-  const sharingRows = ["sharectx", "seewindow"].map(id => {
+  const sharingRows = ["sharectx"].map(id => {
     const row = $(id).closest(".row");
     const home = document.createComment(id);
     row.before(home);
@@ -975,7 +931,6 @@
   }
 
   function refreshKeyState() {
-    refreshControlModel();
     const info = providers.find((x) => x.id === provider) || {};
     const custom = provider === "custom";
     $("provname").textContent = info.label || "";
@@ -1145,9 +1100,7 @@
     speakShortcut: { el: $("speakShortcut"), last: "", pending: "", rec: false },
     translateShortcut: { el: $("translateShortcut"), last: "", pending: "", rec: false },
     voiceShortcut: { el: $("voiceShortcut"), last: "", pending: "", rec: false },
-    agentShortcut: { el: $("agentShortcut"), last: "", pending: "", rec: false },
     chatShortcut: { el: $("chatShortcut"), last: "", pending: "", rec: false },
-    companionShortcut: { el: $("companionShortcut"), last: "", pending: "", rec: false },
   };
   const cand = (k) => sc[k].pending || sc[k].last;
   const PRETTY = { Control: "Ctrl", Super: "Win", Up: "↑", Down: "↓", Left: "←", Right: "→" };
@@ -1823,46 +1776,6 @@
     select.onchange = changeProvider;
     render();
   }
-  function controlModelEditor({ settings, providers, hasKey }) {
-    const select = $("agentprovider"), model = $("agentmodel"), noteRow = $("agentmodelnoterow"), note = $("agentmodelnote");
-    const list = Array.isArray(providers) ? providers : [];
-    const keys = hasKey || {};
-    select.replaceChildren(...list.map((p) => {
-      const o = document.createElement("option");
-      o.value = p.id;
-      o.textContent = p.label;
-      return o;
-    }));
-    select.value = settings.agentProvider || "gemini";
-    model.value = settings.agentModel || "";
-    function update() {
-      const id = select.value;
-      const info = list.find((p) => p.id === id) || {};
-      const custom = id === "custom";
-      const ollama = id === "ollama";
-      model.placeholder = custom ? "Load models, or type a name" : (info.defaultModel || "");
-      let text = "";
-      if (custom) {
-        text = "Uses the Custom server address under AI provider. Reads app controls only, never screenshots.";
-      } else if (ollama) {
-        text = "Runs on this computer. Screenshots are sent only if the model supports images.";
-      } else if (!info.keyless && !keys[id]) {
-        text = "No API key for this provider yet. Add it under AI provider.";
-      }
-      noteRow.hidden = !text;
-      note.textContent = text;
-    }
-    select.onchange = () => {
-      model.value = "";
-      update();
-      save();
-    };
-    model.oninput = later;
-    update();
-    return { update, values: () => ({ agentProvider: select.value, agentModel: model.value }) };
-  }
-  let getControlModel = () => ({});
-  let refreshControlModel = () => {};
   async function load() {
     const d = await window.orbit.getSettings();
     providers = d.providers;
@@ -1894,21 +1807,11 @@
     $("selbtn").checked = d.settings.selectionButton;
     $("selbtn").setAttribute("aria-checked", String(d.settings.selectionButton));
     $("mousetrig").value = d.settings.mouseTrigger;
-    $("companion").checked = d.settings.companion;
-    $("companion").setAttribute("aria-checked", String(d.settings.companion));
-    $("companionskin").value = d.settings.companionSkin;
     $("sharectx").checked = d.settings.shareContext;
     savedPreview = d.settings.requestPreview || "standard";
     showPreviewMode(savedPreview);
     $("requestpreview").disabled = false;
     $("sharectx").setAttribute("aria-checked", String(d.settings.shareContext));
-    $("autorun").checked = d.settings.companionAutoRun;
-    $("autorun").setAttribute("aria-checked", String(d.settings.companionAutoRun));
-    $("seewindow").checked = d.settings.companionSeeWindow;
-    $("seewindow").setAttribute("aria-checked", String(d.settings.companionSeeWindow));
-    $("companionsize").value = d.settings.companionSize;
-    hasCompanionPic = !!d.hasCompanionImage;
-    showCompanion();
     // The selection button and the mouse shortcut are Windows only for now.
     for (const id of ["selbtn", "mousetrig"]) $(id).closest(".row").style.display = d.platform === "linux" ? "none" : "";
     $("holdms").value = d.settings.holdMs;
@@ -1920,7 +1823,6 @@
     $("savedshots").checked = d.settings.saveScreenshots;
     $("voicecmd").checked = d.settings.voiceCommands;
     $("voiceread").checked = d.settings.voiceReadAnswer;
-    $("agentctl").checked = d.settings.agentControl;
     $("updates").checked = d.settings.checkUpdates;
     $("popupclose").value = d.settings.popupAutoCloseSeconds;
     showHist(d.historyCount);
@@ -1933,9 +1835,6 @@
     ttsVoices = { ...(d.settings.ttsVoices || {}) };
     if (savedVoice && !ttsVoices[savedTtsProvider]) ttsVoices[savedTtsProvider] = savedVoice;
     recognitionEditor(d);
-    const controlEditor = controlModelEditor(d);
-    getControlModel = controlEditor.values;
-    refreshControlModel = controlEditor.update;
     syncMcp = mcpSettingsController({
       initial: d.settings.mcp || { servers: [] },
       status: d.mcpStatus || { servers: [] },
@@ -2335,9 +2234,7 @@
       speakShortcut: cand("speakShortcut"),
       translateShortcut: cand("translateShortcut"),
       voiceShortcut: cand("voiceShortcut"),
-      agentShortcut: cand("agentShortcut"),
       chatShortcut: cand("chatShortcut"),
-      companionShortcut: cand("companionShortcut"),
       provider,
       model: $("model").value,
       customUrl: urlToSave(),
@@ -2353,10 +2250,6 @@
       menuScale: parseInt($("menuscale").value, 10),
       selectionButton: $("selbtn").checked,
       mouseTrigger: $("mousetrig").value,
-      companion: $("companion").checked,
-      companionSkin: $("companionskin").value,
-      companionAutoRun: $("autorun").checked,
-      companionSize: parseInt($("companionsize").value, 10),
       holdMs: parseInt($("holdms").value, 10),
       holdRelease: $("holdrel").checked,
       rewriteTone: $("rewritetone").value,
@@ -2364,8 +2257,6 @@
       saveScreenshots: $("savedshots").checked,
       voiceCommands: $("voicecmd").checked,
       voiceReadAnswer: $("voiceread").checked,
-      agentControl: $("agentctl").checked,
-      ...getControlModel(),
       checkUpdates: $("updates").checked,
       popupAutoCloseSeconds: $("popupclose").value.trim() === "" ? NaN : Number($("popupclose").value),
       ttsProvider: $("tts").value,
@@ -2459,28 +2350,6 @@
     save();
   };
   $("mousetrig").onchange = () => { showHold(); save(); };
-  // Fork: the companion.
-  window.orbit.onCompanionEnabled(enabled => {
-    if (enabled !== true) return;
-    $("companion").checked = true;
-    $("companion").setAttribute("aria-checked", "true");
-    showCompanion();
-  });
-  function showCompanion() {
-    const on = $("companion").checked;
-    $("companionrow").style.display = on ? "" : "none";
-    $("companionsizerow").style.display = on ? "" : "none";
-    $("companionpicrow").style.display = on && $("companionskin").value === "custom" ? "" : "none";
-    $("companionsizelabel").textContent = $("companionsize").value + " px";
-    $("companionpicnote").textContent = hasCompanionPic ? "Picture chosen" : "No picture chosen";
-    $("companionclear").hidden = !hasCompanionPic;
-  }
-  $("companion").onchange = () => {
-    $("companion").setAttribute("aria-checked", String($("companion").checked));
-    showCompanion();
-    save();
-  };
-  $("companionskin").onchange = () => { showCompanion(); save(); };
   async function saveSharing(control, key) {
     const value = control.checked;
     control.setAttribute("aria-checked", String(value));
@@ -2505,46 +2374,6 @@
       return;
     }
     saveSharing($("sharectx"), "shareContext");
-  };
-  $("autorun").onchange = () => {
-    // Commands written by the AI then run in your app with no look first: say so, and leave it off unless the user agrees.
-    if ($("autorun").checked && !confirm("Run commands without asking?\n\nWhen a companion answer holds a command, Orbit will type it into the app you were in and press Enter right away. The AI can be wrong. Commands that delete files, change the system or chain other commands still wait for your click.\n\nYou can turn this off again here at any time.")) {
-      $("autorun").checked = false;
-      return;
-    }
-    $("autorun").setAttribute("aria-checked", String($("autorun").checked));
-    save();
-  };
-  $("seewindow").onchange = () => {
-    // A picture of the window can show mails, chats or documents: say what goes where, and leave it off unless the user agrees.
-    if ($("seewindow").checked && !confirm("Let the companion see the window?\n\nOrbit can send your AI provider a picture of the window and its readable buttons and text. This may include emails, chats or documents. Each question goes without window attachments if Orbit cannot verify the active window, visibility or password focus, including on Wayland. The × on \"Looking at\" keeps it back for that panel.\n\nYou can turn this off again here at any time.")) {
-      $("seewindow").checked = false;
-      return;
-    }
-    saveSharing($("seewindow"), "companionSeeWindow");
-  };
-  $("companionsize").oninput = () => { showCompanion(); later(); };
-  $("companionfile").onchange = () => {
-    const f = $("companionfile").files && $("companionfile").files[0];
-    if (!f) return;
-    const r = new FileReader();
-    r.onload = async () => {
-      const res = await window.orbit.companionImage(String(r.result));
-      if (res && res.ok) {
-        hasCompanionPic = true;
-        say("Saved", true);
-      } else {
-        say("Not saved: " + ((res && res.error) || ""), false);
-      }
-      $("companionfile").value = "";
-      showCompanion();
-    };
-    r.readAsDataURL(f);
-  };
-  $("companionclear").onclick = async () => {
-    await window.orbit.companionImage("");
-    hasCompanionPic = false;
-    showCompanion();
   };
   $("holdms").oninput = () => { showHold(); later(); };
   $("holdrel").onchange = () => {
@@ -2582,7 +2411,6 @@
     }
     save();
   };
-  $("agentctl").onchange = save;
   $("updates").onchange = save;
   $("popupclose").oninput = later;
   function showHist(n) {
@@ -2748,9 +2576,7 @@
   bindCapture("speakShortcut", "speak-reset");
   bindCapture("translateShortcut", "translate-reset");
   bindCapture("voiceShortcut", "voice-reset");
-  bindCapture("agentShortcut", "agent-reset");
   bindCapture("chatShortcut", "chat-reset");
-  bindCapture("companionShortcut", "companion-reset");
 
   // API key
   async function saveKey() {

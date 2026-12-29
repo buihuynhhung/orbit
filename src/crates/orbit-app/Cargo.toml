@@ -12,7 +12,6 @@ path = "src/main.rs"
 winresource = "0.1"
 
 [dependencies]
-orbit-agent = { path = "../orbit-agent" }
 orbit-core = { path = "../orbit-core" }
 orbit-providers = { path = "../orbit-providers" }
 async-trait = "0.1"

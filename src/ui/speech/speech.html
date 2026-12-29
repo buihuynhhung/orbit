@@ -70,15 +70,10 @@
   const bars = chip.querySelectorAll(".wave i");
   const SHAPE = [0.55, 0.8, 1, 0.85, 0.6]; // the middle bar moves most, so the meter reads as a voice
   let gen = 0;
-  let job = null, companion = false, started = false;
+  let job = null;
   let retiredThrough = 0n;
 
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  function notifyStarted(my) {
-    if (my !== gen || !companion || started) return;
-    started = true;
-    window.orbit.speechStarted(job);
-  }
 
   // The microphone must not reopen on a cancellation request alone. Wait for
   // AudioContext.close, the media element and the OS synthesizer, then allow a
@@ -123,11 +118,7 @@
     stopAudio();
     if (!res.ok) { chip.className = "err"; msg.textContent = res.error; }
     const result = { job, ok: res.ok };
-    if (companion && res.ok) {
-      drained(done).then((quiet) => { if (quiet && done === gen) window.orbit.speechDone(result); });
-    } else {
-      window.orbit.speechDone(result);
-    }
+    window.orbit.speechDone(result);
   }
 
   // Neural voices: the main process sends mp3 chunks; they play in order through a hidden <audio>.
@@ -257,7 +248,7 @@
     if (stop && await drained(my) && my === gen) window.orbit.speechStopped(stop.job);
   });
 
-  window.orbit.onSpeech(async ({ mode, chunks, voice, rate, lang, error, label, level, cancel, audio: soon, job: id, companion: vc }) => {
+  window.orbit.onSpeech(async ({ mode, chunks, voice, rate, lang, error, label, level, cancel, audio: soon, job: id }) => {
     if (mode === "level") { // voice commands: the microphone level, many times a second, so it must not restart anything
       bars.forEach((b, i) => (b.style.transform = "scaleY(" + (0.18 + 0.82 * Math.min(1, level * SHAPE[i])) + ")"));
       return;
@@ -267,8 +258,6 @@
     if (id && (BigInt(id) <= retiredThrough || (job && BigInt(id) < BigInt(job)))) return;
     const my = ++gen;
     job = id;
-    companion = vc;
-    started = false;
     speechSynthesis.cancel();
     const ready = mode === "pcm" ? ctx : null; // opened by the status message before it
     if (ready) ctx = null;
@@ -299,10 +288,9 @@
       const u = new SpeechSynthesisUtterance(chunks[i++]);
       if (v) { u.voice = v; u.lang = v.lang; }
       u.rate = rate;
-      u.onstart = () => notifyStarted(my);
       u.onend = next;
       u.onerror = (e) => {
-        if (my !== gen || (!companion && (e.error === "canceled" || e.error === "interrupted"))) return;
+        if (my !== gen || e.error === "canceled" || e.error === "interrupted") return;
         finish(my, { ok: false, error: e.error === "synthesis-unavailable" ? "No Windows voice available." : "Could not read aloud." });
       };
       try { speechSynthesis.speak(u); }

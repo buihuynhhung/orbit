@@ -49,7 +49,6 @@ pub struct TourKeys<'a> {
     pub speak: &'a str,
     pub translate: &'a str,
     pub voice: &'a str,
-    pub agent: &'a str,
     pub chat: &'a str,
 }
 
@@ -118,11 +117,6 @@ pub fn build_steps(k: &TourKeys, lang: UiLang) -> Vec<TutorialStep> {
             tv("Select text first, then hold {key} and say \"make this shorter\" or \"translate it\". Orbit works on your selection, and Ctrl+Alt+V pastes the answer over it. Turn on Read voice answers aloud in Settings to hear the answer too.", k.voice),
         ),
         step(
-            Scene::Speak,
-            t("Computer control (experimental)"),
-            tv("Optional and off by default. Turn it on in Settings, then hold {key} and say a task, such as \"open Notepad\". Orbit shows a plan, you approve it once, then it uses your real mouse and keyboard. Every step sends a screenshot to Google Gemini. Esc stops it.", k.agent),
-        ),
-        step(
             Scene::Tray,
             t("Orbit lives in the tray"),
             t("Orbit runs quietly in the background. Double-click its icon in the tray to open Settings, or right-click it for the menu: Open chat, Show tutorial, Quit Orbit Companion and more. It checks for updates by itself and asks before restarting."),
@@ -146,14 +140,13 @@ mod tests {
             speak: "Control+Alt+R",
             translate: "Control+Alt+T",
             voice: "Control+Alt+M",
-            agent: "Control+Alt+A",
             chat: "Alt+Q",
         }
     }
 
     #[test]
-    fn the_tour_has_27_steps() {
-        assert_eq!(build_steps(&keys(), UiLang::En).len(), 27);
+    fn the_tour_has_26_steps() {
+        assert_eq!(build_steps(&keys(), UiLang::En).len(), 26);
     }
 
     #[test]

@@ -1293,7 +1293,6 @@ pub(crate) mod tests {
             cfg.mcp.permission_for("srv-a", "delete_all"),
             ToolPermission::Deny
         );
-        assert!(!cfg.agent_control);
         assert_eq!(calls.lock().unwrap().len(), 1);
 
         let _ = std::fs::remove_dir_all(dir);

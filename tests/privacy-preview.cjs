@@ -12,7 +12,7 @@ test("PC-05 sends omission IDs without sending or accepting replacement content"
   assert.deepEqual(events, [{ch:"popup-review",invocation:5,a:[21,true,["app","file:1","history:0"]]}]);
 });
 
-test("review sends only an ID and decision and preserves the route and panel session", () => {
+test("review sends only an ID and decision and preserves the route", () => {
   const events = [];
   const window = { ipc: { postMessage: raw => events.push(JSON.parse(raw)) } };
   vm.runInNewContext(bridge, {window, document: {addEventListener() {}}});
@@ -24,12 +24,10 @@ test("review sends only an ID and decision and preserves the route and panel ses
   api.popupReview(18, true, "injected");
   api.popupFollowUp("question", true);
   api.chatSend(5, [], {route:"local"}, true);
-  api.companionAsk(6, [], true, 9, true);
   assert.deepEqual(events, [
     {ch:"ring-pick", invocation:4, a:["fix","short",true]},
     {ch:"popup-review", invocation:5, a:[17,false]}, {ch:"popup-review", invocation:5, a:[18,true]},
     {ch:"popup-followup", invocation:5, a:["question",true]},
-    {ch:"chat-send", a:[5,[],{route:"local"},true]},
-    {ch:"companion-ask", a:[6,[],true,9,true]}
+    {ch:"chat-send", a:[5,[],{route:"local"},true]}
   ]);
 });

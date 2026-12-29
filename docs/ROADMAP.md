@@ -666,7 +666,10 @@ Add optional cloud adapters in [orbit-providers](../src/crates/orbit-providers/s
 
 ## Ring-first
 
-Orbit 2.0 puts the selected text and the pointer at the center of the workflow. Chat, voice and experimental computer control remain optional.
+Orbit 2.0 puts the selected text and the pointer at the center of the workflow. The Clean Cut PR removes Computer control (`orbit-agent`), the corner mascot, the Companion panel, and Voice Companion while keeping Chat, Voice (TTS/STT/Dictation/Offline Whisper), Profiles, Privacy Center, and MCP.
+
+5. **Clean Cut** (`orbit-2.0/clean-cut`, PR #63): Remove `orbit-agent`, `agent_run`, `companion_win`, `companion_voice`, mascot UI/settings, Chat "Do it", and voice computer-control dispatch; salvage `orbit-core::shortcuts` and `orbit-core::cursor_context`.
+6. **Next — Context-on-Ring & MCP-on-Ring**: Reuse `cursor_context` for opt-in active-window actions (**Insert into `<app>`** / **Type into `<app>`**, never pressing Enter), and add `ActionKind::Mcp` so MCP tools can run directly from the Ring with inline Result Card review.
 
 1. **Ring-first** (current). Teach selection and Ctrl+Alt+Space first. Keep the character off until enabled, honor saved preferences and protect focus, selection, clipboard and app profiles.
 2. **Smart Ring** (current opt-in slice). After the Phase 1.1 smoke check, test four local suggestions, More / Back and a typed Ask or Write in the existing menus. Keep configured profiles and custom actions. The smoke check did not measure native latency or DPI behavior.
