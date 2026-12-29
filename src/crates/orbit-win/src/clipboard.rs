@@ -210,19 +210,20 @@ pub(crate) fn unchanged(expected: u32) -> bool {
 
 pub(crate) fn temporary_text(saved: &Snapshot, text: &str) -> Option<u32> {
     let data = prepare(&[text_to_item(text)])?;
+    // Reserve rollback storage before clearing anything. While this writer still
+    // holds the lock no other application can have published a newer copy.
+    let rollback = prepare(&saved.items)?;
     let open = Open::writer()?;
     if !unchanged(saved.sequence) {
         return None;
     }
-    if !publish(&open, data) {
-        if !unchanged(saved.sequence) {
-            if let Some(original) = prepare(&saved.items) {
-                publish(&open, original);
-            }
+    if publish(&open, data) {
+        if let Some(version) = sequence().filter(|&n| n != saved.sequence) {
+            return Some(version);
         }
-        return None;
     }
-    sequence()
+    publish(&open, rollback);
+    None
 }
 
 pub(crate) fn restore(saved: &Snapshot, expected: u32) -> bool {
@@ -365,8 +366,9 @@ mod tests {
     #[test]
     fn prepares_plain_and_rich_text_without_touching_the_clipboard() {
         let items = [
-            text_to_item("hello"),
+            text_to_item("Xin chào Việt Nam — 👋"),
             (0xc001, b"{\\rtf1 hello}\0".to_vec()),
+            (8, vec![40, 0, 0, 0, 1, 0, 0, 0]), // DIB storage is bytes, unlike CF_BITMAP.
         ];
         let buffers = prepare(&items).unwrap();
         assert_eq!(buffers.len(), items.len());

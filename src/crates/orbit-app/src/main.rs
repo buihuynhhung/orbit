@@ -73,7 +73,8 @@ pub enum Ev {
     QuickOpen(i32, i32),
     HoldRelease,
     SelectionCandidate(i32, i32, bool),
-    ShowBadge(u64, i32, i32, Option<String>),
+    ShowBadge(u64, i32, i32, String, pipeline::Origin),
+    Replaced(u64, bool),
     Hotkey(u32),
     Ipc(Win, String),
     Loaded(Win),
@@ -234,7 +235,7 @@ enum EscOwner {
 
 enum RingSource {
     Capture,
-    PreCaptured(String),
+    PreCaptured(String, pipeline::Origin),
     ScreenText(String),
 }
 
@@ -260,6 +261,7 @@ struct RingState {
     touched: bool,
     style: Option<MenuStyle>,
     open_id: u64,
+    selection: Option<pipeline::Origin>,
     cap: Option<watch::Receiver<Option<String>>>,
     from_screen: bool,
     nav_ids: Vec<u32>,
@@ -318,6 +320,9 @@ impl RingState {
 }
 
 struct CardState {
+    generation: u64,
+    replace: Option<Arc<sys::capture::SelectionSource>>,
+    replacing: Option<CancellationToken>,
     review: Option<pipeline::ReviewHandle>,
     confirmation_id: u64,
     kind: &'static str,
@@ -352,6 +357,9 @@ struct Grab {
 impl Default for CardState {
     fn default() -> Self {
         CardState {
+            generation: 0,
+            replace: None,
+            replacing: None,
             confirmation_id: 0,
             review: None,
             kind: "loading",
@@ -386,7 +394,7 @@ struct App {
     ring: Option<Overlay>,
     card: Option<Overlay>,
     badge: Option<Overlay>,
-    badge_text: Option<String>,
+    badge_text: Option<(String, pipeline::Origin)>,
     badge_hide_at: Option<Instant>,
     badge_hovered: bool,
     badge_gen: u64,
@@ -772,14 +780,18 @@ impl App {
 
     /// Opens the menu with an explicit text source (pre-captured, screen OCR, or captured on open).
     fn ring_show(&mut self, target: &EventLoopWindowTarget<Ev>, source: RingSource) {
-        let capture_source =
-            matches!(&source, RingSource::Capture).then(sys::keys::grab_foreground);
+        let activated = matches!(source, RingSource::Capture).then(sys::keys::grab_foreground);
         let cfg = self.shared.store.load_settings();
-        let (from_screen, known_text) = match source {
-            RingSource::Capture => (false, None),
-            RingSource::PreCaptured(t) => (false, Some(t)),
-            RingSource::ScreenText(t) => (true, Some(t)),
+        let (from_screen, known_text, selection) = match source {
+            RingSource::Capture => (
+                false,
+                None,
+                pipeline::Origin::capture(&cfg).filter(|o| Some(o.field.hwnd()) == activated),
+            ),
+            RingSource::PreCaptured(t, field) => (false, Some(t), Some(field)),
+            RingSource::ScreenText(t) => (true, Some(t), None),
         };
+        self.rs.selection = selection.clone();
         let profile = self.rs.lookup.on_open(&cfg.context_profiles);
         self.rs
             .prepare(&cfg, profile, known_text.as_deref().filter(|_| from_screen));
@@ -804,12 +816,17 @@ impl App {
         self.rs.cap = Some(rx);
         if let Some(t) = known_text {
             let _ = tx.send(Some(t)); // the text is already known
-        } else if let Some(source) = capture_source {
+        } else if let Some(origin) = selection {
             // Capture the selection once the ring is up, then move the relevant actions first.
             let shared = self.shared.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(CHORD_RELEASE);
-                let text = shared.capture.capture_selection_for(source);
+                let Some(text) = shared
+                    .capture
+                    .capture_bound(&origin.field, || !tx.is_closed())
+                else {
+                    return;
+                };
                 let _ = tx.send(Some(text.clone()));
                 let _ = shared.proxy.send_event(Ev::Captured(id, text));
             });
@@ -878,6 +895,8 @@ impl App {
     }
 
     fn ring_hide(&mut self) {
+        self.rs.selection = None;
+        self.rs.cap = None;
         self.rs.profile_id = None;
         self.rs.open_id += 1; // a capture still in flight must not reorder a closed ring
         self.rs.hide_at = None;
@@ -1019,27 +1038,31 @@ impl App {
     }
 
     fn on_selection_candidate(&mut self, x: i32, y: i32, is_text_cursor: bool) {
+        let activated = sys::keys::grab_foreground();
         let cfg = self.shared.store.load_settings();
         if self.badge_blocked(&cfg) {
             return;
         }
         self.badge_gen = self.badge_gen.wrapping_add(1);
         let gen = self.badge_gen;
+        let Some(origin) = pipeline::Origin::capture(&cfg).filter(|o| o.field.hwnd() == activated)
+        else {
+            return;
+        };
         let shared = self.shared.clone();
         std::thread::spawn(move || {
             // Let the source app finish committing the drag/double-click selection to UIA.
             std::thread::sleep(Duration::from_millis(90));
-            match shared.capture.probe_selection_at(x, y) {
-                SelectionProbe::Password => {}
-                SelectionProbe::Text(text) => {
-                    shared.send(Ev::ShowBadge(gen, x, y, Some(text)));
-                }
-                // On an I-beam cursor (e.g. browsers/PDFs that hide UIA selections), show the badge without touching
-                // the clipboard; a key copy runs only if the user explicitly clicks the badge.
-                SelectionProbe::Empty if is_text_cursor => {
-                    shared.send(Ev::ShowBadge(gen, x, y, None));
-                }
-                SelectionProbe::Empty => {}
+            if !origin.field.current() {
+                return;
+            }
+            let text = match shared.capture.probe_selection_at(x, y) {
+                SelectionProbe::Text(text) => text,
+                SelectionProbe::Empty if is_text_cursor => String::new(),
+                _ => return,
+            };
+            if origin.field.matches_text(&text) && origin.field.current() {
+                shared.send(Ev::ShowBadge(gen, x, y, text, origin));
             }
         });
     }
@@ -1050,9 +1073,10 @@ impl App {
         gen: u64,
         x: i32,
         y: i32,
-        text: Option<String>,
+        text: String,
+        origin: pipeline::Origin,
     ) {
-        if gen != self.badge_gen {
+        if gen != self.badge_gen || !origin.field.current() {
             return;
         }
         let cfg = self.shared.store.load_settings();
@@ -1089,11 +1113,11 @@ impl App {
         // Word: Translate, sentence: Explain, paragraph: Summarize. Falls back to the first visible action if that one
         // is hidden. Only the kind is derived; the text is never logged.
         let actions = ring_actions(&cfg.custom_actions, &cfg.builtin_overrides);
-        let want = badge_action(classify_selection(text.as_deref()));
+        let want = badge_action(classify_selection(Some(&text)));
         let pick = actions.iter().find(|a| a.id == want).or(actions.first());
         let label = pick.map_or("Translate".to_string(), |a| a.label.clone());
         self.badge_pick = pick.map_or("translate".to_string(), |a| a.id.clone());
-        self.badge_text = text;
+        self.badge_text = Some((text, origin));
         self.badge_hovered = false;
         self.badge_hide_at = Some(Instant::now() + Duration::from_secs(4));
         if let Some(b) = self.badge.as_mut() {
@@ -1112,44 +1136,29 @@ impl App {
 
     fn badge_ipc(&mut self, target: &EventLoopWindowTarget<Ev>, v: &Value) {
         match v["ch"].as_str().unwrap_or("") {
-            "badge-open" => {
-                let text = self.badge_text.take();
-                self.badge_hide();
-                self.stop_speaking();
-                let source = match text {
-                    Some(t) if !t.trim().is_empty() => RingSource::PreCaptured(t),
-                    _ => RingSource::Capture,
+            "badge-open" | "badge-run" => {
+                let Some((text, origin)) = self.badge_text.take() else {
+                    return;
                 };
-                self.ring_show(target, source);
-                self.flash(target);
-            }
-            "badge-run" => {
-                let text = self.badge_text.take().filter(|t| !t.trim().is_empty());
                 self.badge_hide();
+                if !origin.field.current() || !origin.field.matches_text(&text) {
+                    return;
+                }
                 self.stop_speaking();
-                let rx = match text {
-                    Some(t) => {
-                        let (_tx, rx) = watch::channel(Some(t));
-                        rx
-                    }
-                    None => {
-                        let (tx, rx) = watch::channel(None);
-                        let shared = self.shared.clone();
-                        std::thread::spawn(move || {
-                            let captured = shared.capture.capture_selection();
-                            let _ = tx.send(Some(captured));
-                        });
-                        rx
-                    }
-                };
-                let shared = self.shared.clone();
-                self.rt.spawn(pipeline::run_pick(
-                    shared,
-                    self.badge_pick.clone(),
-                    Some(rx),
-                    false,
-                    v["a"][0].as_bool() == Some(true),
-                ));
+                if v["ch"] == "badge-open" {
+                    self.ring_show(target, RingSource::PreCaptured(text, origin));
+                    self.flash(target);
+                } else {
+                    let (_, rx) = watch::channel(Some(text));
+                    self.rt.spawn(pipeline::run_pick(
+                        self.shared.clone(),
+                        self.badge_pick.clone(),
+                        Some(rx),
+                        Some(origin),
+                        false,
+                        v["a"][0].as_bool() == Some(true),
+                    ));
+                }
             }
             "badge-hover" => {
                 let inside = v["a"][0].as_bool().unwrap_or(false);
@@ -1232,11 +1241,18 @@ impl App {
         };
         let a = sub.and_then(|k| top.subs.get(k)).unwrap_or(top).clone();
         let cap = self.rs.cap.take();
+        let origin = self.rs.selection.take();
         self.ring_hide();
         let shared = self.shared.clone();
         let from_screen = std::mem::take(&mut self.rs.from_screen);
-        self.rt
-            .spawn(pipeline::run_pick(shared, a.id, cap, from_screen, manual));
+        self.rt.spawn(pipeline::run_pick(
+            shared,
+            a.id,
+            cap,
+            origin,
+            from_screen,
+            manual,
+        ));
     }
 
     // ---- result card ---------------------------------------------------------------------------
@@ -1332,7 +1348,13 @@ impl App {
         if let Some(c) = cancel {
             self.cs.cancel = Some(c);
         }
-        if let Popup::Result { text, .. } = &popup {
+        self.retire_replace();
+        self.cs.last_text.clear();
+        if let Popup::Result { text, replace, .. } = &mut popup {
+            if replace.as_ref().is_some_and(|f| !f.current()) {
+                *replace = None;
+            }
+            self.cs.replace = replace.clone();
             self.cs.last_text = text.clone();
         }
         let kind = popup.kind();
@@ -1348,6 +1370,7 @@ impl App {
         };
         self.cs.close_seconds = seconds;
         let mut payload = popup.take_json();
+        payload["invocation"] = json!(self.cs.generation);
         payload["autoCloseSeconds"] = json!(seconds);
         payload["fixedHeight"] = json!(FIXED_H - 2.0 * M);
         payload["fontSize"] = json!(cfg.popup_font_size);
@@ -1383,13 +1406,7 @@ impl App {
         if seconds > 0 {
             self.arm_auto_close(Duration::from_secs(seconds as u64));
         }
-        let can_replace = matches!(
-            popup,
-            Popup::Result {
-                can_replace: true,
-                ..
-            }
-        );
+        let can_replace = self.cs.replace.is_some();
         self.bind_popup_keys(
             kind == "result",
             matches!(popup, Popup::Error { fix: true, .. }),
@@ -1454,16 +1471,28 @@ impl App {
                 self.close_popup();
             }
             PopupKey::Replace => {
-                let text = self.cs.last_text.clone();
-                self.close_popup();
-                if !text.is_empty() {
-                    let shared = self.shared.clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_millis(80)); // let the card go away so the app keeps focus
-                        println!("action=replace chars={}", text.chars().count()); // never the text
-                        shared.capture.replace_selection(&text);
-                    });
+                if self.cs.kind != "result" || self.cs.last_text.is_empty() || self.cs.editing {
+                    return;
                 }
+                let Some(field) = self.cs.replace.take() else {
+                    return;
+                };
+                let text = self.cs.last_text.clone();
+                self.clear_auto_close();
+                let generation = self.cs.generation;
+                let live = CancellationToken::new();
+                self.cs.replacing = Some(live.clone());
+                let shared = self.shared.clone();
+                std::thread::spawn(move || {
+                    let current = || {
+                        !live.is_cancelled()
+                            && field.editable()
+                            && field.current()
+                            && !live.is_cancelled()
+                    };
+                    let ok = current() && shared.capture.replace_selection_if(&text, current);
+                    shared.send(Ev::Replaced(generation, ok));
+                });
             }
             PopupKey::Follow => self.start_edit(),
             PopupKey::Dismiss => self.dismiss(),
@@ -1474,6 +1503,28 @@ impl App {
                 self.close_popup();
                 let _ = self.proxy.send_event(Ev::OpenSettings);
             }
+        }
+    }
+
+    fn retire_replace(&mut self) {
+        self.cs.generation += 1;
+        self.cs.replace = None;
+        if let Some(t) = self.cs.replacing.take() {
+            t.cancel();
+        }
+    }
+
+    fn replaced(&mut self, generation: u64, ok: bool) {
+        if self.cs.generation != generation || self.cs.replacing.take().is_none() {
+            return;
+        }
+        if ok {
+            self.close_popup();
+            return;
+        }
+        self.bind_popup_keys(true, false, false, false);
+        if let Some(c) = self.card.as_mut() {
+            c.emit("replace-blocked",&json!({"invocation":generation,"reason":"Could not verify the selection or clipboard. Check the original field before copying."}));
         }
     }
 
@@ -1504,6 +1555,7 @@ impl App {
     }
 
     pub(crate) fn close_popup(&mut self) {
+        self.retire_replace();
         self.take_review();
         if self.cs.kind == "review" {
             if let Some(c) = self.card.as_mut() {
@@ -3794,7 +3846,8 @@ fn main() {
                 app.toggle_ring(target);
             }
             Ev::SelectionCandidate(x, y, text_cur) => app.on_selection_candidate(x, y, text_cur),
-            Ev::ShowBadge(gen, x, y, text) => app.show_badge(target, gen, x, y, text),
+            Ev::ShowBadge(gen, x, y, text,origin) => app.show_badge(target, gen, x, y, text,origin),
+            Ev::Replaced(generation,ok)=>app.replaced(generation,ok),
             Ev::ShowPopup(p, cancel) => app.show_popup(target, p, cancel),
             Ev::ReviewClosed(id) => {
                 if app.cs.review.as_ref().is_some_and(|review| review.id == id) {

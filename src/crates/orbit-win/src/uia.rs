@@ -16,6 +16,7 @@ const SEARCH_NODES: usize = 600;
 const SEARCH_BUDGET: Duration = Duration::from_millis(300);
 
 enum Req {
+    Field(isize, Sender<Option<Field>>),
     Selection(Sender<String>),
     SelectionAt(i32, i32, Sender<String>),
     PasswordAt(i32, i32, Sender<bool>),
@@ -84,6 +85,9 @@ impl Uia {
                 };
                 for req in rx {
                     match req {
+                        Req::Field(hwnd, reply) => {
+                            let _ = reply.send(auto.as_ref().and_then(|a| field_of(a, hwnd)));
+                        }
                         Req::Selection(reply) => {
                             let _ = reply.send(
                                 auto.as_ref()
@@ -148,6 +152,12 @@ impl Uia {
             })
             .expect("uia thread");
         Uia { tx }
+    }
+
+    pub(crate) fn field(&self, hwnd: isize, timeout: Duration) -> Option<Field> {
+        let (tx, rx) = channel();
+        self.tx.send(Req::Field(hwnd, tx)).ok()?;
+        rx.recv_timeout(timeout).ok().flatten()
     }
 
     /// The controls of the front window that a person could click or type in, or empty when slower than `timeout`.
@@ -243,6 +253,136 @@ impl Uia {
     }
 }
 
+/// Only immutable values leave the COM worker. A live UIA range can move when text is edited.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Field {
+    pub pid: i32,
+    pub runtime: Vec<i32>,
+    pub start: i32,
+    pub text: String,
+    pub editable: bool,
+}
+
+fn runtime_id(element: &IUIAutomationElement) -> Option<Vec<i32>> {
+    use windows::Win32::System::Ole::*;
+    // SAFETY: GetRuntimeId returns a caller-owned SAFEARRAY of signed 32-bit integers.
+    // Validate type, width and bounds before reading. Destroy the array on every path.
+    unsafe {
+        let array = element.GetRuntimeId().ok()?;
+        if array.is_null() {
+            return None;
+        }
+        let value = (|| {
+            if SafeArrayGetDim(array) != 1
+                || SafeArrayGetElemsize(array) != 4
+                || SafeArrayGetVartype(array).ok()? != windows::Win32::System::Variant::VT_I4
+            {
+                return None;
+            }
+            let lo = SafeArrayGetLBound(array, 1).ok()?;
+            let hi = SafeArrayGetUBound(array, 1).ok()?;
+            if !(0..128).contains(&hi.checked_sub(lo)?) {
+                return None;
+            }
+            (lo..=hi)
+                .map(|i| {
+                    let mut v = 0i32;
+                    SafeArrayGetElement(array, &i, (&mut v as *mut i32).cast()).ok()?;
+                    Some(v)
+                })
+                .collect()
+        })();
+        let _ = SafeArrayDestroy(array);
+        value
+    }
+}
+
+fn field_of(auto: &IUIAutomation, hwnd: isize) -> Option<Field> {
+    // SAFETY: all objects remain on this worker. Walk parents to the requested window,
+    // never search siblings or read the surrounding document to determine an offset.
+    unsafe {
+        let root = auto.ElementFromHandle(HWND(hwnd as _)).ok()?;
+        let e = auto.GetFocusedElement().ok()?;
+        if e.CurrentIsPassword().ok()?.as_bool() || !e.CurrentHasKeyboardFocus().ok()?.as_bool() {
+            return None;
+        }
+        let walker = auto.RawViewWalker().ok()?;
+        let mut node = e.clone();
+        for _ in 0..48 {
+            if auto.CompareElements(&node, &root).ok()?.as_bool() {
+                break;
+            }
+            node = walker.GetParentElement(&node).ok()?;
+        }
+        if !auto.CompareElements(&node, &root).ok()?.as_bool() {
+            return None;
+        }
+        let pid = e.CurrentProcessId().ok()?;
+        if pid <= 0 {
+            return None;
+        }
+        let runtime = runtime_id(&e)?;
+        let tp = e
+            .GetCurrentPattern(UIA_TextPatternId)
+            .ok()?
+            .cast::<IUIAutomationTextPattern>()
+            .ok()?;
+        let selection = tp.GetSelection().ok()?;
+        if selection.Length().ok()? != 1 {
+            return None;
+        }
+        let range = selection.GetElement(0).ok()?;
+        let text = range.GetText(100_001).ok()?.to_string();
+        if text.encode_utf16().count() > 100_000 {
+            return None;
+        }
+        let start_endpoint = TextPatternRangeEndpoint_Start;
+        let copy = range.Clone().ok()?;
+        let moved = copy
+            .MoveEndpointByUnit(start_endpoint, TextUnit_Character, -1_000_000)
+            .ok()?;
+        if moved > 0
+            || copy
+                .CompareEndpoints(start_endpoint, &tp.DocumentRange().ok()?, start_endpoint)
+                .ok()?
+                != 0
+        {
+            return None;
+        }
+        let readonly = range
+            .GetAttributeValue(UIA_IsReadOnlyAttributeId)
+            .ok()
+            .and_then(|v| bool::try_from(&v).ok());
+        let value_readonly = e
+            .GetCurrentPattern(UIA_ValuePatternId)
+            .ok()
+            .and_then(|p| p.cast::<IUIAutomationValuePattern>().ok())
+            .and_then(|v| v.CurrentIsReadOnly().ok())
+            .map(|b| b.as_bool());
+        let editable = !text.trim().is_empty()
+            && e.CurrentIsEnabled().ok()?.as_bool()
+            && matches!(
+                (readonly, value_readonly),
+                (Some(false), Some(false) | None) | (None, Some(false))
+            );
+        if e.CurrentIsPassword().ok()?.as_bool()
+            || !auto
+                .CompareElements(&e, &auto.GetFocusedElement().ok()?)
+                .ok()?
+                .as_bool()
+        {
+            return None;
+        }
+        Some(Field {
+            pid,
+            runtime,
+            start: moved.checked_neg()?,
+            text,
+            editable,
+        })
+    }
+}
+
 fn focused_info_of(auto: &IUIAutomation) -> Option<(String, String)> {
     // SAFETY: UIA calls on this thread's own objects.
     unsafe {
@@ -310,7 +450,7 @@ fn verify_typed_of(auto: &IUIAutomation, expected: &str) -> Option<bool> {
 fn selection_of(el: &IUIAutomationElement) -> String {
     // SAFETY: UIA calls on this thread's own objects.
     unsafe {
-        if el.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(false) {
+        if el.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true) {
             return String::new();
         }
         let Ok(p) = el.GetCurrentPattern(UIA_TextPatternId) else {

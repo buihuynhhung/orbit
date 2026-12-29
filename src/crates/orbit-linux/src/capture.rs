@@ -17,6 +17,59 @@ const PASTE_WAIT: Duration = Duration::from_millis(600);
 /// After the app fetched it, a moment more for apps that ask for a second format.
 const PASTE_SETTLE: Duration = Duration::from_millis(50);
 
+/// X11 can establish PRIMARY ownership, but not editable field/range identity.
+/// Never synthesize Ctrl+C or authorize replacement from this weaker evidence.
+#[derive(Clone)]
+pub struct SelectionSource {
+    window: u32,
+    version: crate::xsel::Version,
+    text: std::sync::Arc<str>,
+}
+
+pub fn selection_source() -> Option<SelectionSource> {
+    let window = front();
+    if window == 0 {
+        return None;
+    }
+    let s = sel()?;
+    let version = s.version(AtomEnum::PRIMARY.into())?;
+    let text = if version.owner == 0 {
+        String::new()
+    } else {
+        primary_of_front_app()?
+    };
+    if front() != window || !s.unchanged(AtomEnum::PRIMARY.into(), version) {
+        return None;
+    }
+    Some(SelectionSource {
+        window,
+        version,
+        text: text.into(),
+    })
+}
+
+impl SelectionSource {
+    pub fn hwnd(&self) -> isize {
+        self.window as isize
+    }
+    pub fn editable(&self) -> bool {
+        false
+    }
+    pub fn matches_text(&self, text: &str) -> bool {
+        &*self.text == text
+    }
+    pub fn current(&self) -> bool {
+        let valid = || {
+            front() == self.window
+                && sel().is_some_and(|s| s.unchanged(AtomEnum::PRIMARY.into(), self.version))
+        };
+        valid()
+            && (self.version.owner == 0
+                || primary_of_front_app().is_some_and(|text| self.matches_text(&text)))
+            && valid()
+    }
+}
+
 /// Same shape as on Windows. The floating selection button is Windows only, so Linux never finds a selection here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelectionProbe {
@@ -45,6 +98,14 @@ impl Capture {
     /// Windows only for now: Linux hides the floating selection button.
     pub fn probe_selection_at(&self, _x: i32, _y: i32) -> SelectionProbe {
         SelectionProbe::Empty
+    }
+
+    pub fn capture_bound(
+        &self,
+        source: &SelectionSource,
+        current: impl Fn() -> bool,
+    ) -> Option<String> {
+        (current() && source.current() && current()).then(|| source.text.to_string())
     }
 
     pub fn capture_selection(&self) -> String {

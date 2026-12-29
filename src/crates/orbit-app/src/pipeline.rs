@@ -1,7 +1,7 @@
 //! The action pipeline: pick -> capture -> provider -> card. Ported from `main.ts` (pick handler, followUp, showFailure).
 use crate::speech::{PendingAnswer, PendingSelection};
 use crate::store::Store;
-use crate::sys::capture::Capture;
+use crate::sys::capture::{Capture, SelectionSource};
 use crate::Ev;
 use orbit_core::actions::with_rewrite_tone;
 use orbit_core::actions::{is_tool, ActionKind, BUILTIN};
@@ -99,7 +99,6 @@ struct LastRun {
     source: Source,
     context: Option<WindowContext>,
     result: String,
-    can_replace: bool,
 }
 
 /// Each worker owns its prepared data, separate from the editable UI draft.
@@ -542,7 +541,7 @@ pub enum Popup {
     Result {
         action: String,
         text: String,
-        can_replace: bool,
+        replace: Option<Arc<SelectionSource>>,
     },
     Error {
         action: String,
@@ -589,9 +588,9 @@ impl Popup {
             Popup::Result {
                 action,
                 text,
-                can_replace,
+                replace,
             } => {
-                json!({"kind": "result", "action": action, "text": text, "canReplace": can_replace})
+                json!({"kind": "result", "action": action, "text": text, "canReplace": replace.is_some()})
             }
             Popup::Error {
                 action,
@@ -788,17 +787,46 @@ pub(crate) fn show_failure(shared: &Shared, e: &ProviderError, id: &str, provide
 }
 
 /// The text the selection reader found, or empty when it found none or stopped.
-async fn captured(cap: Option<watch::Receiver<Option<String>>>) -> String {
-    let Some(mut rx) = cap else {
-        return String::new();
-    };
+async fn captured(cap: Option<watch::Receiver<Option<String>>>) -> Option<String> {
+    let mut rx = cap?;
     loop {
         if let Some(t) = rx.borrow().clone() {
-            return t;
+            return Some(t);
         }
-        if rx.changed().await.is_err() {
-            return String::new();
+        rx.changed().await.ok()?;
+    }
+}
+
+fn transform_source(id: &str, source: Source, verified: bool) -> bool {
+    verified
+        && source == Source::Selection
+        && matches!(id, "fix" | "translate" | "rewrite" | "simplify")
+}
+
+#[test]
+fn ring_replacement_requires_verified_transform() {
+    for id in ["fix", "rewrite", "simplify", "translate"] {
+        assert!(transform_source(id, Source::Selection, true));
+        assert!(!transform_source(id, Source::Selection, false));
+        for s in [Source::Manual, Source::ScreenText, Source::Voice] {
+            assert!(!transform_source(id, s, true));
         }
+    }
+    for id in ["explain", "examples", "synonyms", "custom", "summarize"] {
+        assert!(!transform_source(id, Source::Selection, true));
+    }
+}
+
+#[derive(Clone)]
+pub struct Origin {
+    pub field: Arc<SelectionSource>,
+    context: Option<WindowContext>,
+}
+impl Origin {
+    pub fn capture(cfg: &Settings) -> Option<Self> {
+        let field = Arc::new(crate::sys::capture::selection_source()?);
+        let context = crate::context_now(cfg, field.hwnd());
+        Some(Self { field, context })
     }
 }
 
@@ -806,6 +834,7 @@ pub async fn run_pick(
     shared: std::sync::Arc<Shared>,
     id: String,
     cap: Option<watch::Receiver<Option<String>>>,
+    origin: Option<Origin>,
     from_screen: bool,
     manual: bool,
 ) {
@@ -846,7 +875,24 @@ pub async fn run_pick(
         }
         return;
     }
-    let mut text = captured(cap).await;
+    let Some(mut text) = captured(cap).await else {
+        shared.send_popup(Popup::Notice {
+            action: id,
+            message: "Cannot verify this selection. Select text in an accessible field.".into(),
+        });
+        return;
+    };
+    if !from_screen
+        && origin
+            .as_ref()
+            .is_none_or(|o| !o.field.matches_text(&text) || !o.field.current())
+    {
+        shared.send_popup(Popup::Notice {
+            action: id,
+            message: "Selection unavailable or changed. Select text again.".into(),
+        });
+        return;
+    }
     let source = if text.is_empty() {
         // Nothing was selected: a small paste box takes the text instead.
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -892,14 +938,11 @@ pub async fn run_pick(
             )
         }
     };
-    let context = if cfg.share_context {
-        crate::context_now(
-            &shared.store.load_settings(),
-            crate::sys::keys::grab_foreground(),
-        )
-    } else {
-        None
-    };
+    let context = origin
+        .as_ref()
+        .filter(|_| source == Source::Selection)
+        .and_then(|o| o.context.clone())
+        .filter(|c| cfg.permits_context(c));
     let mut pending = Pending::new(
         Prepared::action(route, &base, source, context.clone()),
         ctrl.clone(),
@@ -912,6 +955,13 @@ pub async fn run_pick(
     let Some(ready) = pending.active() else {
         return;
     };
+    if source == Source::Selection && origin.as_ref().is_none_or(|o| !o.field.current()) {
+        shared.send_popup(Popup::Notice {
+            action: id,
+            message: "The original selection changed. Nothing was sent.".into(),
+        });
+        return;
+    }
     let label = label_of(ready.route().provider);
     shared.send(Ev::ShowPopup(
         Popup::Loading {
@@ -946,7 +996,9 @@ pub async fn run_pick(
     }
     match result {
         Ok(result) => {
-            let can_replace = source == Source::Selection;
+            let replace = origin
+                .map(|o| o.field)
+                .filter(|f| transform_source(&id, source, f.editable()) && f.current());
             *shared.last.lock().unwrap() = Some(LastRun {
                 id: id.clone(),
                 input: text.clone(),
@@ -954,7 +1006,6 @@ pub async fn run_pick(
                 source,
                 context,
                 result: result.clone(),
-                can_replace,
             });
             if cfg.history {
                 shared.store.history_add(HistoryEntry {
@@ -969,7 +1020,7 @@ pub async fn run_pick(
                 Popup::Result {
                     action: id,
                     text: result,
-                    can_replace,
+                    replace,
                 },
                 None,
             ));
@@ -1064,7 +1115,7 @@ pub async fn run_follow_up(shared: std::sync::Arc<Shared>, question: String, man
                 Popup::Result {
                     action: prev.id,
                     text: result,
-                    can_replace: prev.can_replace,
+                    replace: None,
                 },
                 None,
             ));
@@ -2026,7 +2077,6 @@ pub async fn run_voice(
     }
     match result {
         Ok(result) => {
-            let can_replace = !selection.trim().is_empty(); // pasted over the selection only on the user's own Ctrl+Alt+V
             *shared.last.lock().unwrap() = Some(LastRun {
                 id: "voice".into(),
                 input: selection.clone(),
@@ -2034,13 +2084,12 @@ pub async fn run_voice(
                 source: Source::Voice,
                 context: None,
                 result: result.clone(),
-                can_replace,
             });
             shared.send(Ev::ShowPopup(
                 Popup::Result {
                     action: "voice".into(),
                     text: result.clone(),
-                    can_replace,
+                    replace: None,
                 },
                 None,
             ));
