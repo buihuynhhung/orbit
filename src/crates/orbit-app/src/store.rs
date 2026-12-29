@@ -467,30 +467,6 @@ pub(crate) mod recoverable {
     }
 
     #[test]
-    fn ring_first_fresh_store_and_legacy_restart() {
-        let Temp(ref store) = Temp::new();
-        assert!(!store.load_settings().companion);
-        for enabled in [true, false] {
-            let file = store.dir.join("settings.json");
-            fs::write(&file,json!({"companion":enabled,"companionSize":96,"shortcut":"Control+Shift+Space","futureFlag":true}).to_string()).unwrap();
-            let cfg = store.load_settings();
-            assert_eq!(cfg.companion, enabled);
-            assert_eq!(cfg.shortcut, "Control+Shift+Space");
-            let next = orbit_core::settings::validate_settings_with_current(
-                &json!({"menuScale":110}),
-                &cfg,
-            )
-            .unwrap();
-            store.save_settings(&next).unwrap();
-            assert_eq!(store.load_settings().companion, enabled);
-            assert_eq!(
-                serde_json::from_slice::<Value>(&fs::read(file).unwrap()).unwrap()["futureFlag"],
-                true
-            );
-        }
-    }
-
-    #[test]
     fn ov02_speech_restart_preserves_local_selection_and_opaque_data() {
         use orbit_core::settings::validate_settings_with_current as patch;
         let tmp = Temp::new();
@@ -688,7 +664,7 @@ pub(crate) mod recoverable {
         let tmp = Temp::new();
         let store = &tmp.0;
         let path = store.dir.join("settings.json");
-        let old = json!({"provider":"ollama","shareContext":false,"companionSeeWindow":false,
+        let old = json!({"provider":"ollama","shareContext":false,
             "contextProfiles":{"enabled":true,"profiles":[{"id":"editor","name":"Code","applications":["editor"],"actionIds":["fix"]}]}});
         fs::write(&path, old.to_string()).unwrap();
         store.approve_destination("localhost:9001");
@@ -708,11 +684,11 @@ pub(crate) mod recoverable {
         for invalid in [
             "{",
             r#"{"requestPreview":"invalid","shareContext":true}"#,
-            r#"{"excludedApps":[null],"companionSeeWindow":true}"#,
+            r#"{"excludedApps":[null],"shareContext":true}"#,
         ] {
             fs::write(&path, invalid).unwrap();
             let fallback = restart.load_settings();
-            assert!(!fallback.share_context && !fallback.companion_see_window);
+            assert!(!fallback.share_context);
             assert!(restart.save_settings(&fallback).is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
             assert!(restart.destination_approved("localhost:9001"));
@@ -779,7 +755,7 @@ pub(crate) mod recoverable {
         use orbit_core::privacy::PreviewMode;
         let tmp = Temp::new();
         let store = &tmp.0;
-        let old = json!({"shareContext":true,"companionSeeWindow":true,"provider":"ollama",
+        let old = json!({"shareContext":true,"provider":"ollama",
             "contextProfiles":{"enabled":true,"profiles":[{"id":"a","name":"Editor","applications":["edit"],"actionIds":["fix"]}]}});
         fs::write(store.dir.join("settings.json"), old.to_string()).unwrap();
         fs::write(
@@ -792,11 +768,7 @@ pub(crate) mod recoverable {
         }
         let initial = store.load_settings();
         assert_eq!(initial.request_preview, PreviewMode::Standard);
-        assert!(
-            initial.context_profiles.enabled
-                && initial.share_context
-                && initial.companion_see_window
-        );
+        assert!(initial.context_profiles.enabled && initial.share_context);
         let next = orbit_core::settings::validate_settings_with_current(
             &json!({"requestPreview":"remote"}),
             &initial,
@@ -983,14 +955,14 @@ pub(crate) mod recoverable {
         let path = store.dir.join("settings.json");
         let old = json!({
             "language":"French","future":{"flag":[1,true]},
-            "popupWidth":600,"popupHeight":500,"companionX":-80,"companionY":123,
+            "popupWidth":600,"popupHeight":500,
             "builtinOverrides":{"translate":{"label":"Local","future":42}}
         });
         fs::write(&path, format!("\u{feff}{old}")).unwrap();
         let current = store.load_settings();
         assert_eq!(current.language, "French");
         let mut page = serde_json::to_value(&current).unwrap();
-        for k in ["popupWidth", "popupHeight", "companionX", "companionY"] {
+        for k in ["popupWidth", "popupHeight"] {
             page.as_object_mut().unwrap().remove(k);
         }
         page["autoStart"] = json!(true);
@@ -1004,15 +976,7 @@ pub(crate) mod recoverable {
             orbit_dir: None,
         }
         .load_settings();
-        assert_eq!(
-            (
-                restart.popup_width,
-                restart.popup_height,
-                restart.companion_x,
-                restart.companion_y
-            ),
-            (600, 500, -80, 123)
-        );
+        assert_eq!((restart.popup_width, restart.popup_height), (600, 500));
         assert!(restart.auto_start);
     }
     #[test]

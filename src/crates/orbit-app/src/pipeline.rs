@@ -5,7 +5,6 @@ use crate::sys::capture::{Capture, SelectionSource};
 use crate::Ev;
 use orbit_core::actions::with_rewrite_tone;
 use orbit_core::actions::{is_tool, ActionKind, BUILTIN};
-use orbit_core::companion::router;
 use orbit_core::context::WindowContext;
 use orbit_core::destination::{destination, Destination};
 use orbit_core::history::HistoryEntry;
@@ -29,8 +28,6 @@ pub struct Shared {
     pub capture: Capture,
     current: Mutex<Option<CancellationToken>>,
     chat: Mutex<Option<CancellationToken>>,
-    /// Fork: the companion's own short chat, apart from the chat window's.
-    companion_chat: Mutex<Option<CancellationToken>>,
     last: Mutex<Option<LastRun>>,
     pull: Mutex<Pull>,
     /// The card asking before text first goes to a host (#125): Send answers true, any other close false.
@@ -184,7 +181,6 @@ impl Shared {
             capture,
             current: Mutex::new(None),
             chat: Mutex::new(None),
-            companion_chat: Mutex::new(None),
             last: Mutex::new(None),
             pull: Mutex::default(),
             confirm: Mutex::default(),
@@ -320,7 +316,6 @@ fn review_payload(data: &Prepared) -> Value {
         .collect();
     let flow = match p.flow {
         Flow::Chat => "Chat",
-        Flow::Companion | Flow::VoiceCompanion => "Companion",
         Flow::Action(_) => "Action",
         Flow::FollowUp(_) => "Follow up",
     };
@@ -411,7 +406,6 @@ fn review_changed(data: &Prepared, cfg: &Settings, next: &Settings) -> bool {
         || latest.port != p.route.port
         || (latest.provider == ProviderId::Custom && next.custom_url != cfg.custom_url)
         || next.share_context != cfg.share_context
-        || next.companion_see_window != cfg.companion_see_window
         || next.excluded_apps != cfg.excluded_apps
         || next.request_preview != cfg.request_preview
 }
@@ -510,7 +504,7 @@ impl Pending {
             // Chat uses its cancellable review card so Stop and Esc restore the draft.
             // A manual preview, transfer or revalidation only authorizes one send.
             let remember = !reviewing
-                && matches!(data.flow(), Flow::Chat | Flow::Companion)
+                && matches!(data.flow(), Flow::Chat)
                 && data.route().needs_destination_approval()
                 && !initial_approved;
             if reviewing || remember {
@@ -591,10 +585,7 @@ impl Pending {
                 return build(cfg, route).map(Some);
             }
             if changed
-                && matches!(
-                    data.flow(),
-                    Flow::Chat | Flow::Companion | Flow::VoiceCompanion
-                )
+                && matches!(data.flow(), Flow::Chat)
                 && chat_route_id(data, cfg) != chat_route_id(data, &next)
             {
                 return Err(ProviderError::new(ErrorKind::Provider, CHANGED));
@@ -1455,28 +1446,17 @@ fn now_ms() -> i64 {
 }
 
 impl Shared {
-    fn chat_slot(&self, to: ChatTo) -> &Mutex<Option<CancellationToken>> {
-        match to {
-            ChatTo::Window => &self.chat,
-            ChatTo::Companion | ChatTo::Voice => &self.companion_chat,
-        }
-    }
-
-    /// Starts a new chat turn: the previous one (in the same place) is cancelled.
-    pub fn begin_chat(&self, to: ChatTo) -> CancellationToken {
+    /// Starts a new chat turn: the previous one is cancelled.
+    pub fn begin_chat(&self, _to: ChatTo) -> CancellationToken {
         let t = CancellationToken::new();
-        if let Some(old) = self.chat_slot(to).lock().unwrap().replace(t.clone()) {
+        if let Some(old) = self.chat.lock().unwrap().replace(t.clone()) {
             old.cancel();
         }
         t
     }
 
     pub fn stop_chat(&self) {
-        self.stop_chat_in(ChatTo::Window);
-    }
-
-    pub fn stop_chat_in(&self, to: ChatTo) {
-        if let Some(t) = self.chat_slot(to).lock().unwrap().as_ref() {
+        if let Some(t) = self.chat.lock().unwrap().as_ref() {
             t.cancel();
         }
     }
@@ -1632,29 +1612,20 @@ pub fn chat_context_for(
         .cloned()
 }
 
-/// Where a chat turn's reply goes: the chat window, or the companion's panel (fork).
+/// Where a chat turn's reply goes (the Chat window).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ChatTo {
-    Voice,
     Window,
-    Companion,
 }
 
 impl ChatTo {
     /// The page event for a turn's step (`delta`, `done`, `stopped`, `error`).
     fn channel(self, step: &str) -> &'static str {
-        match (self, step) {
-            (ChatTo::Voice, "delta") => "vc-delta",
-            (ChatTo::Voice, "done") => "vc-done",
-            (ChatTo::Voice, _) => "vc-stopped",
-            (ChatTo::Window, "delta") => "chat-delta",
-            (ChatTo::Window, "done") => "chat-done",
-            (ChatTo::Window, "stopped") => "chat-stopped",
-            (ChatTo::Window, _) => "chat-error",
-            (ChatTo::Companion, "delta") => "companion-delta",
-            (ChatTo::Companion, "done") => "companion-done",
-            (ChatTo::Companion, "stopped") => "companion-stopped",
-            (ChatTo::Companion, _) => "companion-error",
+        match step {
+            "delta" => "chat-delta",
+            "done" => "chat-done",
+            "stopped" => "chat-stopped",
+            _ => "chat-error",
         }
     }
 }
@@ -1662,62 +1633,29 @@ impl ChatTo {
 pub(crate) struct ChatDraft {
     pub messages: Vec<orbit_core::chat::ChatMessage>,
     pub context: Option<WindowContext>,
-    /// Native Companion target only. Explicit Chat attachments have no automatic target.
-    pub window_program: Option<String>,
-    pub window_permission: Option<std::sync::Arc<std::sync::atomic::AtomicU8>>,
     pub selection: orbit_core::chat_route::ChatSelection,
     pub transfer: Option<orbit_core::privacy::TransferInfo>,
 }
 
 impl ChatDraft {
-    fn prepare(&mut self, cfg: &Settings, to: ChatTo) -> Result<Prepared, &'static str> {
-        if to == ChatTo::Voice {
-            self.context = None;
-            self.window_program = None;
-            return Ok(Prepared::voice_chat(
-                cfg,
-                std::mem::take(&mut self.messages),
-            ));
-        }
-        if to == ChatTo::Companion {
-            let allowed = self
-                .window_program
-                .as_ref()
-                .is_some_and(|app| !cfg.excludes(app));
-            if !allowed {
-                self.context = None;
+    fn prepare(&mut self, cfg: &Settings, _to: ChatTo) -> Result<Prepared, &'static str> {
+        let explicit = match &self.selection {
+            orbit_core::chat_route::ChatSelection::Explicit { provider, model } => {
+                Some((*provider, model.clone()))
             }
-            if !allowed || !cfg.companion_see_window {
-                for message in &mut self.messages {
-                    message.attachments = None;
-                }
-            }
-        }
-        let explicit = match (&self.selection, to) {
-            (
-                orbit_core::chat_route::ChatSelection::Explicit { provider, model },
-                ChatTo::Window,
-            ) => Some((*provider, model.clone())),
-            _ => None,
+            orbit_core::chat_route::ChatSelection::FollowSettings => None,
         };
-        if to == ChatTo::Window {
-            if let Some(transfer) = self.transfer.take() {
-                return Prepared::chat_transfer(
-                    cfg,
-                    explicit,
-                    &self.messages,
-                    self.context.take(),
-                    transfer,
-                );
-            }
+        if let Some(transfer) = self.transfer.take() {
+            return Prepared::chat_transfer(
+                cfg,
+                explicit,
+                &self.messages,
+                self.context.take(),
+                transfer,
+            );
         }
-        let prepared = Prepared::chat_with_route(
-            cfg,
-            explicit,
-            &self.messages,
-            self.context.take(),
-            to == ChatTo::Companion,
-        );
+        let prepared =
+            Prepared::chat_with_route(cfg, explicit, &self.messages, self.context.take());
         if let Some(turns) = prepared.request().messages.as_deref() {
             if let Some(reason) =
                 orbit_core::privacy::unsupported_chat_content(prepared.route().provider, turns)
@@ -1745,15 +1683,9 @@ pub async fn run_chat(
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
     }
     let mut cfg = shared.store.load_settings();
-    let current_info = if to == ChatTo::Window {
-        chat_info_for_selection(&cfg, &draft.selection)
-    } else {
-        chat_info(&cfg)
-    };
+    let current_info = chat_info_for_selection(&cfg, &draft.selection);
     if current_info != expected {
-        if to == ChatTo::Window {
-            shared.send(Ev::Chat("chat-info", current_info));
-        }
+        shared.send(Ev::Chat("chat-info", current_info));
         return shared.send(Ev::Chat(
             to.channel("error"),
             json!({"id":id,"message":CHANGED}),
@@ -1786,15 +1718,7 @@ pub async fn run_chat(
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
     };
     let reviewing = needs_review_prepared(ready, manual);
-    let provider = match pending
-        .authorize(
-            &shared,
-            &mut cfg,
-            reviewing,
-            draft.window_program.as_deref(),
-        )
-        .await
-    {
+    let provider = match pending.authorize(&shared, &mut cfg, reviewing, None).await {
         Ok(Some(p)) => p,
         Ok(None) => return shared.send(Ev::Chat(to.channel("stopped"), json!({"id":id}))),
         Err(e) => return chat_failure(&shared, id, &e, to),
@@ -1803,26 +1727,9 @@ pub async fn run_chat(
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id":id})));
     };
     let req = ready.request();
-    // The panel chip can be dismissed while a review is queued or credentials load.
-    if to == ChatTo::Companion
-        && !ready.preview().optional.files.is_empty()
-        && draft
-            .window_permission
-            .as_deref()
-            .is_none_or(crate::companion_win::window_revoked)
-    {
-        return shared.send(Ev::Chat(to.channel("stopped"), json!({"id":id})));
-    }
-    // Use the already approved request, including any omissions. No second destination or round trip.
-    let routed = routed_panel_request(req, to, manual);
-    let routing = routed.is_some();
-    let req = routed.as_ref().unwrap_or(req);
     let (s2, c2) = (shared.clone(), ctrl.clone());
     let mut on_partial = move |so_far: &str| {
-        if to != ChatTo::Voice
-            && !c2.is_cancelled()
-            && (!routing || router::visible_partial(so_far))
-        {
+        if !c2.is_cancelled() {
             s2.send(Ev::Chat(
                 to.channel("delta"),
                 json!({"id": id, "text": so_far}),
@@ -1832,7 +1739,7 @@ pub async fn run_chat(
     if ctrl.is_cancelled() {
         return shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})));
     }
-    let result = if let Some(plan) = tools.filter(|_| to == ChatTo::Window) {
+    let result = if let Some(plan) = tools {
         let host = &ready.route().destination.host;
         let approved = shared.store.destination_approved(host);
         let key = || provider_key_name(ready.route().provider).and_then(|k| shared.store.key(k));
@@ -1857,71 +1764,14 @@ pub async fn run_chat(
         complete(provider.as_ref(), req, &ctrl, Some(&mut on_partial)).await
     };
     match result {
-        Ok(text) if routing => {
-            let window = !ready.preview().optional.files.is_empty();
-            if ctrl.is_cancelled() || review_changed(ready, &cfg, &shared.store.load_settings())
-                || (window && draft.window_permission.as_deref().is_none_or(crate::companion_win::window_revoked))
-            {
-                return shared.send(Ev::Chat("companion-stopped", json!({"id":id})));
-            }
-            shared.send(companion_response(id, req, text, window));
-        }
-        Ok(text) if to == ChatTo::Window => {
+        Ok(text) => {
             shared.send(chat_completed(id, text, &draft.messages, ready));
         }
-        Ok(text) => shared.send(Ev::Chat(
-            to.channel("done"),
-            json!({"id": id, "text": text,"windowIncluded":to==ChatTo::Companion && !ready.preview().optional.files.is_empty()}),
-        )),
         Err(e) if e.kind == ErrorKind::Cancelled => {
             shared.send(Ev::Chat(to.channel("stopped"), json!({"id": id})))
         }
         Err(e) => chat_failure(&shared, id, &e, to),
     }
-}
-
-fn routed_panel_request(
-    req: &CompletionRequest,
-    to: ChatTo,
-    manual: bool,
-) -> Option<CompletionRequest> {
-    if to != ChatTo::Companion || manual {
-        return None;
-    }
-    let mut routed = req.clone();
-    routed.system.push_str(router::INSTRUCTIONS);
-    Some(routed)
-}
-
-fn companion_response(id: u64, req: &CompletionRequest, text: String, window: bool) -> Ev {
-    use orbit_core::agent::{companion_intent, CompanionIntent};
-    use orbit_core::chat::Role;
-    let Some(last) = req
-        .messages
-        .as_ref()
-        .and_then(|m| m.last())
-        .filter(|m| m.role == Role::User)
-    else {
-        return Ev::Chat("companion-stopped", json!({"id":id}));
-    };
-    let guide = companion_intent(&last.content) == CompanionIntent::Guide;
-    let (answer, guidance) = match router::parse(&text, &last.content, window, guide) {
-        router::Response::Answer => (text, guide),
-        router::Response::Guidance(answer) => (answer, true),
-        router::Response::Propose(action) => return Ev::CompanionProposal(id, action),
-        router::Response::Invalid => {
-            return Ev::Chat(
-                "companion-error",
-                json!({
-                    "id":id, "message":"I couldn't verify that suggestion. Please rephrase your request."
-                }),
-            )
-        }
-    };
-    Ev::Chat(
-        "companion-done",
-        json!({"id":id,"text":answer,"windowIncluded":window,"guidance":guidance}),
-    )
 }
 
 /// Only return the approved question and attachment names to the event loop.
@@ -2426,9 +2276,9 @@ fn chat_request(
     cfg: &Settings,
     messages: &[orbit_core::chat::ChatMessage],
     context: Option<WindowContext>,
-    to: ChatTo,
+    _to: ChatTo,
 ) -> Prepared {
-    Prepared::chat(cfg, messages, context, to == ChatTo::Companion)
+    Prepared::chat(cfg, messages, context)
 }
 
 #[cfg(test)]
@@ -2498,40 +2348,6 @@ mod privacy8 {
         assert_eq!(payload["canReplace"], false);
         assert_eq!(payload["text"], "answer");
         assert!(!payload.to_string().contains("private input"));
-    }
-
-    #[test]
-    fn panel_router_is_scoped_to_send_and_only_proposes_the_approved_user_text() {
-        let question = "Could you arrange these windows side by side?";
-        let req = CompletionRequest {
-            messages: orbit_core::chat::parse_chat(&json!([
-                {"role":"user","content":"Previous request"},
-                {"role":"assistant","content":"open Paint"},
-                {"role":"user","content":question}
-            ])),
-            ..Default::default()
-        };
-        for to in [ChatTo::Window, ChatTo::Voice] {
-            assert!(routed_panel_request(&req, to, false).is_none());
-        }
-        assert!(routed_panel_request(&req, ChatTo::Companion, true).is_none());
-        let routed = routed_panel_request(&req, ChatTo::Companion, false).unwrap();
-        assert_eq!(routed.messages, req.messages);
-        assert!(routed.system.contains(router::INSTRUCTIONS));
-        assert!(req.system.is_empty());
-        let raw = r#"ORBIT_TOOL {"tool":"computer_control"}"#;
-        assert!(matches!(companion_response(7, &routed, raw.into(), false),
-            Ev::CompanionProposal(7, router::Action::Plan(task)) if task == question));
-        let invalid = r#"ORBIT_TOOL {"tool":"open_app","name":"Paint"}"#;
-        assert!(matches!(
-            companion_response(7, &routed, invalid.into(), false),
-            Ev::Chat("companion-error", _)
-        ));
-        let clarify = r#"ORBIT_TOOL {"tool":"clarify","question":"Which windows?"}"#;
-        assert!(
-            matches!(companion_response(7, &routed, clarify.into(), false),
-            Ev::Chat("companion-done", p) if p["guidance"] == true && p["text"] == "Which windows?")
-        );
     }
 
     // Concurrent HTTP fixtures intermittently lose loopback responses on Windows.
@@ -2903,7 +2719,6 @@ mod privacy8 {
             ] {
                 let mut cfg = fixture_config(receiver);
                 cfg.share_context = true;
-                cfg.companion_see_window = true;
                 cfg.request_preview = mode;
                 store.save_settings(&cfg).unwrap();
                 let mut cfg = store.load_settings();
@@ -2912,7 +2727,6 @@ mod privacy8 {
                         Flow::Action(Source::Selection),
                         Flow::FollowUp(Source::Selection),
                         Flow::Chat,
-                        Flow::Companion,
                     ] {
                         let ctx = WindowContext::new("PC06_APP", "PC06_TITLE");
                         let route = Route::resolve(&cfg, Some("fix"));
@@ -2927,7 +2741,7 @@ mod privacy8 {
                                 "PC06_ASK",
                             )
                             .unwrap(),
-                            _ => Prepared::chat(&cfg, &messages, ctx, flow == Flow::Companion),
+                            _ => Prepared::chat(&cfg, &messages, ctx),
                         };
                         let expected = review_payload(&data);
                         let reviewing = needs_review(data.route(), manual);
@@ -3119,40 +2933,13 @@ mod privacy8 {
     #[tokio::test]
     async fn pc05_changed_chat_destination_and_late_approval_cannot_dispatch() {
         let messages=orbit_core::chat::parse_chat(&json!([{"role":"user","content":"old"},{"role":"assistant","content":"old reply"},{"role":"user","content":"new"}])).unwrap();
-        for companion in [true, false] {
-            let mut cfg = custom(9011);
-            for url in ["https://one.invalid/v1", "https://two.invalid/v1"] {
-                let mut next = cfg.clone();
-                next.custom_url = url.into();
-                let mut pending = Pending::new(
-                    Prepared::chat(&cfg, &messages, None, companion),
-                    CancellationToken::new(),
-                );
-                let result = pending
-                    .authorize_with(
-                        &mut cfg,
-                        true,
-                        None,
-                        |ev| {
-                            if let Ev::ShowPopup(Popup::Review { handle, .. }, _) = ev {
-                                handle
-                                    .answer
-                                    .send(Some(vec!["history:0".into(), "history:1".into()]))
-                                    .unwrap();
-                            }
-                        },
-                        || next.clone(),
-                        |cfg, r| provider_for(cfg, r.provider, &r.model, |_| None),
-                    )
-                    .await;
-                assert_eq!(result.err().unwrap().message, CHANGED);
-                cfg = next;
-            }
-            let token = CancellationToken::new();
-            let mut late = None;
+        let mut cfg = custom(9011);
+        for url in ["https://one.invalid/v1", "https://two.invalid/v1"] {
+            let mut next = cfg.clone();
+            next.custom_url = url.into();
             let mut pending = Pending::new(
-                Prepared::chat(&cfg, &messages, None, companion),
-                token.clone(),
+                Prepared::chat(&cfg, &messages, None),
+                CancellationToken::new(),
             );
             let result = pending
                 .authorize_with(
@@ -3161,30 +2948,51 @@ mod privacy8 {
                     None,
                     |ev| {
                         if let Ev::ShowPopup(Popup::Review { handle, .. }, _) = ev {
-                            late = Some(handle);
-                            token.cancel();
+                            handle
+                                .answer
+                                .send(Some(vec!["history:0".into(), "history:1".into()]))
+                                .unwrap();
                         }
                     },
-                    || panic!("cancelled"),
-                    |_, _| panic!("cancelled"),
+                    || next.clone(),
+                    |cfg, r| provider_for(cfg, r.provider, &r.model, |_| None),
                 )
-                .await
-                .unwrap();
-            assert!(result.is_none());
-            let old = late.unwrap();
-            assert!(old.decide(&json!([old.id, true, []])).is_none());
-            assert!(old.answer.send(Some(vec![])).is_err());
+                .await;
+            assert_eq!(result.err().unwrap().message, CHANGED);
+            cfg = next;
         }
+        let token = CancellationToken::new();
+        let mut late = None;
+        let mut pending = Pending::new(Prepared::chat(&cfg, &messages, None), token.clone());
+        let result = pending
+            .authorize_with(
+                &mut cfg,
+                true,
+                None,
+                |ev| {
+                    if let Ev::ShowPopup(Popup::Review { handle, .. }, _) = ev {
+                        late = Some(handle);
+                        token.cancel();
+                    }
+                },
+                || panic!("cancelled"),
+                |_, _| panic!("cancelled"),
+            )
+            .await
+            .unwrap();
+        assert!(result.is_none());
+        let old = late.unwrap();
+        assert!(old.decide(&json!([old.id, true, []])).is_none());
+        assert!(old.answer.send(Some(vec![])).is_err());
     }
     #[tokio::test]
     async fn pc05_only_approved_content_reaches_both_receivers() {
         let _fixture = LOOPBACK.lock().await;
         let a = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let b = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        for (listener, companion) in [(&a, false), (&b, true)] {
+        for listener in [&a, &b] {
             let mut cfg = custom(listener.local_addr().unwrap().port());
             cfg.share_context = true;
-            cfg.companion_see_window = true;
             let messages = serde_json::from_value::<Vec<orbit_core::chat::ChatMessage>>(json!([
                 {"role":"user","content":"HIDDEN_HISTORY"},
                 {"role":"assistant","content":"VISIBLE_REPLY"},
@@ -3198,7 +3006,6 @@ mod privacy8 {
                 &cfg,
                 &messages,
                 WindowContext::new("SECRET_APP", "KEEP_TITLE"),
-                companion,
             );
             let before = cfg.clone();
             for bad in [
@@ -3340,18 +3147,18 @@ mod privacy8 {
             {"role":"user","content":"now","attachments":[{"kind":"text","name":"window.txt","mime":"text/plain","data":"private words"}]}
         ])).unwrap();
         cfg.request_preview = PreviewMode::Accept;
-        let local = Prepared::chat(&cfg, &messages, None, true);
+        let local = Prepared::chat(&cfg, &messages, None);
         assert!(!needs_review(local.route(), false));
         assert!(needs_review(local.route(), true));
         cfg.request_preview = PreviewMode::Always;
-        let data = Prepared::chat(&cfg, &messages, None, true);
+        let data = Prepared::chat(&cfg, &messages, None);
         let cancel = CancellationToken::new();
         assert!(needs_review(data.route(), false));
         assert!(wait_review(&data, &cancel, |view, tx| {
             assert_eq!(view["input"], "now");
             assert_eq!(view["history"].as_array().unwrap().len(), 2);
             assert_eq!(view["files"][0]["text"], "private words");
-            assert_eq!(view["files"][0]["kind"], "Accessibility text");
+            assert_eq!(view["files"][0]["kind"], "File");
             assert_eq!(view["local"], true);
             tx.send(None).unwrap();
         })
@@ -3455,7 +3262,6 @@ mod privacy8 {
         let listener = loopback().await;
         let mut cfg = fixture_config(&listener);
         cfg.share_context = true;
-        cfg.companion_see_window = true;
         let ctx = WindowContext::new("PRIVATE_APP", "PRIVATE_TITLE");
         cfg.excluded_apps = vec!["private_app".into()];
         let base =
@@ -3474,18 +3280,13 @@ mod privacy8 {
                 {"kind":"text","name":"window.txt","mime":"text/plain","data":"PRIVATE_WORDS"}]}]),
             )
             .unwrap(),
-            context: ctx.clone(),
-            window_program: Some("PRIVATE_APP".into()),
-            window_permission: None,
+            context: ctx,
             selection: orbit_core::chat_route::ChatSelection::FollowSettings,
             transfer: None,
         };
         let chat = draft.prepare(&cfg, ChatTo::Window).unwrap();
         assert!(chat.preview().optional.app.is_none());
         assert_eq!(chat.preview().optional.files.len(), 2);
-        draft.context = ctx;
-        let prepared = draft.prepare(&cfg, ChatTo::Companion).unwrap();
-        assert!(prepared.preview().optional.files.is_empty());
         let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
         let token = CancellationToken::new();
         let mut partial = |_: &str| {};
@@ -3493,7 +3294,7 @@ mod privacy8 {
             tokio::join!(
                 complete(
                     provider.as_ref(),
-                    prepared.request(),
+                    chat.request(),
                     &token,
                     Some(&mut partial)
                 ),
@@ -3504,77 +3305,9 @@ mod privacy8 {
         .unwrap();
         assert_eq!(reply.unwrap(), "ok");
         assert!(body.contains("TYPED_QUESTION"));
-        for private in [
-            "PRIVATE_APP",
-            "PRIVATE_TITLE",
-            "PRIVATE_WORDS",
-            "QUJD",
-            "window.png",
-            "window.txt",
-        ] {
+        for private in ["PRIVATE_APP", "PRIVATE_TITLE"] {
             assert!(!body.contains(private));
         }
-    }
-
-    #[tokio::test]
-    async fn voice_chat_sends_only_session_text_even_with_window_sharing_enabled() {
-        let _fixture = LOOPBACK.lock().await;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let mut cfg = custom(listener.local_addr().unwrap().port());
-        cfg.share_context = true;
-        cfg.companion_see_window = true;
-        let mut draft = ChatDraft {
-            messages: serde_json::from_value(json!([
-                {"role":"user","content":"FIRST_SPOKEN"},
-                {"role":"assistant","content":"FIRST_REPLY"},
-                {"role":"user","content":"SECOND_SPOKEN","attachments":[
-                    {"kind":"text","name":"window.txt","mime":"text/plain","data":"PRIVATE_WORDS"}]}
-            ]))
-            .unwrap(),
-            context: WindowContext::new("PRIVATE_APP", "PRIVATE_TITLE"),
-            window_program: Some("PRIVATE_APP".into()),
-            window_permission: None,
-            selection: orbit_core::chat_route::ChatSelection::FollowSettings,
-            transfer: None,
-        };
-        let prepared = draft.prepare(&cfg, ChatTo::Voice).unwrap();
-        assert!(prepared.route().destination.local);
-        assert!(!prepared
-            .request()
-            .system
-            .contains(orbit_core::companion::TYPE_HINT));
-        let reviewed = prepared
-            .restricted(&cfg, &["history:0".to_owned()], None)
-            .unwrap();
-        assert!(!reviewed
-            .request()
-            .system
-            .contains(orbit_core::companion::TYPE_HINT));
-        assert!(prepared.preview().optional.app.is_none());
-        assert!(prepared.preview().optional.files.is_empty());
-        let provider = provider_for(&cfg, cfg.provider, &cfg.model, |_| None).unwrap();
-        let token = CancellationToken::new();
-        let (reply, body) = tokio::time::timeout(Duration::from_secs(8), async {
-            tokio::join!(
-                complete(provider.as_ref(), prepared.request(), &token, None),
-                receive(&listener)
-            )
-        })
-        .await
-        .unwrap();
-        assert_eq!(reply.unwrap(), "ok");
-        for word in ["FIRST_SPOKEN", "FIRST_REPLY", "SECOND_SPOKEN"] {
-            assert!(body.contains(word));
-        }
-        for word in [
-            "PRIVATE_APP",
-            "PRIVATE_TITLE",
-            "window.txt",
-            "PRIVATE_WORDS",
-        ] {
-            assert!(!body.contains(word));
-        }
-        assert_eq!(ChatTo::Voice.channel("done"), "vc-done");
     }
 
     #[test]
@@ -3655,37 +3388,6 @@ mod privacy8 {
             .request()
             .prompt
             .contains(view.required.input.unwrap()));
-    }
-
-    #[test]
-    fn pc01_companion_only_marks_native_window_files() {
-        let cfg = custom(9011);
-        let messages = serde_json::from_value::<Vec<orbit_core::chat::ChatMessage>>(json!([
-            {"role":"user","content":"what?", "attachments":[
-                {"kind":"image","name":"window.png","mime":"image/png","data":"iVBORw=="},
-                {"kind":"text","name":"window.txt","mime":"text/plain","data":"é"}
-            ]}
-        ]))
-        .unwrap();
-        for to in [ChatTo::Window, ChatTo::Companion] {
-            let prepared = chat_request(&cfg, &messages, None, to);
-            let view = prepared.preview();
-            let files = &view.optional.files;
-            assert_eq!(files.len(), 2);
-            assert_eq!((files[0].bytes, files[1].bytes), (4, 2));
-            assert_eq!(files[0].mime, "image/png");
-            assert_eq!(files[1].name, "window.txt");
-            assert_eq!(
-                files[0].kind == FileKind::WindowImage,
-                to == ChatTo::Companion
-            );
-            assert_eq!(
-                files[1].kind == FileKind::Accessibility,
-                to == ChatTo::Companion
-            );
-            assert!(view.optional.history.is_empty());
-            assert!(view.optional.app.is_none());
-        }
     }
 
     #[tokio::test]
@@ -3969,20 +3671,18 @@ mod privacy8 {
     fn disabling_sharing_excludes_cached_context() {
         let messages =
             orbit_core::chat::parse_chat(&json!([{"role":"user","content":"hello"}])).unwrap();
-        for to in [ChatTo::Window, ChatTo::Companion] {
-            for enabled in [false, true] {
-                let cfg = Settings {
-                    share_context: enabled,
-                    ..Settings::default()
-                };
-                let req = chat_request(
-                    &cfg,
-                    &messages,
-                    WindowContext::new("app", "SYNTHETIC_TITLE"),
-                    to,
-                );
-                assert_eq!(req.request().system.contains("SYNTHETIC_TITLE"), enabled);
-            }
+        for enabled in [false, true] {
+            let cfg = Settings {
+                share_context: enabled,
+                ..Settings::default()
+            };
+            let req = chat_request(
+                &cfg,
+                &messages,
+                WindowContext::new("app", "SYNTHETIC_TITLE"),
+                ChatTo::Window,
+            );
+            assert_eq!(req.request().system.contains("SYNTHETIC_TITLE"), enabled);
         }
     }
 
@@ -4096,8 +3796,6 @@ mod privacy8 {
         let mut draft_a = ChatDraft {
             messages,
             context: None,
-            window_program: None,
-            window_permission: None,
             selection: state.selection().clone(),
             transfer: None,
         };
@@ -4150,8 +3848,6 @@ mod privacy8 {
         let mut draft_b = ChatDraft {
             messages: messages_b,
             context: None,
-            window_program: None,
-            window_permission: None,
             selection: selection_b,
             transfer: None,
         };
@@ -4221,46 +3917,44 @@ mod privacy8 {
         use orbit_core::privacy::PreviewMode::{Accept, Always, Standard};
         let messages =
             orbit_core::chat::parse_chat(&json!([{"role":"user","content":"hello"}])).unwrap();
-        for companion in [false, true] {
-            for (mode, approved, manual, expected) in [
-                (Standard, false, false, Some(true)),
-                (Standard, true, false, None),
-                (Standard, false, true, Some(false)),
-                (Always, true, false, Some(false)),
-                (Accept, false, false, None),
-                (Accept, false, true, Some(false)),
-            ] {
-                let cfg = Settings {
-                    provider: ProviderId::Openai,
-                    request_preview: mode,
-                    ..Default::default()
-                };
-                let prepared = Prepared::chat(&cfg, &messages, None, companion);
-                let reviewing = needs_review_prepared(&prepared, manual);
-                let mut pending = Pending::new(prepared, CancellationToken::new());
-                let mut observed = None;
-                let result = pending
-                    .authorize_checked(
-                        &mut cfg.clone(),
-                        reviewing,
-                        None,
-                        |ev| {
-                            if let Ev::ShowPopup(Popup::Review { handle, payload }, _) = ev {
-                                observed = Some(handle.remember);
-                                assert_eq!(payload["rememberDestination"] == true, handle.remember);
-                                handle.answer.send(None).unwrap();
-                            }
-                        },
-                        || cfg.clone(),
-                        |c, r| provider_for(c, r.provider, &r.model, |_| Some("test".into())),
-                        |_| true,
-                        |_| approved,
-                    )
-                    .await
-                    .unwrap();
-                assert_eq!(observed, expected);
-                assert_eq!(result.is_some(), expected.is_none());
-            }
+        for (mode, approved, manual, expected) in [
+            (Standard, false, false, Some(true)),
+            (Standard, true, false, None),
+            (Standard, false, true, Some(false)),
+            (Always, true, false, Some(false)),
+            (Accept, false, false, None),
+            (Accept, false, true, Some(false)),
+        ] {
+            let cfg = Settings {
+                provider: ProviderId::Openai,
+                request_preview: mode,
+                ..Default::default()
+            };
+            let prepared = Prepared::chat(&cfg, &messages, None);
+            let reviewing = needs_review_prepared(&prepared, manual);
+            let mut pending = Pending::new(prepared, CancellationToken::new());
+            let mut observed = None;
+            let result = pending
+                .authorize_checked(
+                    &mut cfg.clone(),
+                    reviewing,
+                    None,
+                    |ev| {
+                        if let Ev::ShowPopup(Popup::Review { handle, payload }, _) = ev {
+                            observed = Some(handle.remember);
+                            assert_eq!(payload["rememberDestination"] == true, handle.remember);
+                            handle.answer.send(None).unwrap();
+                        }
+                    },
+                    || cfg.clone(),
+                    |c, r| provider_for(c, r.provider, &r.model, |_| Some("test".into())),
+                    |_| true,
+                    |_| approved,
+                )
+                .await
+                .unwrap();
+            assert_eq!(observed, expected);
+            assert_eq!(result.is_some(), expected.is_none());
         }
     }
 
@@ -4282,8 +3976,6 @@ mod privacy8 {
         let mut draft_key = ChatDraft {
             messages: messages.clone(),
             context: None,
-            window_program: None,
-            window_permission: None,
             selection: ChatSelection::Explicit {
                 provider: ProviderId::Openai,
                 model: "gpt-6-luna".into(),
@@ -4317,8 +4009,6 @@ mod privacy8 {
         let mut draft_rev = ChatDraft {
             messages: messages.clone(),
             context: None,
-            window_program: None,
-            window_permission: None,
             selection: ChatSelection::Explicit {
                 provider: ProviderId::Custom,
                 model: "mock/fast".into(),
@@ -4361,8 +4051,6 @@ mod privacy8 {
         let mut draft_url = ChatDraft {
             messages,
             context: None,
-            window_program: None,
-            window_permission: None,
             selection: ChatSelection::Explicit {
                 provider: ProviderId::Custom,
                 model: "mock/fast".into(),
@@ -4467,8 +4155,6 @@ mod privacy8 {
         let mut draft = ChatDraft {
             messages,
             context: None,
-            window_program: None,
-            window_permission: None,
             selection: ChatSelection::Explicit {
                 provider: ProviderId::Custom,
                 model: "mock/target".into(),
@@ -4612,7 +4298,7 @@ mod privacy8 {
                 content: "B_FOLLOWUP".into(),
                 attachments: None,
             });
-            ready = Prepared::chat(&cfg, &resumed, None, false);
+            ready = Prepared::chat(&cfg, &resumed, None);
         }
         assert!(tokio::time::timeout(Duration::from_millis(50), a.accept())
             .await

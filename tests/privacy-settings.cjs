@@ -6,7 +6,7 @@ const read = file => require("node:fs").readFileSync(require.resolve("../src/ui/
 test("Privacy uses the existing sharing switches and has three preview choices", () => {
   const html = read("settings/settings.html");
   assert.match(html, /id="tab-privacy" aria-controls="p-privacy"/);
-  for (const id of ["sharectx", "seewindow"]) assert.equal(html.split('id="' + id + '"').length, 2);
+  assert.equal(html.split('id="sharectx"').length, 2);
   const group = html.match(/<fieldset [^>]*id="requestpreview"[^>]*>([\s\S]*?)<\/fieldset>/)[1];
   assert.deepEqual([...group.matchAll(/name="requestPreview" value="(.*?)"/g)].map(m => m[1]), ["always", "standard", "accept"]);
   assert.match(group, /value="standard" checked/);

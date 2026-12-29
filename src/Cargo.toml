@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/orbit-core", "crates/orbit-providers", "crates/orbit-win", "crates/orbit-linux", "crates/orbit-app", "crates/orbit-agent", "crates/orbit-setup"]
+members = ["crates/orbit-core", "crates/orbit-providers", "crates/orbit-win", "crates/orbit-linux", "crates/orbit-app", "crates/orbit-setup"]
 # Phase 0 spikes, Windows only; kept for reference, built on their own.
 exclude = ["spikes/win-probe", "spikes/webview-gate", "spikes/hotkey", "spikes/stream"]
 

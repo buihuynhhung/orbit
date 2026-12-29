@@ -52,7 +52,7 @@ pub enum ActionKind {
     Website,
     /// Starts `prompt`, the full path of a program, with no arguments and no shell.
     App,
-    /// Presses `prompt`, a shortcut such as "ctrl+shift+t" (`agent::user_combo` form), in the app in front.
+    /// Presses `prompt`, a shortcut such as "ctrl+shift+t" (`shortcuts::user_combo` form), in the app in front.
     Keys,
 }
 

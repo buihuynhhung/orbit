@@ -78,9 +78,9 @@ impl Shot {
 /// A rectangle on the virtual screen, physical pixels: left, top, right, bottom.
 pub type Area = (i32, i32, i32, i32);
 
-/// Fork (FK-10): the picture of one window for the companion panel. Takes the display that holds most of `window` (the
+/// Picture of one window for opt-in window-context actions. Takes the display that holds most of `window` (the
 /// capture is refused when the window is unknown), keeps only the window's part of it, paints Orbit's own windows in `hide`
-/// grey so the panel and the character never reach the model, and shrinks it to `max_side`. None when nothing is left.
+/// grey so they never reach the model, and shrinks it to `max_side`. None when nothing is left.
 pub fn window_shot(
     shots: &[Shot],
     window: Option<Area>,

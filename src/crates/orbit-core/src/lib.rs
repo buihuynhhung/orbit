@@ -1,15 +1,13 @@
 //! Pure logic of Orbit: no OS, no UI. Ported from Orbit 0.0.18 (`actions.ts`, `prompts.ts`,
 //! `selection-kind.ts`, `popup-place.ts`, `settings-schema.ts`).
 pub mod actions;
-pub mod agent;
 pub mod chat;
 pub mod chat_history;
 pub mod chat_route;
 pub mod clipboard;
-pub mod companion;
 pub mod context;
-pub mod control_model;
 pub mod crash;
+pub mod cursor_context;
 pub mod destination;
 pub mod first_run;
 pub mod history;
@@ -27,6 +25,7 @@ pub mod prompts;
 pub mod recognition;
 pub mod region;
 pub mod settings;
+pub mod shortcuts;
 pub mod shot;
 pub mod smart_ring;
 pub mod speech_text;

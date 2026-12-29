@@ -93,10 +93,6 @@ impl SettingsWin {
         SettingsWin { window, view }
     }
 
-    pub fn eval(&self, js: &str) {
-        let _ = self.view.evaluate_script(js);
-    }
-
     pub fn id(&self) -> WindowId {
         self.window.id()
     }

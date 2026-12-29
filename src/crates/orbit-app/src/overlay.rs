@@ -33,10 +33,6 @@ pub enum Win {
     Speech,
     Recorder,
     Region(u64, u8),
-    Agent,
-    Companion,
-    /// Fork (FK-10): the frame around the spot a companion answer points at.
-    Spot,
 }
 
 const BRIDGE: &str = include_str!("../../../ui/bridge.js");
@@ -373,22 +369,6 @@ impl Overlay {
 
     pub fn height(&self) -> u32 {
         self.window.inner_size().height
-    }
-
-    /// Native identity for excluding exactly the masked companion from occlusion checks.
-    #[cfg(windows)]
-    pub fn native_id(&self) -> isize {
-        self.hwnd.0 as isize
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn native_id(&self) -> isize {
-        use gtk::prelude::{Cast, WidgetExt};
-        self.window
-            .gtk_window()
-            .window()
-            .and_then(|g| g.downcast::<gdkx11::X11Window>().ok())
-            .map_or(0, |g| g.xid() as isize)
     }
 
     /// Top-left corner and size in physical pixels.

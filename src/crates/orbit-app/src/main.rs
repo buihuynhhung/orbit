@@ -1,12 +1,9 @@
 //! Orbit (Rust): tray app, ring menu, result card. Phase 1 core flow.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod agent_run;
 mod chat_models;
 mod chat_saves;
 mod chat_tools;
 mod chat_win;
-mod companion_voice;
-mod companion_win;
 mod keymap;
 mod mcp_host;
 #[cfg(test)]
@@ -92,14 +89,11 @@ pub enum Ev {
         Option<Arc<speech::PendingSelection>>,
     ),
     Warm,
-    CompanionSync,
-    CompanionToggle,
     RefreshUi,
     OpenSettings,
     ToggleChat,
     ChatModels(u64, chat_models::RefreshResult),
     ChatTool(chat_tools::Proposal),
-    CompanionProposal(u64, orbit_core::companion::router::Action),
     McpConnectDone(
         Option<settings_ipc::Reply>,
         String,
@@ -126,24 +120,11 @@ pub enum Ev {
     Tts(Win, String),
     CaptureDone,
     Transcript(u64, Result<String, orbit_providers::ProviderError>),
-    VoiceTranscript(u64, Option<String>),
-    VoicePlayback(u64, speech::CompanionPlayback),
     VoiceEnable(bool),
     PressVoice(bool),
     ScreenTool(String, pipeline::RingRun),
     ScreensGrabbed(String, pipeline::RingRun, Vec<sys::shots::Shot>),
-
-    AgentRender(Value),
-    AgentAsk(Value, tokio::sync::oneshot::Sender<bool>),
-    AgentResolve,
-    AgentClickThrough(bool),
-    AgentEnded(String, bool),
-    /// Test builds only: a typed task, as if it had been spoken with the computer-control shortcut.
-    #[cfg(debug_assertions)]
-    AgentTask(String),
     FlashPointer,
-    /// FK-10: where a companion answer points, physical pixels (left, top, right, bottom); None when it was not found.
-    CompanionSpot(u64, Option<(i32, i32, i32, i32)>),
     SystemTheme,
     UpdateCheck(Option<u64>),
     UpdateResult(
@@ -193,14 +174,9 @@ enum Target {
     Ring,
     Chat,
     TutorialNext,
-    AgentEnter,
-    AgentPause,
     Speak,
     Translate,
     Voice,
-    Agent,
-    /// FK-10 step 5: opens or closes the companion's panel.
-    Companion,
     Nav(Nav),
     Popup(PopupKey),
     Esc,
@@ -212,13 +188,7 @@ impl Target {
     fn global(self) -> bool {
         matches!(
             self,
-            Target::Ring
-                | Target::Chat
-                | Target::Speak
-                | Target::Translate
-                | Target::Voice
-                | Target::Agent
-                | Target::Companion
+            Target::Ring | Target::Chat | Target::Speak | Target::Translate | Target::Voice
         )
     }
 }
@@ -230,11 +200,8 @@ enum EscOwner {
     Popup,
     Tutorial,
     Speech,
-    Conversation,
     Voice,
     Region,
-    Agent,
-    AgentConfirm,
 }
 
 enum RingSource {
@@ -514,8 +481,6 @@ struct App {
     settings: Option<settings_win::SettingsWin>,
     flash: Option<Overlay>,
     flash_hide: Option<Instant>,
-    spot: Option<Overlay>,
-    spot_hide: Option<Instant>,
     manual: Option<Overlay>,
     manual_generation: u64,
     manual_tx: Option<tokio::sync::oneshot::Sender<String>>,
@@ -524,14 +489,12 @@ struct App {
     bound: HashMap<&'static str, (String, u32)>,
     chat: Option<chat_win::ChatWin>,
     speech: speech::SpeechState,
-    vc: companion_voice::Session,
     voice: voice::VoiceState,
     settings_generation: u64,
     model_revision: u64,
     model_download: Option<model_catalog::Download>,
     // While removal owns the store, defer Settings reads until its final scan.
     model_removal: Option<Vec<settings_ipc::Reply>>,
-    agent: agent_run::AgentState,
     chat_tools: Option<chat_tools::Turn>,
     mcp: mcp_host::McpHost,
     upd: updater::UpdState,
@@ -553,8 +516,6 @@ struct App {
     ui_lang: orbit_core::i18n::UiLang,
     tray_settings: tray_icon::menu::MenuItem,
     tray_quit: tray_icon::menu::MenuItem,
-    tray_companion: tray_icon::menu::MenuItem,
-    companion: companion_win::CompanionState,
     /// Fork: the app in front when the chat was opened, told to the model with each message.
     chat_ctx: Option<(String, orbit_core::context::WindowContext)>,
     chat_origin: Option<String>,
@@ -609,9 +570,7 @@ fn take_fallback(app: &mut App, role: &'static str, target: Target) -> bool {
         "speak" => (&mut cfg.speak_shortcut, d.speak_shortcut),
         "translate" => (&mut cfg.translate_shortcut, d.translate_shortcut),
         "voice" => (&mut cfg.voice_shortcut, d.voice_shortcut),
-        "agent" => (&mut cfg.agent_shortcut, d.agent_shortcut),
         "chat" => (&mut cfg.chat_shortcut, d.chat_shortcut),
-        "companion" => (&mut cfg.companion_shortcut, d.companion_shortcut),
         _ => return false,
     };
     if *field != default {
@@ -692,11 +651,8 @@ impl App {
             Some(EscOwner::RingWork) => self.cancel_ring_work(),
             Some(EscOwner::Tutorial) => self.close_tutorial(),
             Some(EscOwner::Speech) => self.stop_speaking(),
-            Some(EscOwner::Conversation) => self.vc_end(false),
             Some(EscOwner::Voice) => self.voice_cancel(),
             Some(EscOwner::Region) => self.region_end(None),
-            Some(EscOwner::Agent) => self.agent_escape(),
-            Some(EscOwner::AgentConfirm) => self.agent_resolve(false),
             Some(EscOwner::Popup) => {
                 if self.cs.editing && self.cs.kind == "result" {
                     self.end_edit(true);
@@ -710,13 +666,10 @@ impl App {
 
     fn update_ticking(&self) {
         let on = self.flash_hide.is_some()
-            || self.spot_hide.is_some()
             || self.speech.win.as_ref().is_some_and(|c| c.visible)
             || self.voice.phase != voice::Phase::Idle
-            || self.vc.busy()
             || self.voice.blocked
             || self.region.is_some()
-            || self.agent.finish_pending()
             || self.ring.as_ref().is_some_and(|r| r.visible)
             || self.badge.as_ref().is_some_and(|b| b.visible)
             || self.card.as_ref().is_some_and(|c| c.visible);
@@ -1050,7 +1003,6 @@ impl App {
         self.ensure_ring(target, cfg.menu_style, count);
         self.ensure_card(target);
         self.apply_theme(&cfg);
-        self.companion_sync(target);
     }
 
     fn ring_send(&mut self, reveal: bool) {
@@ -1236,7 +1188,7 @@ impl App {
         if self.screen_tool || self.capturing || self.region.is_some() {
             return true;
         }
-        if self.voice_busy() || self.agent_busy() || keys::foreground_is_self() {
+        if self.voice_busy() || keys::foreground_is_self() {
             return true;
         }
         if self.card.as_ref().is_some_and(|c| c.visible) {
@@ -1592,7 +1544,6 @@ impl App {
         }
         let kind = popup.kind();
         self.cs.kind = kind;
-        self.companion_card(kind);
         self.cs.expanded = false;
         self.ensure_card(target);
         let cfg = self.shared.store.load_settings();
@@ -1802,7 +1753,6 @@ impl App {
         if let Some(c) = self.card.as_mut() {
             c.hide();
         }
-        self.companion_thinking(false);
         self.update_ticking();
     }
 
@@ -2111,7 +2061,6 @@ impl App {
             speak: &cfg.speak_shortcut,
             translate: &cfg.translate_shortcut,
             voice: &cfg.voice_shortcut,
-            agent: &cfg.agent_shortcut,
             chat: &cfg.chat_shortcut,
         };
         let steps = orbit_core::tutorial::build_steps(&keys, self.ui_lang);
@@ -2382,12 +2331,6 @@ impl App {
                 if let Some(id) = a[0].as_u64() {
                     self.chat_screen(id);
                 }
-            }
-            "chat-act" => {
-                // Fork: the chat's Do it button. The chat steps aside so the task works on the app behind it.
-                let task = a[0].as_str().unwrap_or("").to_string();
-                self.hide_chat();
-                self.run_task(target, task);
             }
             "chat-info" => {
                 if let Some(id) = msg["id"].as_u64() {
@@ -2855,8 +2798,6 @@ impl App {
                             pipeline::ChatDraft {
                                 messages,
                                 context: ctx,
-                                window_program: None,
-                                window_permission: None,
                                 selection: self.chat_state.selection().clone(),
                                 transfer: transfer_info,
                             },
@@ -3123,15 +3064,9 @@ impl App {
             Some(false) => wry::Theme::Light,
             Some(true) => wry::Theme::Dark,
         };
-        let companion = self.companion.win.as_ref();
-        for o in [
-            self.ring.as_ref(),
-            self.card.as_ref(),
-            self.badge.as_ref(),
-            companion,
-        ]
-        .into_iter()
-        .flatten()
+        for o in [self.ring.as_ref(), self.card.as_ref(), self.badge.as_ref()]
+            .into_iter()
+            .flatten()
         {
             platform::set_view_theme(&o.view, &o.window, t);
         }
@@ -3165,8 +3100,6 @@ impl App {
             .set_text(orbit_core::i18n::tr(next, "Settings...", &[]));
         self.tray_quit
             .set_text(orbit_core::i18n::tr(next, "Quit Orbit Companion", &[]));
-        let enabled = self.shared.store.load_settings().companion;
-        self.refresh_tray_companion_text(enabled);
         self.ring_hide();
         self.badge_hide();
         self.close_popup();
@@ -3174,8 +3107,6 @@ impl App {
         self.ring = None;
         self.card = None;
         self.badge = None;
-        self.companion_panel_close();
-        self.companion.win = None;
         self.flash = None;
         if self.manual.as_ref().is_some_and(|m| !m.visible) {
             self.manual = None;
@@ -3215,20 +3146,11 @@ impl App {
     fn tick(&mut self, target: &EventLoopWindowTarget<Ev>) {
         let now = Instant::now();
         self.speech_tick(now);
-        self.vc_tick(now);
         self.voice_tick(target, now);
         self.region_tick(now);
-        self.agent_tick(now);
         if self.flash_hide.is_some_and(|t| now >= t) {
             self.flash_hide = None;
             if let Some(f) = self.flash.as_mut() {
-                f.hide();
-            }
-            self.update_ticking();
-        }
-        if self.spot_hide.is_some_and(|t| now >= t) {
-            self.spot_hide = None;
-            if let Some(f) = self.spot.as_mut() {
                 f.hide();
             }
             self.update_ticking();
@@ -3426,21 +3348,7 @@ fn main() {
         true,
         None,
     );
-    let companion_item = tray_icon::menu::MenuItem::new(
-        orbit_core::i18n::tr(
-            ui_lang,
-            if cfg.companion {
-                "Hide companion"
-            } else {
-                "Show companion"
-            },
-            &[],
-        ),
-        true,
-        None,
-    );
     let _ = menu.append(&chat_item);
-    let _ = menu.append(&companion_item);
     let _ = menu.append(&settings_item);
     let _ = menu.append(&translate_item);
     let _ = menu.append(&tutorial_item);
@@ -3451,7 +3359,6 @@ fn main() {
     let quit_id = quit.id().clone();
     let settings_id = settings_item.id().clone();
     let chat_id = chat_item.id().clone();
-    let companion_id = companion_item.id().clone();
     let tutorial_id = tutorial_item.id().clone();
     let tray = tray_icon::TrayIconBuilder::new()
         .with_tooltip("Orbit Companion")
@@ -3465,8 +3372,6 @@ fn main() {
             let _ = p.send_event(Ev::UpdateOpen);
         } else if e.id == chat_id {
             let _ = p.send_event(Ev::ToggleChat);
-        } else if e.id == companion_id {
-            let _ = p.send_event(Ev::CompanionToggle);
         } else if e.id == translate_id {
             let _ = p.send_event(Ev::SpeakKey(true));
         } else if e.id == stop_id {
@@ -3533,8 +3438,6 @@ fn main() {
         settings: None,
         flash: None,
         flash_hide: None,
-        spot: None,
-        spot_hide: None,
         manual: None,
         manual_generation: 0,
         manual_tx: None,
@@ -3543,13 +3446,11 @@ fn main() {
         bound: HashMap::new(),
         chat: None,
         speech: Default::default(),
-        vc: Default::default(),
         voice: Default::default(),
         settings_generation: 0,
         model_revision: 0,
         model_download: None,
         model_removal: None,
-        agent: Default::default(),
         chat_tools: None,
         mcp: mcp_host::McpHost::new(),
         upd: Default::default(),
@@ -3571,8 +3472,6 @@ fn main() {
         ui_lang,
         tray_settings: settings_item,
         tray_quit: quit,
-        tray_companion: companion_item,
-        companion: Default::default(),
         chat_ctx: None,
         chat_origin: None,
         chat_origin_meta: None,
@@ -3603,18 +3502,8 @@ fn main() {
         ),
         ("chat", cfg.chat_shortcut.clone(), Target::Chat),
     ];
-    if cfg.companion {
-        keys.push((
-            "companion",
-            cfg.companion_shortcut.clone(),
-            Target::Companion,
-        ));
-    }
     if cfg.voice_commands {
         keys.push(("voice", cfg.voice_shortcut.clone(), Target::Voice));
-        if cfg.agent_control {
-            keys.push(("agent", cfg.agent_shortcut.clone(), Target::Agent));
-        }
     }
     let mut first_error = false;
     for (role, accel, target) in keys {
@@ -3667,15 +3556,6 @@ fn main() {
     }
     if std::env::args().any(|a| a == "--settings") {
         let _ = app.proxy.send_event(Ev::OpenSettings);
-    }
-    // Test builds only: ORBIT_AGENT_TASK runs a computer-control task a few seconds after start, so runs can be timed.
-    #[cfg(debug_assertions)]
-    if let Ok(task) = std::env::var("ORBIT_AGENT_TASK") {
-        let proxy = app.proxy.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(4));
-            let _ = proxy.send_event(Ev::AgentTask(task));
-        });
     }
     std::thread::spawn({
         let s = shared.clone();
@@ -3743,19 +3623,7 @@ fn main() {
             }
             Ev::OpenSettings => app.open_settings(target),
             Ev::ToggleChat => app.toggle_chat(target),
-            Ev::CompanionSync => app.companion_sync(target),
             Ev::ChatScreen(id, png) => app.chat_screen_done(id, png),
-            Ev::CompanionToggle => app.companion_toggle(target),
-            Ev::Loaded(Win::Companion) => {
-                if let Some(w) = app.companion.win.as_mut() {
-                    w.on_loaded();
-                }
-            }
-            Ev::Ipc(Win::Companion, body) => {
-                if let Ok(v) = serde_json::from_str::<Value>(&body) {
-                    app.companion_ipc(target, &v);
-                }
-            }
             // First launch: the tour opens immediately; the privacy notice follows it (its dialog would sit under the overlay).
             Ev::Startup => {
                 if app.shared.store.marker_seen("tutorial-done") {
@@ -3808,12 +3676,6 @@ fn main() {
                     json!({"id":id,"text":text,"attachmentsOmitted":omitted,"approvedNote":approved_note}),
                 );
             }
-            Ev::VoiceTranscript(turn, result) => app.vc_transcript(target, turn, result),
-            Ev::VoicePlayback(job, event) => app.vc_playback(target, job, event),
-            Ev::Chat(ch, payload) if ch.starts_with("vc-") => app.vc_answer(target, ch, &payload),
-            Ev::Chat(ch, payload) if ch.starts_with("companion-") => {
-                app.companion_chat_event(ch, &payload);
-            }
             Ev::Chat(ch, payload) => {
                 if matches!(ch, "chat-delta" | "chat-stopped" | "chat-error") {
                     let Some(id) = payload["id"].as_u64() else {
@@ -3842,7 +3704,6 @@ fn main() {
                 }
             }
             Ev::ChatTool(p) => app.propose_tool(p),
-            Ev::CompanionProposal(id, action) => app.review_companion_action(target, id, action),
             Ev::McpConnectDone(reply, server_id, epoch, result) => {
                 let applied = app.mcp.finish_connect(&server_id, epoch, result);
                 let cfg = app.shared.store.load_settings();
@@ -3911,7 +3772,6 @@ fn main() {
                     app.speak(target, &text, playback, true);
                 }
             }
-            Ev::SpeakTest(_) if app.vc.busy() => {},
             Ev::SpeakTest(playback) => {
                 if app.is_speaking() {
                     app.stop_speaking();
@@ -3932,16 +3792,7 @@ fn main() {
             Ev::PressVoice(_) => {}
             Ev::ScreenTool(id, cap) => app.start_screen_tool(id, cap),
             Ev::ScreensGrabbed(id, cap, shots) => app.screens_grabbed(target, id, cap, shots),
-
-            Ev::AgentRender(v) => app.agent_render(target, v),
-            Ev::AgentAsk(v, tx) => app.agent_ask(target, v, tx),
-            Ev::AgentResolve => app.agent_resolve(false),
-            Ev::AgentClickThrough(on) => app.agent_set_click_through(on),
-            Ev::AgentEnded(msg, ok) => app.agent_ended(target, msg, ok),
-            #[cfg(debug_assertions)]
-            Ev::AgentTask(task) => app.on_voice_text(target, task, true, app.shared.store.load_settings(), None),
             Ev::FlashPointer => app.flash_pointer(target),
-            Ev::CompanionSpot(id, area) => app.companion_spot(target, id, area),
             Ev::SystemTheme => {
                 // Windows switched between light and dark: "System" follows it, and the tray glyph follows the taskbar.
                 let cfg = app.shared.store.load_settings();
@@ -3953,12 +3804,6 @@ fn main() {
             Ev::UpdateDownloaded(r) => app.update_downloaded(r),
             Ev::UpdateOpen => app.update_open(),
             Ev::ApplyUpdate => app.apply_update(),
-            Ev::Loaded(Win::Agent) => app.agent_chip_loaded(),
-            Ev::Ipc(Win::Agent, body) => {
-                if let Ok(v) = serde_json::from_str::<Value>(&body) {
-                    app.agent_ipc(target, &v);
-                }
-            }
             Ev::ShowRingWithText(t) => {
                 app.close_popup();
                 app.badge_hide();
@@ -3982,11 +3827,7 @@ fn main() {
             }
             Ev::Ipc(Win::Recorder, body) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
-                    if v["a"][0].is_string() {
-                        app.vc_recorder(target, &v);
-                    } else {
-                        app.recorder_ipc(target, &v);
-                    }
+                    app.recorder_ipc(target, &v);
                 }
             }
             Ev::Ipc(Win::Region(_,i), body) => {
@@ -4004,12 +3845,7 @@ fn main() {
                     w.on_loaded();
                 }
             }
-            Ev::Loaded(Win::Spot) => {
-                if let Some(f) = app.spot.as_mut() {
-                    f.on_loaded();
-                }
-            }
-            Ev::Ipc(Win::Flash, _) | Ev::Ipc(Win::Spot, _) => {}
+            Ev::Ipc(Win::Flash, _) => {}
             Ev::Ipc(Win::Manual(_), body) => {
                 if let Ok(v) = serde_json::from_str::<Value>(&body) {
                     match v["ch"].as_str() {
@@ -4032,9 +3868,6 @@ fn main() {
             Ev::Hotkey(id) => match app.hk.get(&id).copied() {
                 Some(Target::Ring) => app.toggle_ring(target),
                 Some(Target::Chat) => app.toggle_chat(target),
-                Some(Target::Companion) => app.companion_panel_key(target),
-                Some(Target::AgentEnter) => app.agent_resolve(true),
-                Some(Target::AgentPause) => app.agent_toggle_pause(target),
                 Some(Target::Speak) => app.speak_key(target, false),
                 Some(Target::Translate) => app.speak_key(target, true),
                 Some(Target::Voice) => {
@@ -4043,15 +3876,7 @@ fn main() {
                         .get("voice")
                         .map(|(a, _)| a.clone())
                         .unwrap_or_default();
-                    app.press_voice(target, &accel, false);
-                }
-                Some(Target::Agent) => {
-                    let accel = app
-                        .bound
-                        .get("agent")
-                        .map(|(a, _)| a.clone())
-                        .unwrap_or_default();
-                    app.press_voice(target, &accel, true);
+                    app.press_voice(target, &accel);
                 }
                 Some(Target::TutorialNext) => {
                     if let Some(t) = app.tutorial.as_mut() {

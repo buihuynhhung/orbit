@@ -19,29 +19,6 @@ function element() {
   };
 }
 
-test("tray opt-in updates open Settings without saving stale fields", () => {
-  const nodes = {}, $ = id => nodes[id] ??= element();
-  const window = { ipc: { postMessage() { assert.fail("unexpected IPC"); } } };
-  let saves = 0;
-  const page = vm.createContext({ window, document: element(), $, hasCompanionPic: false, save() { saves++; } });
-  vm.runInContext(read("bridge.js"), page);
-  const html = read("settings/settings.html");
-  vm.runInContext(html.slice(html.indexOf("  // Fork: the companion."), html.indexOf("  async function saveSharing")), page);
-  $("companion").checked = false;
-  window.__emit("companion-enabled", "true");
-  assert.equal($("companion").checked, false);
-  window.__emit("companion-enabled", true);
-  assert.equal($("companion").checked, true);
-  assert.equal($("companion")["aria-checked"], "true");
-  assert.equal($("companionrow").style.display, "");
-  assert.equal(saves, 0);
-  $("companion").checked = false;
-  $("companion").onchange();
-  assert.equal($("companion")["aria-checked"], "false");
-  assert.equal($("companionrow").style.display, "none");
-  assert.equal(saves, 1);
-});
-
 function resultPage() {
   const nodes = {}, sent = [];
   let focus;

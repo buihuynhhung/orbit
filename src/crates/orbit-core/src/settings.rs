@@ -217,10 +217,6 @@ fn default_stt_model_id() -> String {
     DEFAULT_MODEL_ID.into()
 }
 
-fn default_agent_provider() -> ProviderId {
-    ProviderId::Gemini
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -272,12 +268,6 @@ pub struct Settings {
     pub voice_shortcut: String,
     pub chat_shortcut: String,
     pub voice_read_answer: bool,
-    pub agent_shortcut: String,
-    pub agent_control: bool,
-    #[serde(default = "default_agent_provider")]
-    pub agent_provider: ProviderId,
-    #[serde(default)]
-    pub agent_model: String,
     pub popup_font_size: u8,
     pub popup_text_align: PopupTextAlign,
     pub popup_text_dir: PopupTextDir,
@@ -289,13 +279,6 @@ pub struct Settings {
     pub menu_scale: u16,
     pub popup_width: u16,
     pub popup_height: u16,
-    /// Fork: the character in a corner of the screen.
-    pub companion: bool,
-    pub companion_skin: String,
-    pub companion_size: u16,
-    /// Where the user dropped the companion (physical pixels); `companion::AUTO` until it is moved.
-    pub companion_x: i32,
-    pub companion_y: i32,
     /// Fork: tell the model the app and window in front, and offer the screen to the chat. Off by default: window titles
     /// can name files, mails or sites, so the user turns it on after a notice.
     pub share_context: bool,
@@ -303,14 +286,6 @@ pub struct Settings {
     pub request_preview: crate::privacy::PreviewMode,
     #[serde(default)]
     pub excluded_apps: Vec<String>,
-    /// Fork: a command in a companion panel answer is typed and run (Enter pressed) without the user's click. Off by default;
-    /// risky commands (`companion::risky_command`) always wait for the click and are never run with Enter.
-    pub companion_auto_run: bool,
-    /// Fork (FK-10): each companion panel question carries a picture of the window the user is in. Off by default; turned
-    /// on after a notice. Never with a password box in focus.
-    pub companion_see_window: bool,
-    /// Fork (FK-10 step 5): opens the companion's panel over the app in front, without the mouse.
-    pub companion_shortcut: String,
 }
 
 impl Default for Settings {
@@ -352,10 +327,6 @@ impl Default for Settings {
             voice_shortcut: "Control+Alt+M".into(),
             chat_shortcut: "Alt+Q".into(),
             voice_read_answer: false,
-            agent_shortcut: "Control+Alt+A".into(),
-            agent_control: false,
-            agent_provider: default_agent_provider(),
-            agent_model: String::new(),
             popup_font_size: DEFAULT_POPUP_FONT_SIZE,
             popup_text_align: PopupTextAlign::Start,
             popup_text_dir: PopupTextDir::Auto,
@@ -366,17 +337,9 @@ impl Default for Settings {
             menu_scale: DEFAULT_MENU_SCALE,
             popup_width: 0,
             popup_height: 0,
-            companion: false,
-            companion_skin: crate::companion::DEFAULT_SKIN.into(),
-            companion_size: crate::companion::DEFAULT_SIZE,
-            companion_x: crate::companion::AUTO,
-            companion_y: crate::companion::AUTO,
             share_context: false,
             request_preview: crate::privacy::PreviewMode::Standard,
             excluded_apps: Vec::new(),
-            companion_auto_run: false,
-            companion_see_window: false,
-            companion_shortcut: "Alt+Shift+Space".into(),
         }
     }
 }
@@ -384,9 +347,7 @@ impl Default for Settings {
 const FALLBACK_SPEAK: &str = "Control+Alt+Shift+R";
 const FALLBACK_TRANSLATE: &str = "Control+Alt+Shift+T";
 const FALLBACK_VOICE: &str = "Control+Alt+Shift+M";
-const FALLBACK_AGENT: &str = "Control+Alt+Shift+A";
 const FALLBACK_CHAT: &str = "Alt+Shift+Q";
-const FALLBACK_COMPANION: &str = "Control+Alt+Shift+Space";
 
 /// The key a shortcut moves to when its default is taken: by another of Orbit's own shortcuts (`migrate_settings`), or
 /// on Linux by the desktop (Ubuntu opens a terminal with Ctrl+Alt+T). `None` for the ring, which has no fallback.
@@ -395,9 +356,7 @@ pub fn fallback_shortcut(role: &str) -> Option<&'static str> {
         "speak" => FALLBACK_SPEAK,
         "translate" => FALLBACK_TRANSLATE,
         "voice" => FALLBACK_VOICE,
-        "agent" => FALLBACK_AGENT,
         "chat" => FALLBACK_CHAT,
-        "companion" => FALLBACK_COMPANION,
         _ => return None,
     })
 }
@@ -645,7 +604,7 @@ pub fn validate_custom_actions(input: Option<&Value>) -> Result<Vec<CustomAction
             ActionKind::App => {
                 program(&prompt).ok_or("Enter the full path of the program to run.")?
             }
-            ActionKind::Keys => crate::agent::user_combo(&prompt)
+            ActionKind::Keys => crate::shortcuts::user_combo(&prompt)
                 .ok_or("Enter keys such as Ctrl+Shift+T or Win+D.")?,
         };
         if prompt.is_empty()
@@ -944,50 +903,15 @@ fn validate(
         return Err("That shortcut is used by the result popup.".into());
     }
 
-    let agent_sc = shortcut_field(o, "agentShortcut", &d.agent_shortcut);
-    if !is_accelerator(&agent_sc) {
-        return Err(
-            "Computer control shortcut needs a modifier (Ctrl, Alt or Win) plus a key.".into(),
-        );
-    }
-    let agent_n = normalize_accelerator(&agent_sc);
-    if [&shortcut_norm, &speak_n, &translate_n, &voice_n].contains(&&agent_n) {
-        return Err("The five shortcuts must be different.".into());
-    }
-    if in_popup(&agent_n) {
-        return Err("That shortcut is used by the result popup.".into());
-    }
-
     let chat_sc = shortcut_field(o, "chatShortcut", &d.chat_shortcut);
     if !is_chat_accelerator(&chat_sc) {
         return Err("Chat shortcut needs a function key (F1 to F24), or a modifier (Ctrl, Alt or Win) plus a key.".into());
     }
     let chat_n = normalize_accelerator(&chat_sc);
-    if [&shortcut_norm, &speak_n, &translate_n, &voice_n, &agent_n].contains(&&chat_n) {
-        return Err("The six shortcuts must be different.".into());
+    if [&shortcut_norm, &speak_n, &translate_n, &voice_n].contains(&&chat_n) {
+        return Err("The five shortcuts must be different.".into());
     }
     if in_popup(&chat_n) {
-        return Err("That shortcut is used by the result popup.".into());
-    }
-
-    let companion_sc = shortcut_field(o, "companionShortcut", &d.companion_shortcut);
-    if !is_accelerator(&companion_sc) {
-        return Err("Companion shortcut needs a modifier (Ctrl, Alt or Win) plus a key.".into());
-    }
-    let companion_n = normalize_accelerator(&companion_sc);
-    if [
-        &shortcut_norm,
-        &speak_n,
-        &translate_n,
-        &voice_n,
-        &agent_n,
-        &chat_n,
-    ]
-    .contains(&&companion_n)
-    {
-        return Err("The seven shortcuts must be different.".into());
-    }
-    if in_popup(&companion_n) {
         return Err("That shortcut is used by the result popup.".into());
     }
 
@@ -1160,31 +1084,6 @@ fn validate(
     };
     let popup_width = size("popupWidth", MIN_POPUP_WIDTH, MAX_POPUP_WIDTH)?;
     let popup_height = size("popupHeight", MIN_POPUP_HEIGHT, MAX_POPUP_HEIGHT)?;
-    let companion_skin = match o.get("companionSkin") {
-        None => d.companion_skin.clone(),
-        Some(v) => match v.as_str() {
-            Some(s) if crate::companion::valid_skin(s) => s.to_string(),
-            _ => return Err("Character is not valid.".into()),
-        },
-    };
-    let companion_size = match o.get("companionSize") {
-        None => d.companion_size,
-        Some(v) => match v.as_u64() {
-            Some(n)
-                if (crate::companion::MIN_SIZE as u64..=crate::companion::MAX_SIZE as u64)
-                    .contains(&n) =>
-            {
-                n as u16
-            }
-            _ => return Err("Character size is not valid.".into()),
-        },
-    };
-    let spot = |key: &str| -> i32 {
-        o.get(key)
-            .and_then(Value::as_i64)
-            .and_then(|n| i32::try_from(n).ok())
-            .unwrap_or(crate::companion::AUTO)
-    };
 
     let chat_history_retention_days = match o.get("chatHistoryRetentionDays") {
         None => d.chat_history_retention_days,
@@ -1242,29 +1141,6 @@ fn validate(
         voice_shortcut: voice_sc,
         chat_shortcut: chat_sc,
         voice_read_answer: flag("voiceReadAnswer", false),
-        agent_shortcut: agent_sc,
-        agent_control: flag("agentControl", false),
-        agent_provider: match o.get("agentProvider") {
-            None => d.agent_provider,
-            Some(v) => {
-                let s = v
-                    .as_str()
-                    .filter(|s| provider_known(s))
-                    .ok_or("Unknown control model provider.")?;
-                serde_json::from_value(Value::String(s.into()))
-                    .map_err(|_| "Unknown control model provider.".to_string())?
-            }
-        },
-        agent_model: {
-            if o.get("agentModel").is_some_and(|v| !v.is_string()) {
-                return Err("Control model name has invalid characters.".into());
-            }
-            let m = str_trim(o.get("agentModel"));
-            if !m.is_empty() && !valid_model(&m) {
-                return Err("Control model name has invalid characters.".into());
-            }
-            m
-        },
         popup_font_size,
         popup_text_align,
         popup_text_dir,
@@ -1275,11 +1151,6 @@ fn validate(
         menu_scale,
         popup_width,
         popup_height,
-        companion: flag("companion", d.companion),
-        companion_skin,
-        companion_size,
-        companion_x: spot("companionX"),
-        companion_y: spot("companionY"),
         share_context: flag("shareContext", d.share_context),
         excluded_apps: crate::privacy::validate_exclusions(o.get("excludedApps"))?,
         request_preview: match o.get("requestPreview") {
@@ -1288,9 +1159,6 @@ fn validate(
             }
             None => d.request_preview,
         },
-        companion_auto_run: flag("companionAutoRun", d.companion_auto_run),
-        companion_see_window: flag("companionSeeWindow", d.companion_see_window),
-        companion_shortcut: companion_sc,
     })
 }
 
@@ -1340,7 +1208,6 @@ pub fn validate_settings_with_current_and_models(
     for (key, value) in patch {
         let pair = match key.as_str() {
             "popupWidth" | "popupHeight" => Some(("popupWidth", "popupHeight")),
-            "companionX" | "companionY" => Some(("companionX", "companionY")),
             _ => None,
         };
         if pair.is_some_and(|(x, y)| !patch.contains_key(x) || !patch.contains_key(y)) {
@@ -1486,9 +1353,7 @@ pub fn try_migrate_settings_with_models(file: &Value, allowed_models: &[&str]) -
     let sp = [("speakShortcut", FALLBACK_SPEAK)];
     let tr = [("translateShortcut", FALLBACK_TRANSLATE)];
     let vo = [("voiceShortcut", FALLBACK_VOICE)];
-    let ag = [("agentShortcut", FALLBACK_AGENT)];
     let ch = [("chatShortcut", FALLBACK_CHAT)];
-    let co = [("companionShortcut", FALLBACK_COMPANION)];
     let cat = |parts: &[&[(&'static str, &'static str)]]| -> Vec<(&'static str, &'static str)> {
         parts.iter().flat_map(|p| p.iter().copied()).collect()
     };
@@ -1504,16 +1369,7 @@ pub fn try_migrate_settings_with_models(file: &Value, allowed_models: &[&str]) -
         cat(&[&sp, &tr, &vo]),
     ];
     for t in &base {
-        for extra in [
-            cat(&[]),
-            cat(&[&co]),
-            cat(&[&ch]),
-            cat(&[&ch, &co]),
-            cat(&[&ag]),
-            cat(&[&ag, &co]),
-            cat(&[&ag, &ch]),
-            cat(&[&ag, &ch, &co]),
-        ] {
+        for extra in [cat(&[]), cat(&[&ch])] {
             let mut cand = raw.clone();
             for (k, v) in t.iter().chain(extra.iter()) {
                 cand[*k] = Value::String((*v).into());
@@ -1584,7 +1440,7 @@ mod tests {
     fn ov02_migration_and_partial_saves_keep_routes_independent() {
         let defaults = Settings::default();
         assert_eq!(json!(defaults)["sttProvider"], "gemini");
-        assert!(!defaults.voice_commands && !defaults.voice_read_answer && !defaults.agent_control);
+        assert!(!defaults.voice_commands && !defaults.voice_read_answer);
         let old = json!({
             "provider":"ollama","model":"chat","ttsProvider":"system","voice":"speaker","rate":1.3,
             "voiceShortcut":"Control+Alt+F8","chatHistory":true,"history":true,
@@ -1741,9 +1597,7 @@ mod tests {
             ("speak", "speakShortcut"),
             ("translate", "translateShortcut"),
             ("voice", "voiceShortcut"),
-            ("agent", "agentShortcut"),
             ("chat", "chatShortcut"),
-            ("companion", "companionShortcut"),
         ] {
             v[key] = json!(fallback_shortcut(role).unwrap());
             assert!(validate_settings(&v).is_ok(), "{role}");
@@ -1828,7 +1682,6 @@ mod tests {
         let patched = validate_settings_with_current(&json!({"menuScale":110}), &reloaded).unwrap();
         assert_eq!(json!(patched)["smartRing"], true);
         assert_eq!(patched.menu_style, MenuStyle::Dock);
-        assert!(patched.companion);
         let off = validate_settings_with_current(&json!({"smartRing":false}), &patched).unwrap();
         assert_eq!(json!(off)["smartRing"], false);
         for v in [json!("true"), json!(1), json!(null), json!({}), json!([])] {
@@ -1841,77 +1694,38 @@ mod tests {
     }
 
     #[test]
-    fn ring_first_defaults_preserve_saved_companion_choices() {
-        for fresh in [Settings::default(), migrate_settings(&json!({}))] {
-            assert!(!fresh.companion);
-            assert_eq!(fresh.menu_style, MenuStyle::Ring);
-            assert_eq!(fresh.shortcut, "Control+Alt+Space");
-            assert!(!fresh.agent_control && !fresh.voice_commands && !fresh.companion_see_window);
-        }
-        for enabled in [true, false] {
-            let saved = migrate_settings(
-                &json!({"companion":enabled,"shortcut":"Control+Shift+Space","menuStyle":"list"}),
-            );
-            let patched =
-                validate_settings_with_current(&json!({"history":false}), &saved).unwrap();
-            assert_eq!(patched.companion, enabled);
-            assert_eq!(patched.shortcut, saved.shortcut);
-            assert_eq!(patched.menu_style, MenuStyle::List);
-        }
-    }
-
-    #[test]
     fn defaults_validate_and_round_trip() {
         let s = validate_settings(&valid()).unwrap();
         assert_eq!(s, Settings::default());
     }
 
     #[test]
-    fn companion_auto_run_is_off_until_turned_on() {
-        assert!(!Settings::default().companion_auto_run);
-        let mut v = serde_json::to_value(Settings::default()).unwrap();
-        v.as_object_mut().unwrap().remove("companionAutoRun");
-        assert!(!validate_settings(&v).unwrap().companion_auto_run);
-        v["companionAutoRun"] = json!(true);
-        assert!(validate_settings(&v).unwrap().companion_auto_run);
-    }
-
-    #[test]
-    fn companion_shortcut_is_checked_like_the_others() {
-        assert_eq!(Settings::default().companion_shortcut, "Alt+Shift+Space");
-        let mut v = valid();
-        v["companionShortcut"] = json!("Control+Alt+Space");
-        assert_eq!(
-            validate_settings(&v).unwrap_err(),
-            "The seven shortcuts must be different."
-        );
-        v["companionShortcut"] = json!("K");
-        assert!(validate_settings(&v).is_err());
-        v["companionShortcut"] = json!("Control+Alt+K");
-        assert_eq!(
-            validate_settings(&v).unwrap().companion_shortcut,
-            "Control+Alt+K"
-        );
-        // A file from before has none: the default fills it. One that took the default key moves the new one aside.
-        let mut old = valid();
-        old.as_object_mut().unwrap().remove("companionShortcut");
-        assert_eq!(migrate_settings(&old).companion_shortcut, "Alt+Shift+Space");
-        old["chatShortcut"] = json!("Alt+Shift+Space");
-        let m = migrate_settings(&old);
-        assert_eq!(
-            (m.chat_shortcut.as_str(), m.companion_shortcut.as_str()),
-            ("Alt+Shift+Space", "Control+Alt+Shift+Space")
-        );
-    }
-
-    #[test]
-    fn companion_see_window_is_off_until_turned_on() {
-        assert!(!Settings::default().companion_see_window);
-        let mut v = serde_json::to_value(Settings::default()).unwrap();
-        v.as_object_mut().unwrap().remove("companionSeeWindow");
-        assert!(!validate_settings(&v).unwrap().companion_see_window);
-        v["companionSeeWindow"] = json!(true);
-        assert!(validate_settings(&v).unwrap().companion_see_window);
+    fn legacy_agent_and_companion_fields_migrate_and_stay_preserved() {
+        let legacy = json!({
+            "language": "Vietnamese",
+            "provider": "gemini",
+            "agentShortcut": "Control+Alt+A",
+            "agentControl": true,
+            "agentProvider": "openai",
+            "agentModel": "gpt-6-luna",
+            "companion": true,
+            "companionSkin": "cat",
+            "companionSize": 144,
+            "companionX": 100,
+            "companionY": 200,
+            "companionAutoRun": true,
+            "companionSeeWindow": true,
+            "companionShortcut": "Alt+Shift+Space",
+            "chatShortcut": "Alt+Q"
+        });
+        let migrated = try_migrate_settings(&legacy).expect("legacy 1.9.x settings migrate");
+        assert_eq!(migrated.language, "Vietnamese");
+        assert_eq!(migrated.chat_shortcut, "Alt+Q");
+        let saved = settings_for_disk(&migrated, &legacy);
+        assert_eq!(saved["agentControl"], true);
+        assert_eq!(saved["agentProvider"], "openai");
+        assert_eq!(saved["companionSkin"], "cat");
+        assert_eq!(saved["companionShortcut"], "Alt+Shift+Space");
     }
 
     #[test]
@@ -1934,7 +1748,6 @@ mod tests {
             "builtinOverrides",
             "voiceReadAnswer",
             "chatShortcut",
-            "agentControl",
         ] {
             assert!(v.get(k).is_some(), "{k}");
         }
@@ -1996,9 +1809,8 @@ mod tests {
     fn opt_in_flags_need_a_real_true() {
         let mut v = valid();
         v["voiceCommands"] = json!("yes");
-        v["agentControl"] = json!(1);
         let s = validate_settings(&v).unwrap();
-        assert!(!s.voice_commands && !s.agent_control);
+        assert!(!s.voice_commands);
     }
 
     #[test]
@@ -2464,15 +2276,11 @@ mod tests {
             language: "French".into(),
             popup_width: 600,
             popup_height: 420,
-            companion_x: -80,
-            companion_y: 88,
             ..Settings::default()
         };
-        let next = validate_settings_with_current(
-            &json!({"theme":"dark","popupWidth":420,"companionY":40}),
-            &current,
-        )
-        .unwrap();
+        let next =
+            validate_settings_with_current(&json!({"theme":"dark","popupWidth":420}), &current)
+                .unwrap();
         assert_eq!(
             next,
             Settings {
@@ -2692,86 +2500,9 @@ mod tests {
     }
 
     #[test]
-    fn invalid_control_model_types_do_not_reset_the_selected_model() {
-        let current = Settings {
-            agent_model: "chosen-model".into(),
-            ..Settings::default()
-        };
-        for invalid in [json!(null), json!(42), json!({}), json!([])] {
-            assert!(
-                validate_settings_with_current(&json!({"agentModel": invalid}), &current).is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn control_model_settings_stay_independent_of_chat_and_actions() {
-        let def = Settings::default();
-        assert_eq!(def.agent_provider, ProviderId::Gemini);
-        assert_eq!(def.agent_model, "");
-
-        // A 1.7.0-shaped settings file without the new fields keeps Gemini default and preserves everything else.
-        let mut legacy = valid();
-        legacy["provider"] = json!("anthropic");
-        legacy["model"] = json!("claude-test");
-        legacy["customUrl"] = json!("http://localhost:1234/v1");
-        legacy["builtinOverrides"] = json!({ "translate": { "hidden": true } });
-        legacy["contextProfiles"] = json!({ "profiles": [] });
-        let migrated = migrate_settings(&legacy);
-        assert_eq!(migrated.agent_provider, ProviderId::Gemini);
-        assert_eq!(migrated.agent_model, "");
-        assert_eq!(migrated.provider, ProviderId::Anthropic);
-        assert_eq!(migrated.model, "claude-test");
-        assert_eq!(migrated.custom_url, "http://localhost:1234/v1");
-
-        // Changing the control model leaves chat, custom URL, overrides and profiles unchanged.
-        let patched = validate_settings_with_current(
-            &json!({ "agentProvider": "openai", "agentModel": " gpt-x " }),
-            &migrated,
-        )
-        .unwrap();
-        assert_eq!(patched.agent_provider, ProviderId::Openai);
-        assert_eq!(patched.agent_model, "gpt-x");
-        assert_eq!(patched.provider, migrated.provider);
-        assert_eq!(patched.model, migrated.model);
-        assert_eq!(patched.custom_url, migrated.custom_url);
-        assert_eq!(patched.builtin_overrides, migrated.builtin_overrides);
-        assert_eq!(patched.context_profiles, migrated.context_profiles);
-
-        // Changing the chat provider/model leaves the control model unchanged.
-        let chat_patched = validate_settings_with_current(
-            &json!({ "provider": "ollama", "model": "qwen3.5:4b" }),
-            &patched,
-        )
-        .unwrap();
-        assert_eq!(chat_patched.agent_provider, ProviderId::Openai);
-        assert_eq!(chat_patched.agent_model, "gpt-x");
-        assert_eq!(chat_patched.provider, ProviderId::Ollama);
-        assert_eq!(chat_patched.model, "qwen3.5:4b");
-
-        for bad in [
-            json!({ "agentProvider": "unknown" }),
-            json!({ "agentProvider": 123 }),
-            json!({ "agentProvider": null }),
-        ] {
-            assert_eq!(
-                validate_settings_with_current(&bad, &patched).unwrap_err(),
-                "Unknown control model provider."
-            );
-        }
-        assert_eq!(
-            validate_settings_with_current(&json!({ "agentModel": "bad model!" }), &patched)
-                .unwrap_err(),
-            "Control model name has invalid characters."
-        );
-    }
-
-    #[test]
     fn mcp_settings_migrate_round_trip_and_preserve_unknown_fields() {
         let old = json!({
-            "provider": "gemini",
-            "agentProvider": "openai",
-            "agentModel": "gpt-6-luna"
+            "provider": "gemini"
         });
         let migrated = try_migrate_settings(&old).unwrap();
         assert!(migrated.mcp.servers.is_empty());

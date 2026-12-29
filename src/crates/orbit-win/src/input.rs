@@ -13,165 +13,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsHungAppWindow, IsWindowVisible, SetCursorPos,
 };
 
-/// Windows may restore a nonempty document on first launch. Ask for a fresh
-/// window once in that case, without sending shortcuts into the old document.
-pub fn open_blank_notepad(
-    active: impl Fn() -> bool,
-    foreground: impl Fn() -> isize,
-) -> Option<(isize, isize)> {
-    let previous = foreground();
-    let mut restored = None;
-    for _ in 0..2 {
-        if !active() || !crate::shell::launch_installed("notepad", &active) {
-            return None;
-        }
-        let start = Instant::now();
-        let mut stable = None;
-        while active() {
-            if start.elapsed() >= Duration::from_secs(6) {
-                return None;
-            }
-            std::thread::sleep(Duration::from_millis(80));
-            let root = foreground();
-            let Some((edit, len)) = document(root) else {
-                stable = None;
-                continue;
-            };
-            let target = (root, edit.0 as isize);
-            if root == previous || restored == Some(target) || foreground() != root {
-                continue;
-            }
-            if stable != Some((target, len)) {
-                stable = Some((target, len));
-                continue;
-            }
-            if len == 0 {
-                return Some(target);
-            }
-            restored = Some(target);
-            break;
-        }
-    }
-    None
-}
-
-fn document(window: isize) -> Option<(HWND, usize)> {
-    use windows::Win32::Foundation::WPARAM;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetGUIThreadInfo, GetWindowLongW, IsChild, SendMessageTimeoutW,
-        GUITHREADINFO, GWL_STYLE, SMTO_ABORTIFHUNG, WM_GETTEXTLENGTH,
-    };
-    let root = HWND(window as _);
-    let mut info = GUITHREADINFO {
-        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: query handles owned by Windows. Each output buffer lives through the call.
-    unsafe {
-        let mut pid = 0;
-        let thread = GetWindowThreadProcessId(root, Some(&mut pid));
-        if thread == 0
-            || !matches!(program_for_pid(pid), Some((name, false)) if name.eq_ignore_ascii_case("notepad"))
-        {
-            return None;
-        }
-        GetGUIThreadInfo(thread, &mut info).ok()?;
-        let edit = info.hwndFocus;
-        let mut editor_pid = 0;
-        GetWindowThreadProcessId(edit, Some(&mut editor_pid));
-        if info.hwndActive != root
-            || !IsChild(root, edit).as_bool()
-            || editor_pid != pid
-            || !IsWindowVisible(edit).as_bool()
-        {
-            return None;
-        }
-        let mut buf = [0u16; 64];
-        let n = GetClassNameW(edit, &mut buf);
-        let class = String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase();
-        let style = GetWindowLongW(edit, GWL_STYLE);
-        // ES_MULTILINE, without ES_PASSWORD or ES_READONLY.
-        if !matches!(class.as_str(), "edit" | "richeditd2dpt" | "richeditd2d")
-            || style & (4 | 0x20 | 0x800) != 4
-        {
-            return None;
-        }
-        let mut len = 0;
-        let ok = SendMessageTimeoutW(
-            edit,
-            WM_GETTEXTLENGTH,
-            WPARAM(0),
-            LPARAM(0),
-            SMTO_ABORTIFHUNG,
-            300,
-            Some(&mut len),
-        );
-        (ok.0 != 0).then_some((edit, len))
-    }
-}
-
-/// Match only the active, writable Notepad document and its exact expected contents.
-pub fn notepad_matches(target: (isize, isize), expected: &str) -> bool {
-    use windows::Win32::Foundation::WPARAM;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_GETTEXT,
-    };
-    let Some((edit, len)) = document(target.0) else {
-        return false;
-    };
-    if edit.0 as isize != target.1 || len != expected.encode_utf16().count() {
-        return false;
-    }
-    if len == 0 {
-        return true;
-    }
-    // SAFETY: the output buffer includes space for the terminator and stays live through the synchronous read.
-    unsafe {
-        let mut actual = vec![0u16; len + 1];
-        let mut copied = 0;
-        let read = SendMessageTimeoutW(
-            edit,
-            WM_GETTEXT,
-            WPARAM(actual.len()),
-            LPARAM(actual.as_mut_ptr() as isize),
-            SMTO_ABORTIFHUNG,
-            300,
-            Some(&mut copied),
-        );
-        read.0 != 0 && copied == len && expected.encode_utf16().eq(actual[..len].iter().copied())
-    }
-}
-
-/// Target the approved control directly so focus changes cannot redirect keystrokes.
-pub fn insert_notepad(target: (isize, isize), text: &str, active: impl Fn() -> bool) -> bool {
-    use windows::Win32::Foundation::WPARAM;
-    use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
-    if text.is_empty()
-        || text.chars().any(char::is_control)
-        || !active()
-        || !notepad_matches(target, "")
-        || !active()
-    {
-        return false;
-    }
-    let line: Vec<u16> = text.encode_utf16().chain([0]).collect();
-    const EM_REPLACESEL: u32 = 0xc2;
-    // SAFETY: Windows marshals this synchronous system message. The terminated line
-    // stays alive for the call. WPARAM(1) keeps the insertion undoable.
-    unsafe {
-        SendMessageTimeoutW(
-            HWND(target.1 as _),
-            EM_REPLACESEL,
-            WPARAM(1),
-            LPARAM(line.as_ptr() as isize),
-            SMTO_ABORTIFHUNG,
-            1000,
-            None,
-        )
-        .0 != 0
-    }
-}
-
 fn key_event(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
@@ -330,7 +171,7 @@ fn vk_of(key: &str) -> Option<u16> {
     })
 }
 
-/// Presses a combo that `orbit_core::agent::normalize_combo` accepted, e.g. "ctrl+t". Returns the reason when it will not.
+/// Presses a combo that `orbit_core::shortcuts::normalize_combo` accepted, e.g. "ctrl+t". Returns the reason when it will not.
 pub fn press_key(combo: &str) -> Result<(), String> {
     if combo.contains("win") && combo != "win" && combo != "win+d" {
         return Err("That Windows-key shortcut is not allowed.".into());
@@ -341,7 +182,7 @@ pub fn press_key(combo: &str) -> Result<(), String> {
     press_combo(combo)
 }
 
-/// Presses a shortcut the user set up for a ring action (`orbit_core::agent::user_combo` form), Windows-key ones included.
+/// Presses a shortcut the user set up for a ring action (`orbit_core::shortcuts::user_combo` form), Windows-key ones included.
 pub fn press_combo(combo: &str) -> Result<(), String> {
     let parts: Vec<&str> = combo.split('+').collect();
     let key = parts.last().copied().unwrap_or("");
