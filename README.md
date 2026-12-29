@@ -29,7 +29,9 @@
 
 <p align="center"><b>English</b> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.tr.md">Türkçe</a></p>
 
-### Stop copying text into a chatbot.
+### AI at your cursor
+
+**Ring-first 2.0 · local candidate.** Smart Ring is optional. Refine an answer in place and review changes of model or destination before sending. The mascot starts off on fresh installs. Chat and voice remain available. Computer Use is experimental. [Changes and Windows checks](docs/RING-RC.md).
 
 Select it where it is, press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> and pick what you want. The answer opens next to your pointer. Orbit Companion, Orbit for short, works in your browser, your email, your documents, almost anywhere you can select text. It is a small native app written in Rust, free, with no account, and it talks to the AI you choose: Gemini, OpenAI, Anthropic, Ollama on your own PC, or any OpenAI-compatible server.
 

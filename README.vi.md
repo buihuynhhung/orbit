@@ -29,7 +29,9 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Tiếng Việt</b> · <a href="README.tr.md">Türkçe</a></p>
 
-### Thôi copy chữ vào chatbot.
+### AI ngay tại con trỏ
+
+**Ring-first 2.0 · bản thử nội bộ.** Bạn có thể bật Smart Ring, chỉnh câu trả lời tại chỗ và xem lại nội dung trước khi gửi sang mô hình hoặc đích khác. Linh vật mặc định tắt khi cài mới. Chat và giọng nói vẫn có sẵn. Computer Use đang thử nghiệm. [Thay đổi và cách nghiệm thu trên Windows](docs/RING-RC.md).
 
 Bôi đen đoạn chữ ngay tại chỗ, bấm <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> rồi chọn việc cần làm. Câu trả lời hiện ngay cạnh con trỏ. Orbit Companion (gọi tắt Orbit) chạy trong trình duyệt, email, tài liệu, gần như mọi nơi bạn bôi đen được chữ. Đây là ứng dụng gốc nhỏ gọn viết bằng Rust, miễn phí, không cần tài khoản, và dùng AI bạn chọn: Gemini, OpenAI, Anthropic, Ollama chạy ngay trên máy, hoặc bất kỳ máy chủ nào tương thích OpenAI.
 

@@ -671,7 +671,7 @@ Orbit 2.0 puts the selected text and the pointer at the center of the workflow. 
 1. **Ring-first** (current). Teach selection and Ctrl+Alt+Space first. Keep the character off until enabled, honor saved preferences and protect focus, selection, clipboard and app profiles.
 2. **Smart Ring** (current opt-in slice). After the Phase 1.1 smoke check, test four local suggestions, More / Back and a typed Ask or Write in the existing menus. Keep configured profiles and custom actions. The smoke check did not measure native latency or DPI behavior.
 3. **Result Card** (Windows test build). Review and refine beside the selection. Recheck the target immediately before explicit replacement.
-4. **Native acceptance**. In a disposable session, check fresh and upgraded settings, app switches, clipboard restoration, Escape, keyboard navigation, multiple monitors and scaling on each supported desktop.
+4. **Native acceptance** ([Phase 4 checklist and changelog](RING-RC.md)). Henry reported successful Windows smoke checks for Phase 1.1, 2 and 3. Native matrix and warm p95 remain open. In a disposable session, check fresh and upgraded settings, app switches, clipboard restoration, Escape, keyboard navigation, multiple monitors and scaling on each supported desktop.
 
 Proposed warm target is p95 ≤ 150 ms. After warm-up, measure at least 100 shortcut activations from hotkey receipt to the first visible menu frame. Report misses, cold starts and profile matching separately. Exclude provider time. The ignored `warm_ring_prepare_baseline` test measures in-memory menu preparation only.
 
